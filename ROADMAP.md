@@ -6,7 +6,7 @@ This roadmap defines the approved capability sequence, acceptance gates and rele
 
 ## Current baseline and status
 
-Reviewed 2026-11-22. This roadmap defines the version scopes and acceptance criteria. Use [product status](docs/project-status.md) for the release and its tested build, and the [Lab handoff](https://github.com/Arcueid77/Spherewright-Lab/blob/main/operations/active-handoff.md) for the current installation and live evidence.
+The release baseline was reviewed on 2026-11-22. This roadmap defines the version scopes and acceptance criteria. Use [product status](docs/project-status.md) for the release and its tested build, and the [Lab handoff](https://github.com/Arcueid77/Spherewright-Lab/blob/main/operations/active-handoff.md) for the current installation and live evidence.
 
 | Item | Current baseline | Remaining work / boundary |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ The owner's 2026-09-05 decision combined all former Foundry `0.5` and Governor `
 | `0.4.0` | Overseer, Foundry & Governor: diagnostics, construction, balancing, expansion and departure preparation | Former `0.4` + `0.5` + `0.6` |
 | `0.5.0` | Voyager: actual interstellar travel and logistics | Former `0.7` |
 | `0.6.0` | Ascension: Dyson design, launch and power | Former `0.8` |
-| `0.7.0` | Release Candidate: public-surface freeze, release engineering and end-to-end acceptance | Former `0.9` |
+| `0.7.0` | Release Candidate with public-surface freeze, release engineering, completion of the existing Dyson sphere layer in a mature save, [autonomous placement and construction of player factory blueprints](#autonomous-placement-and-construction-of-player-factory-blueprints), and acceptance of [the full technology tree and actual use of every product outside the Dark Fog scope](#technology-tree-and-product-use) | Former `0.9` |
 | `1.0.0` | Promote the same artifacts as the final qualifying `0.7.x` | Unchanged |
 
 This is the current numbering. Old version numbers and pending statements remain historical in the [immutable previous roadmap](https://github.com/Arcueid77/Spherewright/blob/2a7a98d1932c404e3a7abc2c11233d9c0b8780d9/ROADMAP.md) and [Lab roadmap archive](https://github.com/Arcueid77/Spherewright-Lab/blob/14478a03c64c550e644c559405c8496b647552e7/archive/roadmap-history/ROADMAP-HISTORY-2026-09-24.md). They are not additional releases, current blockers or replay instructions.
@@ -209,19 +209,39 @@ Build a Dyson system with sustainable launches and power through normal industry
 
 ## 0.7.0 — Release Candidate
 
-Status: **planned**, moved intact from former `0.9.0`.
+**Planned.** Release engineering carries forward from the former `0.9.0` scope. The 2026-11-29 revision added the technology-tree and product-use goals and split gameplay validation between a fresh save and a mature save. The 2026-11-30 construction goal is to finish the existing layer so that it encloses the entire star.
 
 ### Goal and scope
 
-Freeze the public surface for `1.0.0` and complete reproducible distribution, upgrade, rollback and a new-world-to-Dyson-power proof. No new major action domain. Freeze MCP/protocol/errors/compatibility, version handshake, deprecation and migration rules, and fail-closed unsupported-DSP handling. Supply Thunderstore-compatible layout and GitHub installation/upgrade/uninstall/rollback artifacts; atomically deploy the same-batch Plugin/Core/Contracts set, addressing partial replacement and `TypeLoadException`. Retain self-contained MCP, manifest, checksums, changelog, diagnostics, clear user/developer dependencies, normal/abnormal exit, offline recovery, performance and endurance regressions.
+Freeze the public surface for `1.0.0` and verify reproducible distribution, upgrades and rollback. Qualify the final candidate on a fresh start and by extending the existing layer in a mature save into a complete shell around the star, then measuring its power delivery. This phase uses the existing gameplay action domains. Freeze MCP/protocol/errors/compatibility, version handshake, deprecation and migration rules, and fail-closed unsupported-DSP handling. Supply Thunderstore-compatible layout and GitHub installation/upgrade/uninstall/rollback artifacts; atomically deploy the same-batch Plugin/Core/Contracts set, addressing partial replacement and `TypeLoadException`. Retain self-contained MCP, manifest, checksums, changelog, diagnostics, clear user/developer dependencies, normal/abnormal exit, offline recovery, performance and endurance regressions.
 
 ### Acceptance gates
 
-- Use the exact final artifacts intended for `1.0.0` from a fresh owned world to sustained Dyson power, retaining complete sanitized evidence.
-- Install, upgrade, save and recover in a second independent owned world; cover repeated normal exits, one abnormal exit, long offline recovery and multi-day operation with one coherent evidence chain.
+- Start a **fresh owned world** with the exact final artifacts intended for `1.0.0`. Produce the first Electromagnetic Matrix (blue matrix), then save and reload normally to verify that the early progress persists.
+- Use the same artifacts to cold-load a **mature owned world** with an existing Dyson sphere as the second independent save. Record the existing layer's radius, nodes, frames, shell panels and delivered structure and cell points. Extend the built panels across the rest of that same layer. Research the node latitudes needed for construction. Use the remaining structure and cell points to size carrier-rocket and solar-sail production and launches until the whole layer is built.
+- **Full-layer completion** requires both geometric coverage and delivered construction. Verify from the layer's nodes, frames and panel boundaries that one continuous, closed shell encloses the star in every direction, including both polar regions. Each node and frame must reach its native structure-point requirement and each panel its cell-point requirement. If one observation cannot cover the whole layer, reconcile observations against the same topology and count each object once when totaling the results for the whole layer.
+- Save normally and cold-load the world to verify the complete shell geometry and delivered counts. Record the receiving conditions and measure sustained nonzero ray-receiver output over a sampling interval. Keep sanitized results for each save. Earlier milestones can cite the evidence from the builds that ran them.
+- Use the second world to verify installation, upgrade, save and recovery. Cover repeated normal exits, one abnormal exit, recovery after a long time offline and multi-day operation in one evidence record.
 - Automatically prove no MCP/protocol/error-code diff between the final `0.7.x` and `1.0.0`.
 - No known P0/P1 remains in the public defect list; state this in release notes. README, AGENTS, CHANGELOG, LICENSE, installation and metadata agree.
 - End users need neither source nor SDK; installation, upgrade, uninstall and failure rollback are reproducible.
+
+### Autonomous placement and construction of player factory blueprints
+
+The player can supply just the native factory blueprint code or identify a text file containing it. The external agent reads the whole blueprint and chooses candidate positions and orientations on the current planet. It considers material inputs, product outputs and the power grid, then checks terrain, occupancy, construction reach, research and inventory through the game. For an unsupported building, setting or connection, identify the affected object and explain the limitation.
+
+- The save's unlocked Mass Construction technology governs the size of the blueprint that can be built. Reading, site assessment, power and production-line planning, and construction progress tracking must all handle the 150-object acceptance case. Retain format validation and bounds on compressed and decompressed input.
+- Use the entire requested blueprint as the default construction batch. A single request can cover 150 objects, and the same batch proceeds from object 32 to object 33 once object 32 is verified. Check objects in dependency order, consume the normal materials, dispatch construction drones and verify each completed object. The player may request a smaller batch, pause, or cancel future work. After an interruption, reconcile the original build record with the site, retain completed objects and resolve any uncertain outcomes before continuing.
+- Test the final candidate in the mature owned save with a **150-object factory blueprint** containing production machines, belts and sorters. Record the frame cost of site selection. Save partway through construction, cold-load the world and use the original build record to resume the remaining objects. Verify **150/150** completed objects, their connections, and material consumption for each object, with each built exactly once. Connect external power, supply and output, and observe the first products reach the output.
+
+### Technology tree and product use
+
+Verify both goals on the same owned save against the supported DSP version's native technology, upgrade and item catalogs. The existing mature save can serve both goals. Exclude only Dark Fog content, including exclusive drops, research and products that require them, and technology, upgrades or equipment used solely to fight the Dark Fog. Shared materials and equipment with an ordinary source and a peaceful use count.
+
+- Complete **every technology and upgrade** on both tabs, including “Universe Matrix” and “Mission Completed!” Reach the maximum level of every finite upgrade. For each infinite upgrade, enter its repeatable tier and complete at least one level there through normal research. Verify the completed levels in the saved research state.
+- **Use every product at least once.** Cover raw materials, intermediates, by-products, consumables and finished goods, including each model or tier of equipment and buildings. Record an observed use for each item, such as a recipe consuming an intermediate, a lab consuming a matrix, a conveyor moving cargo or a power plant burning fuel to generate electricity.
+
+Spherewright-Lab tracks each native technology or item ID with its completed level or actual use and supporting evidence. Earlier evidence from the same save counts. Record the reason for each Dark Fog exclusion. Promotion to `1.0.0` requires evidence for every in-scope entry.
 
 ## 1.0.0 promotion rule
 
