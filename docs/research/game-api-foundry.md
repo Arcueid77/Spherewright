@@ -23,7 +23,7 @@ Unknown speed is not guessed as 1×. Machine recipe types must match. The compil
 
 ## Read-only data, site and infrastructure checks
 
-`BoundedBlueprintReader` accepts explicit code/current-owned selections, treating text metadata as untrusted data. Inspection limits include 256 KiB code, 128 KiB compressed data, 1 MiB expanded payload, 256 objects and eight areas. Explicit selection export remains limited to 64 objects; the separate `BlueprintSitePolicy` placement limit is 32 objects. Blueprint inspect/export/site DTOs remain `executable=false`; reading them is not construction.
+`BoundedBlueprintReader` accepts explicit code/current-owned selections, treating text metadata as untrusted data. Inspection limits include 256 KiB code, 128 KiB compressed data, 1 MiB expanded payload, 256 objects and eight areas. Explicit selection export remains limited to 64 objects; `BlueprintSitePolicy` assesses up to 256, while construction and Foundry composition retain their own 32-object limits. Blueprint inspect/export/site DTOs remain `executable=false`; reading them is not construction.
 
 `GameStateReader.Foundry` and `NormalGameActionCoordinator.FoundryPreview` re-use native click/path/inserter/blueprint placement logic without issuing a player build command. `FoundrySitePlanner.CheckPlannedClearance` compares new planned machines with each other; it is not a universal sphere exclusion around old buildings. Existing-object oriented-collider rejection and DSP `CheckBuildConditions` are separate stages. `nativeCheckPerformed=false`, `NotEnoughItem` or a material budget never proves a fully passed site.
 

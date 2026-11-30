@@ -5,6 +5,7 @@ namespace Spherewright.Bridge.Core.Factory;
 
 public static class BlueprintSitePolicy
 {
+    public const int MaximumAssessmentObjects = BlueprintReadLimits.MaximumInspectedObjects;
     public const int MaximumPlacementObjects = 32;
 
     public static void ValidateRequest(BlueprintSiteRequest request)
@@ -21,7 +22,7 @@ public static class BlueprintSitePolicy
         IReadOnlyDictionary<int, int> nativeSlotCounts)
     {
         var objects = inspection.Objects;
-        if (objects.Count < 1 || objects.Count > MaximumPlacementObjects
+        if (objects.Count < 1 || objects.Count > MaximumAssessmentObjects
             || objects.Where((o, i) => o is null || o.Index != i).Any())
             throw new BlueprintReadException("blueprint_site_object_limit");
         var edges = new List<BlueprintPlanConnection>();
@@ -112,7 +113,7 @@ public static class BlueprintSitePolicy
     private static BlueprintPlanConnection? CreationConnection(BlueprintSiteSnapshot site, int index, bool input)
     {
         if (site is null || site.Objects is null || site.Connections is null
-            || index < 0 || index >= site.Objects.Count || site.Objects.Count > MaximumPlacementObjects
+            || index < 0 || index >= site.Objects.Count || site.Objects.Count > MaximumAssessmentObjects
             || site.Objects.Any(o => o is null))
             throw new BlueprintReadException("blueprint_site_creation_graph_invalid");
         var itemId = site.Objects[index].ItemId;

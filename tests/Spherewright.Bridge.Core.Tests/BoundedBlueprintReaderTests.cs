@@ -43,8 +43,15 @@ public sealed class BoundedBlueprintReaderTests
     [InlineData(150)] [InlineData(256)]
     public void LargeStorageInspectionFitsTheBridgeFrame(int count)
     {
+        var parameters = new int[110]; parameters[1] = 9;
+        Array.Fill(parameters, (int)short.MaxValue, 10, 100);
         var parsed = BoundedBlueprintReader.Read(Code(Payload(count, item: 2101,
-            parameters: new int[110], recipe: 0)));
+            parameters: parameters, recipe: 0)));
+        parsed.Inspection.Site = new BlueprintSiteSnapshot
+        {
+            Objects = parsed.Inspection.Objects.Select(o => new BlueprintSiteObject
+            { Index = o.Index, ItemId = o.ItemId, Parameters = o.Parameters }).ToList(),
+        };
         var serialized = PluginJson.Serialize(parsed.Inspection);
         Assert.Equal(count, parsed.Inspection.Objects.Count);
         Assert.True(Encoding.UTF8.GetByteCount(serialized) < ProtocolConstants.DefaultMaxFrameBytes - 65536);

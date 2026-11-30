@@ -116,6 +116,8 @@ internal sealed partial class NormalGameActionCoordinator
                 if (!inspection.Success || inspection.Value?.Site is null) return GameCallResult<PreparedNormalAction>.Failed(inspection.Error!);
                 site = inspection.Value.Site;
             }
+            if (site.Objects.Count > BlueprintSitePolicy.MaximumPlacementObjects)
+                return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_construction_object_limit:32"));
             if (site.AssessmentHash != request.ExpectedStateHash) return StalePlan("Blueprint site or whole budget changed after inspection.");
             if (!site.NativeCheckPassed || !site.InventorySufficient || !site.TechnologySatisfied || site.Blockers.Count != 0)
                 return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_site_blocked:" + string.Join(";", site.Blockers)));

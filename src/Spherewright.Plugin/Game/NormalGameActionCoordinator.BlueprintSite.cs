@@ -25,7 +25,10 @@ internal sealed partial class NormalGameActionCoordinator
                 // are rejected, including overlapping copies; there is no deduplication/cover.
                 if (BlueprintLinkedSorterPair(preview, previews[j])) continue;
                 if (BlueprintColliderSetsOverlap(volumes[i], volumes[j]))
+                {
                     result.Blockers.Add("blueprint_internal_collision:" + j + ":" + i);
+                    break; // One exact collision is sufficient to reject this object and bound the response.
+                }
             }
         }
         // Native paste checking can temporarily reserve slots of COVERED belts. Prove there

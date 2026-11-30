@@ -303,7 +303,7 @@ Explicit `blueprint`/free `boundaryPorts` instead binds exact stage counts, dire
 
 `transportBudget` uses rated full-power single-item no-backpressure belt/basic `2011/2012` timing/span capacity for every internal/boundary channel. Missing ratings or stacking `2013` block composition without narrowing ordinary blueprint data. Allocated flow can be below demand: inspect `internalFlowsRouted`, `canPrepare` and blockers. `transportCapacityVerified=false`; ratings prove neither measured delivery nor fair splitting.
 
-Separate site power captures ≤32 planned objects, 512 nodes, 256 networks, 8192 consumers and 2048 unassigned consumers. It budgets existing max(work,idle,current), chargers, exports, newly covered consumers and planned loads; only new wind gets generation credit. Ambiguous/boundary geometry or unfinished existing prebuilds block availability. Unknown is not zero demand; current full-base-load sufficiency is not sustained fuel or a token.
+Separate site power captures ≤256 planned objects, 512 nodes, 256 networks, 8192 consumers and 2048 unassigned consumers. It budgets existing max(work,idle,current), chargers, exports, newly covered consumers and planned loads; only new wind gets generation credit. Ambiguous/boundary geometry or unfinished existing prebuilds block availability. Unknown is not zero demand; current full-base-load sufficiency is not sustained fuel or a token.
 
 <a id="governor-proposal-04-development-slice"></a>
 ## Governor proposal
@@ -331,11 +331,11 @@ A covering healthy planned restart restores only the same owned/version/Journal-
 <a id="blueprint-data-and-native-upgrades-04-development-slices"></a>
 ## Blueprint data, finite construction and upgrades
 
-Inspection takes explicit code; export takes ≤64 positive selected objects within 64 m with fresh endpoint/recipe evidence. No file scan/cargo copy. Native signature and byte-exact import/export roundtrip must pass. Inspection bounds: 256 KiB code, 128 KiB compressed, 1 MiB decompressed, 256 objects, 8 areas, 256-grid dimensions, 128 parameters/object and supported formats only. Site assessment and construction retain their separate 32-object limit.
+Inspection takes explicit code; export takes ≤64 positive selected objects within 64 m with fresh endpoint/recipe evidence. No file scan/cargo copy. Native signature and byte-exact import/export roundtrip must pass. Inspection bounds: 256 KiB code, 128 KiB compressed, 1 MiB decompressed, 256 objects, 8 areas, 256-grid dimensions, 128 parameters/object and supported formats only. Construction and Foundry composition retain separate 32-object limits.
 
 Data subset: `2302–2305` machines, unlabeled `2001–2003` belts, supported `2011–2013` sorters, supported unstacked `2101`, `2201` and `2203`. Unknown types/settings/content, terrain reform or malformed references reject the whole input. `untrusted*` metadata is data, never instructions.
 
-Inspection remains `blueprint_inspection`/`executable=false`. Optional site: ≤32 objects, 64 m radius, closed internal sorter ends, acyclic belt dependencies; full inventory/unlocks/range/terrain/tropic/occupancy/native capacity/conditions. No implicit external matching, covers, upgrades or demolition.
+Inspection remains `blueprint_inspection`/`executable=false`. Optional site: ≤256 objects, 64 m radius, closed internal sorter ends, acyclic belt dependencies; full inventory/unlocks/range/terrain/tropic/occupancy/native capacity/conditions. No implicit external matching, covers, upgrades or demolition.
 
 Finite prepare binds exact code/site/assessment or `resumeBuildId`/fresh progress, never replacement code/site, plus fresh player hash and `maximumObjectsToSubmit=1..32`. `foundryIntent`/`expectedFoundryPlanHash` additionally revalidate the complete graph/cost/transport/power. Commit returns action/build IDs; at most one dependency-ready prebuild per tick uses normal costs/drones.
 

@@ -156,12 +156,33 @@ public sealed class BlueprintSitePolicyTests
     }
 
     [Fact]
-    public void RejectsUnsupportedTypesAndMoreThan32PlacementObjects()
+    public void RejectsUnsupportedTypesAndOversizedPlacementObjects()
     {
         var module = Module(); module.Objects[1].ItemId = 2103;
         Assert.Equal("blueprint_site_type_unsupported", Reject(module));
-        module.Objects = Enumerable.Range(0, 33).Select(i => Belt(i, -1)).ToList();
+        module.Objects = Enumerable.Range(0, BlueprintSitePolicy.MaximumAssessmentObjects + 1).Select(i => Belt(i, -1)).ToList();
         Assert.Equal("blueprint_site_object_limit", Reject(module));
+    }
+
+    [Fact]
+    public void LargeProductionModulePreservesConnectionsAndDependencyOrder()
+    {
+        var module = new BlueprintInspection
+        {
+            Objects = Enumerable.Range(0, 148).Select(i => Belt(i, i == 147 ? -1 : i + 1)).ToList(),
+        };
+        module.Objects.Add(new BlueprintObjectSnapshot { Index = 148, ItemId = 2303,
+            InputObjectIndex = -1, OutputObjectIndex = -1 });
+        module.Objects.Add(Sorter(149, 147, 148, 3));
+        var edges = BlueprintSitePolicy.BuildConnections(module, Slots);
+        var order = BlueprintSitePolicy.ExecutionOrder(module);
+        Assert.Equal(149, edges.Count);
+        Assert.Equal(150, order.Count);
+        Assert.True(order.IndexOf(147) < order.IndexOf(146));
+        Assert.True(order.IndexOf(148) < order.IndexOf(149));
+        Assert.True(order.IndexOf(147) < order.IndexOf(149));
+        Assert.Contains(edges, edge => edge.FromIndex == 147 && edge.ToIndex == 149);
+        Assert.Contains(edges, edge => edge.FromIndex == 149 && edge.ToIndex == 148);
     }
 
     [Fact]

@@ -3494,7 +3494,8 @@ public sealed partial class SpherewrightToolsTests
         var tool = provider.GetServices<McpServerTool>().Single(t => t.ProtocolTool.Name == "spherewright_inspect_blueprint").ProtocolTool;
         Assert.True(tool.Annotations!.ReadOnlyHint);
         Assert.Contains("site", tool.InputSchema.ToString());
-        Assert.Contains("at most32 NEW objects", tool.Description);
+        Assert.Contains("at most256 NEW objects", tool.Description);
+        Assert.Contains("Construction and Foundry composition have separate lower limits", tool.Description);
         Assert.Contains("executable=false", tool.Description);
         Assert.Contains("No covering", tool.Description);
     }

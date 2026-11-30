@@ -28,6 +28,20 @@ public sealed class FoundryPowerPlannerTests
     }
 
     [Fact]
+    public void LargeSiteAccountsForEveryConsumerAndItsPowerBudget()
+    {
+        var context = Context(); context.Networks[0].GenerationCapacityPerTick = 16000;
+        var objects = Enumerable.Range(0, 150).Select(i => Obj(i, 2302)).ToArray();
+        var result = Assess(context, objects);
+        var budget = Assert.Single(result.Components);
+        Assert.True(result.FullBaseLoadBudgetSatisfied);
+        Assert.Equal(15000, budget.AddedBaseDemandPerTick);
+        Assert.Equal(800, budget.HeadroomAfterPlanPerTick);
+        Assert.Equal(150, budget.PlannedConsumerIndices.Count);
+        Assert.Contains(149, budget.PlannedConsumerIndices);
+    }
+
+    [Fact]
     public void MultipleNodesOnOneNativeNetworkDoNotDoubleCapacityOrDemand()
     {
         var context = Context(); context.Nodes.Add(Node(2, 1, 2));
@@ -224,7 +238,7 @@ public sealed class FoundryPowerPlannerTests
         if (change == "negative_wind") catalog[1].WindGenerationAtCurrentPlanetPerTick = -1;
         if (change == "missing_nodes") context.Nodes.Clear();
         if (change == "object_index") objects[0].Index = 2;
-        if (change == "object_limit") objects = Enumerable.Range(0, 33).Select(i => Obj(i, 2302)).ToArray();
+        if (change == "object_limit") objects = Enumerable.Range(0, BlueprintSitePolicy.MaximumAssessmentObjects + 1).Select(i => Obj(i, 2302)).ToArray();
         if (change == "node_limit") context.Nodes = Enumerable.Range(1, 513).Select(i => Node(i, 1, i)).ToList();
         if (change == "unassigned_limit") context.UnassignedConsumers = Enumerable.Range(1, 2049).Select(i =>
             new FoundryUnassignedPowerConsumer { ConsumerId = i, ProjectedPosition = V() }).ToList();

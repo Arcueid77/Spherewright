@@ -39,7 +39,7 @@ public static class FoundryPowerPlanner
     public static FoundryPowerAssessment Assess(IReadOnlyList<BlueprintSiteObject> objects,
         IReadOnlyList<BuildCatalogItem> catalog, FoundryPowerContext context)
     {
-        if (objects is null || objects.Count < 1 || objects.Count > 32
+        if (objects is null || objects.Count < 1 || objects.Count > BlueprintSitePolicy.MaximumAssessmentObjects
             || objects.Where((o, i) => o is null || o.Index != i || !Finite(o.Position)).Any()
             || catalog is null || catalog.Count > 512 || catalog.Any(b => b is null)
             || catalog.Select(b => b.ItemId).Distinct().Count() != catalog.Count
