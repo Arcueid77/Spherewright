@@ -1,4 +1,5 @@
 using Spherewright.Contracts.Factory;
+using Spherewright.Contracts.Celestial;
 using Spherewright.Contracts.Sessions;
 
 namespace Spherewright.Contracts.Actions;
@@ -74,6 +75,8 @@ public static class BuildingConfigurationModes
     public const string LogisticsStationCharge = "logistics-station-charge";
     public const string LogisticsStationDelivery = "logistics-station-delivery";
     public const string EjectorOrbit = "ejector-orbit";
+    public const string RayReceiverPhoton = "ray-receiver-photon";
+    public const string RayReceiverElectricity = "ray-receiver-electricity";
     public const string MinimalDysonReceivingNode = "dyson-minimal-receiving-node";
     public const string DysonStructure = "dyson-structure";
     public const string DysonSwarmOrbit = "dyson-swarm-orbit";
@@ -424,6 +427,7 @@ public sealed class PreparedNormalAction
 
     public StorageConfigurationSnapshot? PlannedStorageConfiguration { get; set; }
     public EjectorOrbitPlanSnapshot? PlannedEjectorOrbit { get; set; }
+    public RayReceiverModePlanSnapshot? PlannedRayReceiverMode { get; set; }
     public MinimalDysonTargetSnapshot? PlannedMinimalDysonTarget { get; set; }
     public Spherewright.Contracts.Celestial.DysonStructurePlan? PlannedDysonStructure { get; set; }
     public Spherewright.Contracts.Celestial.DysonSwarmOrbitPlan? PlannedDysonSwarmOrbit { get; set; }

@@ -105,6 +105,10 @@ public sealed class RayReceiverStateSnapshot
     public int NetworkId { get; set; }
     public long CapturedAtGameTick { get; set; }
     public string Mode => ProductItemId == 0 ? "electricity" : "photon";
+    // Detail-only Native mode binding. This does not claim photon production.
+    public int PhotonProductItemId { get; set; }
+    public bool PhotonProductUnlocked { get; set; }
+    public string ModeStateHash { get; set; } = string.Empty;
     public long CapacityEnergyPerTick { get; set; }
     public long GeneratedEnergyPerTick { get; set; }
     public double GeneratedPowerWatts => GeneratedEnergyPerTick * 60d;
@@ -119,4 +123,26 @@ public sealed class RayReceiverStateSnapshot
     public int ActiveCatalystItemId { get; set; }
     public int CatalystPoints { get; set; }
     public bool BoostEnabled { get; set; }
+}
+
+public sealed class RayReceiverModePlanSnapshot
+{
+    public int EntityId { get; set; }
+    public int GeneratorComponentId { get; set; }
+    public string Mode { get; set; } = string.Empty;
+    public int PhotonProductItemId { get; set; }
+    public string ModeStateHash { get; set; } = string.Empty;
+}
+
+public sealed class RayReceiverModeReadback
+{
+    public long CapturedAtGameTick { get; set; }
+    public int EntityId { get; set; }
+    public int GeneratorComponentId { get; set; }
+    public int BeforeProductItemId { get; set; }
+    public int AfterProductItemId { get; set; }
+    public int PhotonProductItemId { get; set; }
+    public float ProductCountBefore { get; set; }
+    public float ProductCountAfter { get; set; }
+    public bool NativeStatePreserved { get; set; }
 }

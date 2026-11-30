@@ -11,6 +11,7 @@ public static class VoyagerFactoryConfigurationPolicy
         || mode == BuildingConfigurationModes.LogisticsStationBelt || mode == BuildingConfigurationModes.LogisticsStationCharge
         || mode == BuildingConfigurationModes.Production || mode == BuildingConfigurationModes.SorterFilter
         || mode == BuildingConfigurationModes.StorageCapacity || mode == BuildingConfigurationModes.EjectorOrbit
+        || mode == BuildingConfigurationModes.RayReceiverPhoton || mode == BuildingConfigurationModes.RayReceiverElectricity
         || mode == BuildingConfigurationModes.MinimalDysonReceivingNode || mode == BuildingConfigurationModes.DysonStructure
         || mode == BuildingConfigurationModes.DysonSwarmOrbit;
 }

@@ -1,4 +1,5 @@
 using Spherewright.Bridge.Core.Celestial;
+using Spherewright.Bridge.Core.Factory;
 using Spherewright.Contracts.Celestial;
 using Spherewright.Contracts.Factory;
 
@@ -335,6 +336,11 @@ internal sealed partial class GameStateReader
             CatalystIncPoints = generator.catalystInc, ActiveCatalystItemId = generator.curCatalystId,
             CatalystPoints = generator.catalystPoint, BoostEnabled = generator.boost,
         };
+        var productId = LDB.items.Select(entity.protoId)?.prefabDesc?.powerProductId ?? 0;
+        snapshot.PhotonProductItemId = productId > 0 && LDB.items.Select(productId) is not null ? productId : 0;
+        snapshot.PhotonProductUnlocked = snapshot.PhotonProductItemId > 0
+            && GameMain.history is not null && GameMain.history.ItemUnlocked(snapshot.PhotonProductItemId);
+        snapshot.ModeStateHash = RayReceiverModePolicy.ModeHash(snapshot);
         return DysonObservationPolicy.ValidReceiver(snapshot) ? snapshot : null;
     }
 }

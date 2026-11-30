@@ -2291,6 +2291,8 @@ internal sealed partial class NormalGameActionCoordinator
             return PrepareMinimalDysonTargetOnMainThread(requestedSessionId, request, common.Session!);
         if (request.Mode == BuildingConfigurationModes.EjectorOrbit)
             return PrepareEjectorOrbitOnMainThread(requestedSessionId, request, common.Session!);
+        if (RayReceiverModePolicy.IsMode(request.Mode))
+            return PrepareRayReceiverModeOnMainThread(requestedSessionId, request, common.Session!);
         if (request.EjectorOrbitId != -1)
             return InvalidPlan("Ejector orbit parameters require ejector-orbit mode.");
         if (request.Mode == BuildingConfigurationModes.StorageCapacity)
