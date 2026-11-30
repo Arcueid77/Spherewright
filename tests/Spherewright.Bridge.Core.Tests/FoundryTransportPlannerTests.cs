@@ -115,7 +115,7 @@ public sealed class FoundryTransportPlannerTests
             case "routes": while (routes.Count <= 128) routes.Add(routes[0]); break;
             case "index": routes[0].ObjectIndices[0] = 1; break;
             case "duplicate_index": routes[0].ObjectIndices.Add(0); break;
-            case "objects": while (site.Objects.Count <= 32) site.Objects.Add(new() { Index = site.Objects.Count, ItemId = 2001 }); break;
+            case "objects": while (site.Objects.Count <= BlueprintSitePolicy.MaximumAssessmentObjects) site.Objects.Add(new() { Index = site.Objects.Count, ItemId = 2001 }); break;
             case "catalog": catalog.Add(catalog[0]); break;
             case "rate": routes[0].RequiredRatePerMinute = 0; break;
         }

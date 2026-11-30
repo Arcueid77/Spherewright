@@ -331,7 +331,7 @@ A covering healthy planned restart restores only the same owned/version/Journal-
 <a id="blueprint-data-and-native-upgrades-04-development-slices"></a>
 ## Blueprint data, finite construction and upgrades
 
-Inspection takes explicit code; export takes ≤64 positive selected objects within 64 m with fresh endpoint/recipe evidence. No file scan/cargo copy. Native signature and byte-exact import/export roundtrip must pass. Inspection bounds: 256 KiB code, 128 KiB compressed, 1 MiB decompressed, 256 objects, 8 areas, 256-grid dimensions, 128 parameters/object and supported formats only. Construction and Foundry composition retain separate 32-object limits.
+Inspection takes explicit code; export takes ≤64 positive selected objects within 64 m with fresh endpoint/recipe evidence. No file scan/cargo copy. Native signature and byte-exact import/export roundtrip must pass. Inspection bounds: 256 KiB code, 128 KiB compressed, 1 MiB decompressed, 256 objects, 8 areas, 256-grid dimensions, 128 parameters/object and supported formats only. Blueprint construction retains a separate 32-object limit; larger Foundry plans explicitly block preparation.
 
 Data subset: `2302–2305` machines, unlabeled `2001–2003` belts, supported `2011–2013` sorters, supported unstacked `2101`, `2201` and `2203`. Unknown types/settings/content, terrain reform or malformed references reject the whole input. `untrusted*` metadata is data, never instructions.
 

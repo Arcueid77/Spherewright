@@ -3495,7 +3495,7 @@ public sealed partial class SpherewrightToolsTests
         Assert.True(tool.Annotations!.ReadOnlyHint);
         Assert.Contains("site", tool.InputSchema.ToString());
         Assert.Contains("at most256 NEW objects", tool.Description);
-        Assert.Contains("Construction and Foundry composition have separate lower limits", tool.Description);
+        Assert.Contains("Construction retains a separate 32-object limit", tool.Description);
         Assert.Contains("executable=false", tool.Description);
         Assert.Contains("No covering", tool.Description);
     }

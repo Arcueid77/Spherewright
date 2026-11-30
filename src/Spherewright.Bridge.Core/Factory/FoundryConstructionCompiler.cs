@@ -120,6 +120,8 @@ public static class FoundryConstructionCompiler
         if (site.Power is null || !site.Power.AllPlannedConsumersCovered || !site.Power.FullBaseLoadBudgetSatisfied
             || site.Power.GeometryBoundaryUncertain || site.Power.Blockers.Count != 0)
             result.Blockers.Add("full_base_load_power_not_ready");
+        if (site.Objects.Count > BlueprintSitePolicy.MaximumPlacementObjects)
+            result.Blockers.Add("blueprint_construction_object_limit:32");
         result.CanPrepare = result.Blockers.Count == 0;
         result.PlanHash = Fingerprint(result);
         return result;
@@ -171,14 +173,14 @@ public static class FoundryConstructionCompiler
             || plan.TransportBudget is null || !plan.TransportBudget.AllCapacitiesKnown || !plan.TransportBudget.Satisfied
             || plan.TargetItemId != intent.TargetItemId || plan.TargetRatePerMinute != intent.TargetRatePerMinute
             || plan.BlueprintHash != site.BlueprintHash || plan.Stages is null || plan.Stages.Count < 1 || plan.Stages.Count > 32
-            || plan.Stages.Any(s => s is null || s.ObjectIndices is null || s.ObjectIndices.Count < 1 || s.ObjectIndices.Count > 32)
+            || plan.Stages.Any(s => s is null || s.ObjectIndices is null || s.ObjectIndices.Count < 1 || s.ObjectIndices.Count > BlueprintSitePolicy.MaximumAssessmentObjects)
             || plan.Routes is null || plan.Routes.Count > MaximumRoutes
-            || plan.Routes.Any(r => r is null || r.ObjectIndices is null || r.ObjectIndices.Count < 2 || r.ObjectIndices.Count > 32 || r.RequiredRatePerMinute <= 0)
+            || plan.Routes.Any(r => r is null || r.ObjectIndices is null || r.ObjectIndices.Count < 2 || r.ObjectIndices.Count > BlueprintSitePolicy.MaximumAssessmentObjects || r.RequiredRatePerMinute <= 0)
             || plan.Boundaries is null || plan.Boundaries.Count > 33 || plan.Boundaries.Any(p => p is null)
             || plan.ConstructionCost is null || plan.ConstructionCost.Count > 32 || plan.ConstructionCost.Any(c => c is null || c.Count < 1)
             || plan.Steps is null || plan.Steps.Count != site.Objects.Count
             || plan.Steps.Where((s, i) => s is null || s.ObjectIndex != i || s.ItemId != site.Objects[i].ItemId
-                || s.Dependencies is null || s.Dependencies.Count > 32 || !s.Dependencies.SequenceEqual(site.Objects[i].Dependencies.OrderBy(n => n))).Any()
+                || s.Dependencies is null || s.Dependencies.Count > BlueprintSitePolicy.MaximumAssessmentObjects || !s.Dependencies.SequenceEqual(site.Objects[i].Dependencies.OrderBy(n => n))).Any()
             || plan.Blockers is null || plan.Blockers.Count != 0
             || plan.ImmutableSiteHash != BlueprintSitePolicy.AssessmentHash(site, "foundry-approved-layout-v1")
             || plan.PlanHash != Fingerprint(plan))
@@ -192,17 +194,18 @@ public static class FoundryConstructionCompiler
         if (m is null || s is null || ports is null || catalog is null
             || m.PlanetId <= 0 || m.PlanetId != s.PlanetId || m.SessionId != s.SessionId
             || string.IsNullOrWhiteSpace(m.PlanHash) || string.IsNullOrWhiteSpace(s.BlueprintHash)
-            || m.Stages is null || m.Stages.Count < 1 || m.Stages.Count > 32 || m.MachineCount > 32
+            || m.Stages is null || m.Stages.Count < 1 || m.Stages.Count > 32 || m.MachineCount > FoundryPlanCompiler.MaximumMachines
             || m.ExternalInputs is null || m.ExternalInputs.Count > 32 || m.Byproducts is null || m.Byproducts.Count != 0
-            || s.Objects is null || s.Objects.Count < 1 || s.Objects.Count > 32
-            || s.Connections is null || s.Connections.Count > 512 || s.ConstructionItems is null || s.ConstructionItems.Count > 32
-            || s.Blockers is null || s.Blockers.Count > 64 || ports.Count > 33
+            || s.Objects is null || s.Objects.Count < 1 || s.Objects.Count > BlueprintSitePolicy.MaximumAssessmentObjects
+            || s.Connections is null || s.Connections.Count > BlueprintSitePolicy.MaximumAssessmentObjects * 16
+            || s.ConstructionItems is null || s.ConstructionItems.Count > BlueprintSitePolicy.MaximumAssessmentObjects
+            || s.Blockers is null || s.Blockers.Count > BlueprintSitePolicy.MaximumAssessmentObjects * 4 || ports.Count > 33
             || catalog.Count > 512 || catalog.Any(c => c is null || c.ItemId <= 0)
             || catalog.Select(c => c.ItemId).Distinct().Count() != catalog.Count)
             throw Reject("construction_input_invalid", "Fresh bounded material/site/catalog data with single-output stages is required.");
         var ids = new HashSet<int>(catalog.Select(c => c.ItemId));
         if (s.Objects.Where((o, i) => o is null || o.Index != i || !BoundedBlueprintReader.SupportsItem(o.ItemId)
-                || !ids.Contains(o.ItemId) || o.Dependencies is null || o.Dependencies.Count > 32
+                || !ids.Contains(o.ItemId) || o.Dependencies is null || o.Dependencies.Count > BlueprintSitePolicy.MaximumAssessmentObjects
                 || o.Dependencies.Any(d => d < 0 || d >= s.Objects.Count || d == i) || o.Parameters is null || o.Parameters.Length > 128).Any()
             || s.Connections.Any(e => e is null || e.FromIndex < 0 || e.ToIndex < 0 || e.FromIndex >= s.Objects.Count
                 || e.ToIndex >= s.Objects.Count || e.FromIndex == e.ToIndex || e.FromSlot < -1 || e.ToSlot < -1 || e.FromSlot >= 16 || e.ToSlot >= 16)

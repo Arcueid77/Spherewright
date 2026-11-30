@@ -29,6 +29,41 @@ public sealed class FoundryConstructionCompilerTests
         Assert.Contains(p.RemainingChecks, s => s.Contains("not fair runtime distribution"));
     }
 
+    [Fact]
+    public void LargeProductionBlueprintRetainsTheWholeRouteBudgetAndBinding()
+    {
+        var f = new Fixture();
+        f.Site.Connections.RemoveAll(e => e.FromIndex == 1 && e.ToIndex == 2);
+        f.Site.Objects[1].Dependencies = new List<int> { 0, 14 };
+        f.Site.Connections.Add(new() { FromIndex = 1, FromSlot = 0, ToIndex = 14, ToSlot = -1 });
+        for (var i = 14; i <= 148; i++)
+        {
+            f.Site.Objects.Add(new() { Index = i, ItemId = 2001,
+                Dependencies = i < 148 ? new List<int> { i + 1 } : new List<int>() });
+            if (i < 148) f.Site.Connections.Add(new() { FromIndex = i, FromSlot = 0, ToIndex = i + 1, ToSlot = 1 });
+        }
+        f.Site.Objects.Add(new() { Index = 149, ItemId = 2011, Parameters = new[] { 1 },
+            Dependencies = new() { 2, 148 } });
+        f.Site.Connections.Add(new() { FromIndex = 148, FromSlot = -1, ToIndex = 149, ToSlot = 1 });
+        f.Site.Connections.Add(new() { FromIndex = 149, FromSlot = 0, ToIndex = 2, ToSlot = 1 });
+        f.Catalog.Add(new() { ItemId = 2001, BeltSpeedRaw = 1 });
+        f.Budget();
+
+        var plan = f.Compile();
+        Assert.False(plan.CanPrepare);
+        Assert.True(plan.InternalFlowsRouted);
+        Assert.Contains("blueprint_construction_object_limit:32", plan.Blockers);
+        Assert.Equal(150, plan.Steps.Count);
+        Assert.Equal(150, plan.ConstructionCost.Sum(c => c.Count));
+        Assert.Equal(135, plan.ConstructionCost.Single(c => c.ItemId == 2001).Count);
+        var route = plan.Routes.Single(r => r.ItemId == 1);
+        Assert.Equal(139, route.ObjectIndices.Count);
+        Assert.Contains(149, route.ObjectIndices);
+        Assert.Equal(142, plan.TransportBudget.Channels.Count);
+        Assert.Equal(plan.PlanHash, FoundryConstructionCompiler.Fingerprint(plan));
+        Assert.Throws<InvalidDataException>(() => FoundryConstructionCompiler.ValidateBinding(plan, f.Site, f.Intent()));
+    }
+
     [Theory]
     [InlineData("recipe")] [InlineData("count")] [InlineData("extra_machine")]
     [InlineData("missing_cost")] [InlineData("underbudget")]
@@ -63,7 +98,7 @@ public sealed class FoundryConstructionCompilerTests
             case "coproduct": f.Material.Stages[0].Outputs.Add(new() { ItemId = 5, RatePerMinute = 1m }); break;
             case "session": f.Site.SessionId = "other"; break;
             case "planet": f.Site.PlanetId++; break;
-            case "object_limit": while (f.Site.Objects.Count < 33) f.Site.Objects.Add(new() { Index = f.Site.Objects.Count, ItemId = 2203 }); break;
+            case "object_limit": while (f.Site.Objects.Count <= BlueprintSitePolicy.MaximumAssessmentObjects) f.Site.Objects.Add(new() { Index = f.Site.Objects.Count, ItemId = 2203 }); break;
         }
         Assert.Throws<FoundryPlanningException>(() => f.Compile());
     }
