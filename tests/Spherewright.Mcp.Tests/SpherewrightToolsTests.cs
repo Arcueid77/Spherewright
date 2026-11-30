@@ -3495,7 +3495,7 @@ public sealed partial class SpherewrightToolsTests
         Assert.True(tool.Annotations!.ReadOnlyHint);
         Assert.Contains("site", tool.InputSchema.ToString());
         Assert.Contains("at most256 NEW objects", tool.Description);
-        Assert.Contains("Construction retains a separate 32-object limit", tool.Description);
+        Assert.Contains("Construction defaults to the whole requested graph", tool.Description);
         Assert.Contains("executable=false", tool.Description);
         Assert.Contains("No covering", tool.Description);
     }
@@ -3523,6 +3523,9 @@ public sealed partial class SpherewrightToolsTests
         var client = new FakeBridgeClient(SuccessResult());
         Assert.False((await SpherewrightTools.GetBlueprintBuildsAsync(client, "session", 104, "build")).IsError);
         Assert.Equal("build", client.LastBlueprintReadRequest!.BuildId);
+        Assert.False((await SpherewrightTools.PrepareBlueprintBuildAsync(client, "session", 104, "progress", "player",
+            resumeBuildId: "build")).IsError);
+        Assert.Equal(BlueprintReadLimits.MaximumInspectedObjects, client.LastBlueprintBuildRequest!.MaximumObjectsToSubmit);
         Assert.False((await SpherewrightTools.PrepareBlueprintBuildAsync(client, "session", 104, "progress", "player",
             resumeBuildId: "build", maximumObjectsToSubmit: 1)).IsError);
         Assert.Equal("build", client.LastBlueprintBuildRequest!.ResumeBuildId);

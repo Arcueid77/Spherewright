@@ -26,7 +26,7 @@ public sealed class BlueprintBuildStateTests
         state.Site.Objects[0].RecipeId++;
         Assert.Throws<InvalidDataException>(state.Validate);
         var site = Site();
-        site.Objects = Enumerable.Range(0, 33).Select(i => new BlueprintSiteObject { Index = i, ItemId = 2001 }).ToList();
+        site.Objects = Enumerable.Range(0, BlueprintSitePolicy.MaximumPlacementObjects + 1).Select(i => new BlueprintSiteObject { Index = i, ItemId = 2001 }).ToList();
         Assert.Throws<InvalidDataException>(() => BlueprintBuildState.Create(site));
     }
 
@@ -78,6 +78,45 @@ public sealed class BlueprintBuildStateTests
     }
 
     [Fact]
+    public void WholeBatchContinuesPastThirtyTwoAndResumesOnlyUnfinishedObjects()
+    {
+        var site = Site();
+        var itemIds = new[] { 2001, 2011, 2303 };
+        site.Objects = Enumerable.Range(0, 150).Select(i => new BlueprintSiteObject
+        { Index = i, ItemId = itemIds[i % itemIds.Length] }).ToList();
+        site.Connections.Clear();
+        var state = BlueprintBuildState.Create(site);
+        state.Begin("session", Guid.NewGuid().ToString(), 150, 100);
+        var inventory = itemIds.ToDictionary(id => id, _ => 50);
+        long tick = 101;
+        void Complete(int index)
+        {
+            Assert.Equal(index, state.NextReadyIndex());
+            var item = itemIds[index % itemIds.Length];
+            state.BeforeSubmit(index, tick++, inventory[item], "before-" + index);
+            state.ConfirmSubmission(index, index + 1, --inventory[item], "after-" + index);
+            state.ConfirmCompletion(index, index + 1000, tick++);
+        }
+        for (var i = 0; i < 75; i++)
+        {
+            Complete(i);
+            if (i == 31) Assert.Equal(32, state.NextReadyIndex());
+        }
+        state.Stop("paused");
+        state = JsonSerializer.Deserialize<BlueprintBuildState>(JsonSerializer.Serialize(state))!;
+        state.Validate();
+        state.Begin("restarted-session", Guid.NewGuid().ToString(), 150, tick);
+        Assert.Throws<InvalidOperationException>(() => state.BeforeSubmit(0, tick, 1, "replay"));
+        for (var i = 75; i < 150; i++) Complete(i);
+        state.Stop("completed");
+        state.Validate();
+        Assert.All(inventory.Values, remaining => Assert.Equal(0, remaining));
+        Assert.All(state.Objects, item => Assert.Equal(item.InventoryBefore - 1, item.InventoryAfter));
+        Assert.Equal(150, state.Objects.Select(item => item.EntityId).Distinct().Count());
+        Assert.Equal(150, state.Objects.Select(item => item.PrebuildId).Distinct().Count());
+    }
+
+    [Fact]
     public void CancellationRetainsPendingObjectAndDoesNotClaimRollback()
     {
         var state = Create(); Begin(state);
@@ -121,7 +160,7 @@ public sealed class BlueprintBuildStateTests
     }
 
     [Theory]
-    [InlineData(0)] [InlineData(33)]
+    [InlineData(0)] [InlineData(257)]
     public void RejectsUnboundedSubmissionAuthority(int limit) => Assert.Throws<InvalidOperationException>(() => Begin(Create(), limit));
 
     [Fact]

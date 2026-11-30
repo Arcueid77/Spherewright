@@ -6,7 +6,7 @@ namespace Spherewright.Bridge.Core.Factory;
 public static class BlueprintSitePolicy
 {
     public const int MaximumAssessmentObjects = BlueprintReadLimits.MaximumInspectedObjects;
-    public const int MaximumPlacementObjects = 32;
+    public const int MaximumPlacementObjects = MaximumAssessmentObjects;
 
     public static void ValidateRequest(BlueprintSiteRequest request)
     {

@@ -55,6 +55,41 @@ public sealed class BlueprintBuildStoreIntegrationTests
         Assert.Equal(100, restored[0].Objects[0].EntityId);
     }
 
+    [Fact]
+    public void LargePartialPlanSurvivesStoreReloadAndCannotReplayCompletedObjects()
+    {
+        using var fixture = new Fixture();
+        var state = BlueprintBuildState.Create(new BlueprintSiteSnapshot
+        {
+            SessionId = Session, PlanetId = 104, CapturedAtGameTick = 100,
+            BlueprintHash = "synthetic-large-module", NativeCheckPerformed = true,
+            NativeCheckPassed = true, InventorySufficient = true, TechnologySatisfied = true,
+            Objects = Enumerable.Range(0, 150).Select(i => new BlueprintSiteObject
+            { Index = i, ItemId = i % 2 == 0 ? 2001 : 2303 }).ToList(),
+        });
+        state.Begin(Session, Guid.NewGuid().ToString(), 150, 100);
+        for (var i = 0; i < 75; i++)
+        {
+            state.BeforeSubmit(i, 101 + i * 2, 100 - i / 2, "before-" + i);
+            state.ConfirmSubmission(i, i + 1, 99 - i / 2, "after-" + i);
+            state.ConfirmCompletion(i, i + 1000, 102 + i * 2);
+        }
+        state.Stop("paused");
+        fixture.Seed(state, CurrentVersion);
+        var store = fixture.Store(CurrentVersion, null);
+        Assert.True(store.TryRead(out var builds));
+        var restored = Assert.Single(builds);
+        restored.Validate();
+        Assert.Equal(75, restored.Objects.Count(o => o.State == BlueprintObjectStates.Completed));
+        Assert.Equal(state.PlanHash, restored.PlanHash);
+        restored.Begin(Session, Guid.NewGuid().ToString(), 150, 251);
+        Assert.Equal(75, restored.NextReadyIndex());
+        Assert.Throws<InvalidOperationException>(() => restored.BeforeSubmit(0, 251, 1, "replay"));
+        Assert.True(store.TryPut(restored));
+        Assert.True(fixture.Store(CurrentVersion, null).TryRead(out var again));
+        Assert.Equal(75, Assert.Single(again).Objects.Count(o => o.State == BlueprintObjectStates.Completed));
+    }
+
     [Theory]
     [InlineData("missing-journal")]
     [InlineData("pending")]

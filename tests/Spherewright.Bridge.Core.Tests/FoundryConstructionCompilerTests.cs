@@ -1,6 +1,9 @@
 using System.Text.Json;
+using System.Text;
 using Spherewright.Bridge.Core.Factory;
 using Spherewright.Contracts.Factory;
+using Spherewright.Contracts.Protocol;
+using Spherewright.Plugin.Transport;
 using Xunit;
 
 namespace Spherewright.Bridge.Core.Tests;
@@ -50,9 +53,8 @@ public sealed class FoundryConstructionCompilerTests
         f.Budget();
 
         var plan = f.Compile();
-        Assert.False(plan.CanPrepare);
+        Assert.True(plan.CanPrepare);
         Assert.True(plan.InternalFlowsRouted);
-        Assert.Contains("blueprint_construction_object_limit:32", plan.Blockers);
         Assert.Equal(150, plan.Steps.Count);
         Assert.Equal(150, plan.ConstructionCost.Sum(c => c.Count));
         Assert.Equal(135, plan.ConstructionCost.Single(c => c.ItemId == 2001).Count);
@@ -61,7 +63,10 @@ public sealed class FoundryConstructionCompilerTests
         Assert.Contains(149, route.ObjectIndices);
         Assert.Equal(142, plan.TransportBudget.Channels.Count);
         Assert.Equal(plan.PlanHash, FoundryConstructionCompiler.Fingerprint(plan));
-        Assert.Throws<InvalidDataException>(() => FoundryConstructionCompiler.ValidateBinding(plan, f.Site, f.Intent()));
+        FoundryConstructionCompiler.ValidateBinding(plan, f.Site, f.Intent());
+        var state = BlueprintBuildState.Create(f.Site, plan, f.Intent());
+        var progress = new BlueprintBuildProgress { Site = f.Site, FoundryPlan = plan, Objects = state.Objects };
+        Assert.True(Encoding.UTF8.GetByteCount(PluginJson.Serialize(progress)) < ProtocolConstants.DefaultMaxFrameBytes - 65536);
     }
 
     [Theory]

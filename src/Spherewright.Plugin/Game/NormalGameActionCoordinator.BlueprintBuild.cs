@@ -47,7 +47,7 @@ internal sealed partial class NormalGameActionCoordinator
     {
         var common = ValidatePrepareCommon(sessionId, request.PlanetId, request.StateHashVersion);
         if (common.Error is not null) return GameCallResult<PreparedNormalAction>.Failed(common.Error);
-        if (request.MaximumObjectsToSubmit < 1 || request.MaximumObjectsToSubmit > 32
+        if (request.MaximumObjectsToSubmit < 1 || request.MaximumObjectsToSubmit > BlueprintSitePolicy.MaximumPlacementObjects
             || string.IsNullOrEmpty(request.ExpectedStateHash)
             || string.IsNullOrEmpty(request.ExpectedPlayerStateHash)) return InvalidPlan("A bounded submission count and fresh site/progress/player hashes are required.");
         if ((request.FoundryIntent is null) != (request.ExpectedFoundryPlanHash is null))
@@ -117,7 +117,7 @@ internal sealed partial class NormalGameActionCoordinator
                 site = inspection.Value.Site;
             }
             if (site.Objects.Count > BlueprintSitePolicy.MaximumPlacementObjects)
-                return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_construction_object_limit:32"));
+                return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_construction_object_limit:" + BlueprintSitePolicy.MaximumPlacementObjects));
             if (site.AssessmentHash != request.ExpectedStateHash) return StalePlan("Blueprint site or whole budget changed after inspection.");
             if (!site.NativeCheckPassed || !site.InventorySufficient || !site.TechnologySatisfied || site.Blockers.Count != 0)
                 return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_site_blocked:" + string.Join(";", site.Blockers)));

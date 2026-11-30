@@ -121,7 +121,7 @@ public static class FoundryConstructionCompiler
             || site.Power.GeometryBoundaryUncertain || site.Power.Blockers.Count != 0)
             result.Blockers.Add("full_base_load_power_not_ready");
         if (site.Objects.Count > BlueprintSitePolicy.MaximumPlacementObjects)
-            result.Blockers.Add("blueprint_construction_object_limit:32");
+            result.Blockers.Add("blueprint_construction_object_limit:" + BlueprintSitePolicy.MaximumPlacementObjects.ToString(CultureInfo.InvariantCulture));
         result.CanPrepare = result.Blockers.Count == 0;
         result.PlanHash = Fingerprint(result);
         return result;
