@@ -3551,6 +3551,21 @@ public sealed partial class SpherewrightToolsTests
         Assert.False(tools["spherewright_commit_blueprint_build"].Annotations!.ReadOnlyHint);
     }
 
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, null, false)]
+    public async Task BlueprintPauseRequiresMatchingPluginEcho(bool requested, bool? echoed, bool error)
+    {
+        var client = new FakeBridgeClient(SuccessResult()) { CancelBlueprintPreparedOverride = new()
+        { Prepared = true, CommitAllowedNow = true, PlanToken = "synthetic-plan", PlannedBlueprintPause = echoed } };
+        var result = await SpherewrightTools.PrepareCancelBlueprintAsync(client, "session", 104, "build", "fresh", pauseOnly: requested);
+        Assert.Equal(error, result.IsError);
+        Assert.Equal(requested, client.LastCancelBlueprintRequest!.PauseOnly);
+    }
+
     [Fact]
     public async Task MoveSurfaceEvidenceIsPreservedWithoutChangingRequestOrCommitAuthority()
     {
@@ -3761,6 +3776,7 @@ public sealed partial class SpherewrightToolsTests
         }
         public PrepareBlueprintBuildRequest? LastBlueprintBuildRequest { get; private set; }
         public PrepareCancelBlueprintRequest? LastCancelBlueprintRequest { get; private set; }
+        public PreparedNormalAction? CancelBlueprintPreparedOverride { get; set; }
         public BlueprintBuildRequest? LastBlueprintReadRequest { get; private set; }
         public Task<BridgeCallResult<BlueprintBuildList>> GetBlueprintBuildsAsync(string sessionId, BlueprintBuildRequest request, CancellationToken cancellationToken)
         {
@@ -3777,7 +3793,9 @@ public sealed partial class SpherewrightToolsTests
         public Task<BridgeCallResult<NormalActionCommitResult>> CommitBlueprintBuildAsync(string sessionId, CommitNormalActionRequest request, CancellationToken cancellationToken) =>
             Committed(sessionId, request, NormalActionKinds.BlueprintBuild);
         public Task<BridgeCallResult<PreparedNormalAction>> PrepareCancelBlueprintAsync(string sessionId, PrepareCancelBlueprintRequest request, CancellationToken cancellationToken)
-        { LastCancelBlueprintRequest = request; return Prepared(sessionId, NormalActionKinds.CancelBlueprintBuild); }
+        { LastCancelBlueprintRequest = request; return CancelBlueprintPreparedOverride is not null
+            ? Task.FromResult(BridgeCallResult<PreparedNormalAction>.Succeeded(CancelBlueprintPreparedOverride))
+            : Prepared(sessionId, NormalActionKinds.CancelBlueprintBuild); }
         public Task<BridgeCallResult<NormalActionCommitResult>> CommitCancelBlueprintAsync(string sessionId, CommitNormalActionRequest request, CancellationToken cancellationToken) =>
             Committed(sessionId, request, NormalActionKinds.CancelBlueprintBuild);
         public InspectBlueprintRequest? LastBlueprintRequest { get; private set; }

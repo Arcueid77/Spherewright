@@ -193,6 +193,9 @@ public sealed class BlueprintBuildState
         return null;
     }
 
+    public bool CanPause(string? activeActionId) => StructuredConstruction is null && Phase == "running"
+        && !string.IsNullOrEmpty(ActionId) && ActionId == activeActionId;
+
     public void BeforeSubmit(int index, long tick, int inventoryCount, string inventoryHash)
     {
         if (NextReadyIndex() != index || inventoryCount < 1 || tick < LastEvidenceGameTick || string.IsNullOrWhiteSpace(inventoryHash))

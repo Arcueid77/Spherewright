@@ -56,16 +56,24 @@ public static partial class SpherewrightTools
 
     [McpServerTool(Name = "spherewright_prepare_cancel_blueprint", Title = "Prepare stopping unsubmitted module work",
         ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Prepares cancellation of an exact owned finite buildId using fresh progress stateHash. Cancellation only stops unsubmitted work. Pending drones may finish; no automatic demolition, refunds or rollback. Natural progress can advance before commit, but cancellation remains bound to the same build/action identity and cannot cancel a newly resumed action.")]
+    [Description("Prepares stopping an exact owned finite buildId using fresh progress stateHash. Default cancellation stops unsubmitted work; pauseOnly=true pauses the exact active ordinary blueprint action instead. Pending drones may finish; no automatic demolition, refunds or rollback. Natural progress can advance before commit, but the stop remains bound to the same build/action identity and cannot stop a newly resumed action. Structured Native batches retain their separate controlled-stop path.")]
     public static async Task<CallToolResult> PrepareCancelBlueprintAsync(IBridgeClient bridgeClient, string sessionId,
-        int planetId, string buildId, string expectedStateHash, int stateHashVersion = 1, CancellationToken cancellationToken = default) =>
-        ToToolResult(await bridgeClient.PrepareCancelBlueprintAsync(sessionId, new PrepareCancelBlueprintRequest
-        { PlanetId = planetId, BuildId = buildId, ExpectedStateHash = expectedStateHash, StateHashVersion = stateHashVersion },
-            cancellationToken).ConfigureAwait(false), "Cancellation prepared; built objects are retained.");
+        int planetId, string buildId, string expectedStateHash, int stateHashVersion = 1, CancellationToken cancellationToken = default,
+        [Description("Pause only this exact active ordinary blueprint action; require plannedBlueprintPause=true from the Plugin. Default false cancels future submissions.")] bool pauseOnly = false)
+    {
+        var result = await bridgeClient.PrepareCancelBlueprintAsync(sessionId, new PrepareCancelBlueprintRequest
+        { PlanetId = planetId, BuildId = buildId, ExpectedStateHash = expectedStateHash, StateHashVersion = stateHashVersion, PauseOnly = pauseOnly },
+            cancellationToken).ConfigureAwait(false);
+        if (result.Success && (pauseOnly ? result.Value?.PlannedBlueprintPause != true : result.Value?.PlannedBlueprintPause == true))
+            result = BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
+                "The Plugin did not echo the requested blueprint stop mode; no token is exposed.", false,
+                "Use matching Plugin/MCP bytes and fresh progress. Never replay already submitted objects."));
+        return ToToolResult(result, "Blueprint stop prepared; built objects are retained.");
+    }
 
     [McpServerTool(Name = "spherewright_commit_cancel_blueprint", Title = "Stop future finite construction submissions",
         ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Commits the exact cancellation plan. Poll the cancellation action and original action to terminal, then inspect build progress. Retains every submitted prebuild/entity and its material evidence; no demolition/refund/all-world rollback. If continuation is later chosen, fresh prepare the same buildId, never replay its full blueprint.")]
+    [Description("Commits the exact cancellation or pause plan. Poll the stop action and original action to terminal, then inspect build progress. Retains every submitted prebuild/entity and its material evidence; no demolition/refund/all-world rollback. If continuation is later chosen, fresh prepare the same buildId, never replay its full blueprint.")]
     public static async Task<CallToolResult> CommitCancelBlueprintAsync(IBridgeClient bridgeClient, string sessionId,
         int planetId, string planToken, string idempotencyKey, CancellationToken cancellationToken = default) =>
         ToToolResult(await bridgeClient.CommitCancelBlueprintAsync(sessionId,

@@ -28,6 +28,7 @@ public sealed class PrepareCancelBlueprintRequest
     public string BuildId { get; set; } = string.Empty;
     public string ExpectedStateHash { get; set; } = string.Empty;
     public int StateHashVersion { get; set; } = 1;
+    public bool PauseOnly { get; set; }
 }
 
 public static class BlueprintObjectStates

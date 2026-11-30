@@ -436,6 +436,7 @@ public sealed class PreparedNormalAction
     public bool? PlannedStoppedSpaceHomeReturn {get;set;}
     public string? PlannedSavedHomeReturnPredecessorActionId {get;set;}
     public bool? PlannedPaidConstructionReadmission { get; set; }
+    public bool? PlannedBlueprintPause { get; set; }
 
     public BlueprintBuildProgress? BlueprintBuild { get; set; }
     public bool Prepared { get; set; }

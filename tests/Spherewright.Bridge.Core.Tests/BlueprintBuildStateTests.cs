@@ -131,6 +131,24 @@ public sealed class BlueprintBuildStateTests
         Assert.Throws<InvalidOperationException>(() => state.Stop("completed"));
     }
 
+    [Fact]
+    public void ActivePauseIsBoundToTheOriginalActionAndRetainsPendingWork()
+    {
+        var state = Create(); Begin(state);
+        var action = state.ActionId;
+        Assert.True(state.CanPause(action));
+        Assert.False(state.CanPause(Guid.NewGuid().ToString()));
+        state.BeforeSubmit(0, 101, 2, "before"); state.ConfirmSubmission(0, 8, 1, "after");
+        state.Stop("paused");
+        Assert.False(state.CanPause(action));
+        Assert.Null(state.NextReadyIndex());
+        state.ConfirmCompletion(0, 100, 110);
+        state.Begin("new-session", Guid.NewGuid().ToString(), 2, 111);
+        Assert.Equal(1, state.NextReadyIndex());
+        Assert.Throws<InvalidOperationException>(() => state.BeforeSubmit(0, 111, 1, "replay"));
+        state.Validate();
+    }
+
     [Theory]
     [InlineData("submitting")] [InlineData("outcome_unknown")]
     public void CrashGapOrUnknownResultCannotBeRetried(string phase)

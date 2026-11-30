@@ -20,10 +20,16 @@ internal sealed partial class NormalGameActionCoordinator
         if (build.ProgressHash(sessionId!, common.Session!.Revision) != request.ExpectedStateHash)
             return StalePlan("Read current finite progress before preparing cancellation.");
         if (build.Phase == "completed" || build.Phase == "cancelled") return InvalidPlan("The finite plan is already stopped.");
+        var active = _actions.ActiveValues.FirstOrDefault(a => !a.Terminal && a.ActionKind == NormalActionKinds.BlueprintBuild
+            && a.BlueprintBuild?.BuildId == build.BuildId && a.ActionId == build.ActionId);
+        if (request.PauseOnly && !build.CanPause(active?.ActionId))
+            return InvalidPlan("Pause requires the exact active ordinary blueprint action; structured construction uses its own controlled stop.");
         var plan = NormalActionPlanPayload.Blueprint(sessionId!, request.PlanetId, common.Session.Revision,
-            string.Empty, build, request.ExpectedStateHash, 0, null, null, true);
-        return AddPreparedPlan(plan, common.Session, 1,
+            string.Empty, build, request.ExpectedStateHash, 0, null, null, true, request.PauseOnly);
+        var prepared = AddPreparedPlan(plan, common.Session, 1,
             "Stop future submissions of this exact finite build/action. Already created prebuilds and entities stay; drones may finish pending work. No demolition, refund, rollback or silent whole-module retry.");
+        if (prepared.Value is not null) prepared.Value.PlannedBlueprintPause = request.PauseOnly;
+        return prepared;
     }
 
     private BridgeError? RevalidateBlueprintCancelOnMainThread(NormalActionPlanPayload plan)
@@ -34,6 +40,10 @@ internal sealed partial class NormalGameActionCoordinator
         // same action, but not a newly resumed action with a different authority/identity.
         if (build is null || build.PlanHash != plan.BlueprintState!.PlanHash || build.ActionId != plan.BlueprintState.ActionId)
             return Stale("The finite action identity changed after cancellation preparation.");
+        var active = _actions.ActiveValues.FirstOrDefault(a => !a.Terminal && a.ActionKind == NormalActionKinds.BlueprintBuild
+            && a.BlueprintBuild?.BuildId == build.BuildId && a.ActionId == build.ActionId);
+        if (plan.BlueprintPauseOnly && !build.CanPause(active?.ActionId))
+            return Stale("The exact ordinary blueprint action is no longer active; inspect its terminal progress.");
         plan.BlueprintState = build;
         return null;
     }
@@ -45,14 +55,21 @@ internal sealed partial class NormalGameActionCoordinator
         var active = _actions.ActiveValues.SingleOrDefault(a => !a.Terminal && a.ActionKind == NormalActionKinds.BlueprintBuild
             && a.BlueprintBuild?.BuildId == build.BuildId && a.ActionId == build.ActionId);
         if (active is not null) build = active.BlueprintBuild!;
-        build.Stop("cancelled");
+        build.Stop(cancellation.Plan.BlueprintPauseOnly ? "paused" : "cancelled");
         if (!_blueprints.TryPut(build)) throw new InvalidOperationException("Cancellation could not be persisted.");
         cancellation.BlueprintBuild = build;
         if (active is not null)
         {
-            active.FailureKind = "cancelled";
-            Fail(active, "Explicit cancellation stopped only unsubmitted work. Already created objects are retained; inspect pending objects and fresh-prepare the same buildId if resuming.");
+            if (cancellation.Plan.BlueprintPauseOnly)
+                Complete(active, "Explicit pause stopped only unsubmitted work. Already created objects are retained; inspect pending objects and fresh-prepare the same buildId to resume.");
+            else
+            {
+                active.FailureKind = "cancelled";
+                Fail(active, "Explicit cancellation stopped only unsubmitted work. Already created objects are retained; inspect pending objects and fresh-prepare the same buildId if resuming.");
+            }
         }
-        Complete(cancellation, "Future finite-plan submissions cancelled durably. No object was dismantled, no material refunded, and pending drones may continue normally.");
+        Complete(cancellation, cancellation.Plan.BlueprintPauseOnly
+            ? "Future finite-plan submissions paused durably. No object was dismantled, no material refunded, and pending drones may continue normally."
+            : "Future finite-plan submissions cancelled durably. No object was dismantled, no material refunded, and pending drones may continue normally.");
     }
 }

@@ -426,15 +426,17 @@ internal sealed partial class NormalGameActionCoordinator
         public string BlueprintInputHash { get; private set; } = string.Empty;
         public long BlueprintRevision { get; private set; }
         public int BlueprintSubmissionLimit { get; private set; }
+        public bool BlueprintPauseOnly { get; private set; }
         public static NormalActionPlanPayload Blueprint(string sessionId, int planetId, long revision, string playerHash,
-            BlueprintBuildState build, string inputHash, int limit, string? code, BlueprintSiteRequest? site, bool cancel) => new NormalActionPlanPayload
+            BlueprintBuildState build, string inputHash, int limit, string? code, BlueprintSiteRequest? site, bool cancel,
+            bool pauseOnly = false) => new NormalActionPlanPayload
         {
             ActionKind = cancel ? NormalActionKinds.CancelBlueprintBuild : NormalActionKinds.BlueprintBuild,
             SessionId = sessionId, PlanetId = planetId, PlayerStateHash = playerHash,
             BlueprintState = CloneBlueprintState(build), BlueprintCode = code, BlueprintSiteRequest = site,
-            BlueprintInputHash = inputHash, BlueprintRevision = revision, BlueprintSubmissionLimit = limit,
+            BlueprintInputHash = inputHash, BlueprintRevision = revision, BlueprintSubmissionLimit = limit, BlueprintPauseOnly = pauseOnly,
             ExpectedStateHash = CanonicalStateHash.Combine("finite-blueprint-plan-v1", sessionId, planetId, revision,
-                playerHash, build.PlanHash, build.BuildId, inputHash, limit, cancel),
+                playerHash, build.PlanHash, build.BuildId, inputHash, limit, cancel, pauseOnly),
         };
     }
 }

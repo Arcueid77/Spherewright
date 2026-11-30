@@ -368,7 +368,7 @@ Foundry 接收目标、速率、可选外部供给和显式配方、建筑选择
 
 无损 `authorize_remote_primary_recovery` 可用相等、非负的 `minimumRecoveryGameTick` 与 `expectedRecoveryGameTick` 明确披露更新的当前LastExit。仅当完整同owned/版本退出档精确匹配该截点、保存头时间与文件写入时间都晚于紧前消费、主档不更新、成对尝试/消费及Journal证据完整时，已消费的普通执行身份才可派生该截点的仅读档身份。不传截点仍沿用原精确minimum规则；不匹配、旧档、其他截点或不完整证据均拒绝。原记录/结果不变，仍须新的有限计划/摘要及原生准入，新tick和既耗全部计账。
 
-逐对象状态：`not_submitted`、`submitting`、`pending_construction`、`completed`、`blocked`、`outcome_unknown`。批次成功暂停不等于全完成。受保护进度最多 32 计划、4 MiB，创建前刷盘预写，之后持久化精确成本、身份、拓扑。汇总不提供新哈希；精确 build 读取先对账持久化新增完成才暴露。重启恢复回执而非令牌，只继续未提交工作。取消只停未来提交，保留已有工作；未知隔离写入。
+逐对象状态：`not_submitted`、`submitting`、`pending_construction`、`completed`、`blocked`、`outcome_unknown`。批次成功暂停不等于全完成。受保护进度最多 4096 计划、64 MiB，创建前刷盘预写，之后持久化精确成本、身份、拓扑。汇总不提供新哈希；精确 build 读取先对账持久化新增完成才暴露。重启恢复回执而非令牌，只继续未提交工作。进行中的普通蓝图可用 `prepare_cancel_blueprint(pauseOnly=true)` 主动暂停，须核对 `plannedBlueprintPause=true`；默认取消也只停未来提交。两者均保留已有工作，待建无人机可继续完成；未知隔离写入。
 
 升级通过 `DoUpgradeObject` 仅支持制造台更高档或 `2011→2012`，绑定分拣器两真实连接、跨度、姿态、新配置和玩家状态。消耗完整新设备、返还旧设备，证明即时货物、增产点、拓扑、时序。制造台重置原生加工进度；基础分拣器按周期比例缩放。`upgradeReadback` 是即时证据，不是吞吐验收。
 
