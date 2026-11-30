@@ -580,6 +580,10 @@ Native Import 可将 double 宇宙坐标逆投影为 float 本地位置；普通
 
 新鲜检查一个本地已建射线接收站（`2208`），用 `prepare_configure_building` 设置 `mode=ray-receiver-photon` 或 `ray-receiver-electricity`、`recipeId=0`，并以 `rayReceiver.modeStateHash` 作为 `expectedFactoryStateHash`；其他模式参数保持默认。光子模式要求原生光子产物已解锁。产物缓存必须精确为空，包括小数部分：原生切回发电时会清空缓存，返还整颗光子时还可能丢到地上。核对 `plannedRayReceiverMode` 后只提交原 token 一次，再检查 `rayReceiverModeReadback` 中的同 tick 模式和原生状态保留。切换模式不代表产出光子或持续供电，须另行观察供料、接收条件和实际输出。
 
+## 大球层分段读取
+
+普通球层读取截断时，针对同一球层请求 `get_dyson_state`，设置 `layerPage={"limit":100}`，随后以相同球层和 limit 跟随每个 `nextCursor`。每页须有 `completeNativeCapture`，且 `snapshotId`、`designStateHash`、采样 tick、页数与声明总数一致；收齐后按节点、框架和壳面 ID 去重再汇总实际交付量。各页来自一次有界原生快照，不是不同拓扑的重复读取。完整对象清单本身不证明球壳无缺口：还须单独核验实际几何与所有交付点。过期、错配或未收齐的页面不能作为完整证据。
+
 ## 普通机甲施工无人机
 
 提交新的普通施工前先读玩家：总开关与施工开关均须开启，并至少有一架存活无人机。关闭状态仍可做只读几何/端点资格检查。要在施工开关已开启时显式开启关闭的总开关，使用`prepare_configure_building`，`mode=enable-mecha-construction-drones`、`entityId=0`、`recipeId=0`，`expectedFactoryStateHash`使用新鲜**玩家**`stateHash`，其他参数全部默认。须读到`plannedMechaConstructionDronesEnabled=true`，然后以原token/key提交一次。原生`ConstructionModuleComponent.ToggleConstructionDrones(factory,player)`仅将OFF切到ON并正常搜索现有建设/修复目标，不创建待建体或瞬间完工；开启前核对当前可调度工作与预算。保留已接受/付料的待建体并核销原动作，超时或重载后不得重新创建。源码验证不等于实装施工/恢复验收。

@@ -1,5 +1,6 @@
 using Spherewright.Bridge.Core.Celestial;
 using Spherewright.Bridge.Core.Factory;
+using Spherewright.Bridge.Core.Snapshots;
 using Spherewright.Contracts.Celestial;
 using Spherewright.Contracts.Factory;
 
@@ -7,6 +8,9 @@ namespace Spherewright.Plugin.Game;
 
 internal sealed partial class GameStateReader
 {
+    private readonly SnapshotPageStore<DysonLayerPageSnapshot> _dysonLayerPages =
+        new SnapshotPageStore<DysonLayerPageSnapshot>(TimeSpan.FromSeconds(120), 4);
+
     public GameCallResult<DysonStateSnapshot> GetDysonStateOnMainThread(
         string? requestedSessionId, GetDysonStateRequest request)
     {
@@ -20,6 +24,13 @@ internal sealed partial class GameStateReader
             && DysonDesignPreviewPolicy.ValidateRequest(request.LayerId, request.DesignPreview) is { } previewError)
             return GameCallResult<DysonStateSnapshot>.Failed(InvalidRequest(previewError,
                 "Use a bounded selected-layer design preview with fresh topology and prior-node references."));
+        if (request.LayerPage is { } pageRequest && (request.LayerId < 1 || request.DesignPreview is not null
+            || pageRequest.Limit < 1 || pageRequest.Limit > DysonLayerPagingPolicy.MaximumPageSize
+            || pageRequest.Cursor?.Length > 128
+            || !string.IsNullOrEmpty(pageRequest.Cursor) && string.IsNullOrWhiteSpace(pageRequest.Cursor)))
+            return GameCallResult<DysonStateSnapshot>.Failed(InvalidRequest(
+                "Paged layer reads require one layer, a limit from 1 through 100, and no design preview.",
+                "Use the same layer, limit and opaque cursor until all pages are read."));
 
         var data = GameMain.data;
         var star = factory?.planet?.star;
@@ -68,11 +79,63 @@ internal sealed partial class GameStateReader
 
         CaptureStarRayReceivers(data, star, result);
         DysonObservationPolicy.Complete(result);
+        if (request.LayerPage is { } page)
+        {
+            var captured = CaptureDysonLayerPage(sphere, result, page);
+            if (!captured.Success || captured.Value is null) return GameCallResult<DysonStateSnapshot>.Failed(captured.Error!);
+            result.LayerPage = captured.Value;
+        }
         if (request.DesignPreview is not null)
             result.DesignPreview = DysonDesignPreviewReader.Capture(
                 sphere?.layersIdBased is { Length: 11 } existingLayers ? existingLayers[request.LayerId] : null,
                 result, request.DesignPreview);
         return GameCallResult<DysonStateSnapshot>.Succeeded(result);
+    }
+
+    private GameCallResult<DysonLayerPageSnapshot> CaptureDysonLayerPage(
+        DysonSphere? sphere, DysonStateSnapshot current, DysonLayerPageRequest request)
+    {
+        var filter = ComputeFilterHash($"dyson-layer={current.SelectedLayerId}|limit={request.Limit}");
+        SnapshotPage<DysonLayerPageSnapshot>? page;
+        if (!string.IsNullOrWhiteSpace(request.Cursor))
+        {
+            var status = _dysonLayerPages.TryGetPage(request.Cursor, current.SessionId, current.PlanetId, filter, 1, out page);
+            if (status != SnapshotCursorStatus.Success || page is null)
+                return GameCallResult<DysonLayerPageSnapshot>.Failed(StaleCursor(
+                    "The layer cursor expired or is bound to a different session, planet, layer, or page size."));
+        }
+        else
+        {
+            if (sphere?.layersIdBased is not { Length: 11 } layers || layers[current.SelectedLayerId] is not { } layer
+                || !current.SphereAvailable || !current.NativeBindingVerified || layer.id != current.SelectedLayerId
+                || !ReferenceEquals(layer.dysonSphere, sphere) || !ReferenceEquals(layer.gameData, sphere.gameData)
+                || !ReferenceEquals(layer.starData, sphere.starData) || !SiloFinite(layer.orbitRadius) || layer.orbitRadius <= 0
+                || layer.energyGenCurrentTick < 0 || !SiloFinite(layer.orbitRotation.x) || !SiloFinite(layer.orbitRotation.y)
+                || !SiloFinite(layer.orbitRotation.z) || !SiloFinite(layer.orbitRotation.w))
+                return GameCallResult<DysonLayerPageSnapshot>.Failed(NotReady("The exact native Dyson layer binding is unavailable."));
+            var detached = new DysonLayerSnapshot { LayerId = layer.id, OrbitRadius = layer.orbitRadius,
+                OrbitRotation = new QuaternionSnapshot { X = layer.orbitRotation.x, Y = layer.orbitRotation.y,
+                    Z = layer.orbitRotation.z, W = layer.orbitRotation.w }, GeneratedEnergyPerTick = layer.energyGenCurrentTick };
+            var boundary = DysonLayerPagingPolicy.MaximumBoundaryNodes;
+            var complete = CaptureDysonLayerNodes(layer, detached, DysonLayerPagingPolicy.MaximumObjects)
+                & CaptureDysonLayerFrames(layer, detached, DysonLayerPagingPolicy.MaximumObjects)
+                & CaptureDysonLayerShells(layer, detached, DysonLayerPagingPolicy.MaximumObjects, ref boundary);
+            var full = new DysonStateSnapshot { SessionId = current.SessionId, PlanetId = current.PlanetId,
+                StarId = current.StarId, SelectedLayerId = current.SelectedLayerId, CapturedAtGameTick = current.CapturedAtGameTick,
+                SphereAvailable = true, NativeBindingVerified = true, StructureCoverageComplete = complete,
+                Layers = new List<DysonLayerSnapshot> { detached } };
+            var chunks = DysonLayerPagingPolicy.Create(full, request.Limit);
+            if (chunks is null)
+                return GameCallResult<DysonLayerPageSnapshot>.Failed(NotReady(
+                    "The complete selected layer exceeds the bounded page capture or has inconsistent native topology."));
+            if (!_dysonLayerPages.TryCreate(current.SessionId, current.PlanetId, filter, chunks, 1, out page) || page is null)
+                return GameCallResult<DysonLayerPageSnapshot>.Failed(SnapshotCapacityExceeded("dyson-layer"));
+        }
+        var chunk = page.Items[0];
+        chunk.SnapshotId = page.SnapshotId;
+        chunk.SnapshotExpiresAtUtc = page.ExpiresAtUtc;
+        chunk.NextCursor = page.NextCursor;
+        return GameCallResult<DysonLayerPageSnapshot>.Succeeded(chunk);
     }
 
     private static void CaptureDysonStructure(DysonSphere sphere, DysonStateSnapshot result)

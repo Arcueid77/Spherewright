@@ -5,6 +5,7 @@ namespace Spherewright.Contracts.Celestial;
 public sealed class GetDysonStateRequest
 {
     public DysonDesignPreviewRequest? DesignPreview { get; set; }
+    public DysonLayerPageRequest? LayerPage { get; set; }
     public int PlanetId { get; set; }
     public int LayerId { get; set; }
     public int StateHashVersion { get; set; } = 1;
@@ -13,6 +14,7 @@ public sealed class GetDysonStateRequest
 public sealed class DysonStateSnapshot
 {
     public DysonDesignPreview? DesignPreview { get; set; }
+    public DysonLayerPageSnapshot? LayerPage { get; set; }
     public string SessionId { get; set; } = string.Empty;
     public int PlanetId { get; set; }
     public int StarId { get; set; }
@@ -48,6 +50,36 @@ public sealed class DysonStateSnapshot
     public bool ReadOnly => true;
     public bool Executable => false;
     public bool CommitAllowedNow => false;
+}
+
+public sealed class DysonLayerPageRequest
+{
+    public int Limit { get; set; } = 100;
+    public string? Cursor { get; set; }
+}
+
+public sealed class DysonLayerPageSnapshot
+{
+    public string SnapshotId { get; set; } = string.Empty;
+    public DateTimeOffset SnapshotExpiresAtUtc { get; set; }
+    public string? NextCursor { get; set; }
+    public string SessionId { get; set; } = string.Empty;
+    public int PlanetId { get; set; }
+    public int StarId { get; set; }
+    public int LayerId { get; set; }
+    public long CapturedAtGameTick { get; set; }
+    public double OrbitRadius { get; set; }
+    public QuaternionSnapshot OrbitRotation { get; set; } = new();
+    public string DesignStateHash { get; set; } = string.Empty;
+    public bool CompleteNativeCapture { get; set; }
+    public int PageIndex { get; set; }
+    public int PageCount { get; set; }
+    public int TotalNodes { get; set; }
+    public int TotalFrames { get; set; }
+    public int TotalShells { get; set; }
+    public List<DysonNodeSnapshot> Nodes { get; set; } = new();
+    public List<DysonFrameSnapshot> Frames { get; set; } = new();
+    public List<DysonShellSnapshot> Shells { get; set; } = new();
 }
 
 public sealed class DysonLayerSnapshot

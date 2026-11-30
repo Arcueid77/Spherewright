@@ -80,7 +80,17 @@ public static class DysonObservationPolicy
         && receiver.ActiveCatalystItemId >= 0 && receiver.CatalystPoints >= 0 && receiver.CatalystPoints <= 3600
         && (receiver.ProductItemId == 0 || receiver.GeneratedEnergyPerTick == 0);
 
-    private static bool ValidLayers(DysonStateSnapshot snapshot)
+    private static bool ValidLayers(DysonStateSnapshot snapshot) =>
+        ValidLayers(snapshot, MaximumNodes, MaximumFrames, MaximumShells, MaximumShellBoundaryNodes);
+
+    public static bool ValidPagedLayer(DysonStateSnapshot? snapshot, int maximumObjects, int maximumBoundaryNodes) =>
+        snapshot is not null && maximumObjects > 0 && maximumBoundaryNodes > 0 && snapshot.SelectedLayerId > 0
+        && snapshot.Layers is { Count: 1 } && snapshot.Layers[0] is { } layer
+        && layer.LayerId == snapshot.SelectedLayerId && layer.Nodes is not null && layer.Frames is not null && layer.Shells is not null
+        && (long)layer.Nodes.Count + layer.Frames.Count + layer.Shells.Count <= maximumObjects
+        && ValidLayers(snapshot, maximumObjects, maximumObjects, maximumObjects, maximumBoundaryNodes);
+
+    private static bool ValidLayers(DysonStateSnapshot snapshot, int maxNodes, int maxFrames, int maxShells, int maxBoundaryNodes)
     {
         if (snapshot.Layers is null || snapshot.Layers.Any(layer => layer is null) || snapshot.Layers.Count > MaximumLayers
             || snapshot.SelectedLayerId < 0 || snapshot.SelectedLayerId > MaximumLayers
@@ -98,13 +108,13 @@ public static class DysonObservationPolicy
                 || !Finite(layer.OrbitRadius) || layer.OrbitRadius <= 0
                 || !ValidRotation(layer.OrbitRotation) || layer.GeneratedEnergyPerTick < 0
                 || layer.Nodes is null || layer.Frames is null || layer.Shells is null
-                || layer.Nodes.Count > MaximumNodes || layer.Frames.Count > MaximumFrames
-                || layer.Shells.Count > MaximumShells)
+                || layer.Nodes.Count > maxNodes || layer.Frames.Count > maxFrames
+                || layer.Shells.Count > maxShells)
                 return false;
             nodeCount += layer.Nodes.Count;
             frameCount += layer.Frames.Count;
             shellCount += layer.Shells.Count;
-            if (nodeCount > MaximumNodes || frameCount > MaximumFrames || shellCount > MaximumShells)
+            if (nodeCount > maxNodes || frameCount > maxFrames || shellCount > maxShells)
                 return false;
 
             var nodes = new HashSet<int>();
@@ -142,7 +152,7 @@ public static class DysonObservationPolicy
                     || !ValidBoundary(shell, nodes, frames))
                     return false;
                 boundaryNodeCount += shell.NodeIds.Count;
-                if (boundaryNodeCount > MaximumShellBoundaryNodes) return false;
+                if (boundaryNodeCount > maxBoundaryNodes) return false;
             }
         }
 
@@ -200,7 +210,7 @@ public static class DysonObservationPolicy
         }
     }
 
-    private static string DesignHash(DysonStateSnapshot snapshot)
+    public static string DesignHash(DysonStateSnapshot snapshot)
     {
         var fields = new List<object?> { snapshot.SessionId, snapshot.StarId, snapshot.SelectedLayerId };
         foreach (var layer in snapshot.Layers.OrderBy(layer => layer.LayerId))

@@ -53,4 +53,24 @@ public sealed partial class SpherewrightToolsTests
         Assert.True(result.IsError);
         Assert.Null(bridge.LastDysonRequest);
     }
+
+    [Fact]
+    public async Task LayerPageRequiresAnExactCoherentPluginEcho()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var request = new Spherewright.Contracts.Celestial.DysonLayerPageRequest { Limit = 64, Cursor = "cursor" };
+        var missing = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1, layerPage: request);
+        Assert.True(missing.IsError);
+        Assert.NotSame(request, bridge.LastDysonRequest!.LayerPage);
+        Assert.Equal("cursor", bridge.LastDysonRequest.LayerPage!.Cursor);
+        bridge.DysonLayerPage = new() { SessionId = "synthetic", PlanetId = 104, LayerId = 1,
+            CompleteNativeCapture = true, SnapshotId = "snapshot", DesignStateHash = "sha256:" + new string('a', 64),
+            StarId = 4, OrbitRadius = 8000,
+            PageIndex = 1, PageCount = 2, TotalNodes = 65, Nodes = new() { new() { NodeId = 65 } } };
+        var valid = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1, layerPage: request);
+        Assert.False(valid.IsError);
+        bridge.DysonLayerPage.LayerId = 2;
+        var wrong = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1, layerPage: request);
+        Assert.True(wrong.IsError);
+    }
 }
