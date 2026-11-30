@@ -38,6 +38,14 @@ public sealed class NativeMechaRechargeCost
 
 public static class NativeMechaRechargeCostPolicy
 {
+    // Recharge sampling and the remote idle guard must admit the same narrowly
+    // proved factory-only queue. A priced navigation caller can opt into its
+    // existing broader mecha-research envelope independently.
+    public static bool StableMechaWork(VoyagerMechaWorkFacts? work,
+        bool allowRecipeOnlyMechaResearch = false, bool allowDysonLatitudeResearch = false) =>
+        VoyagerMechaWorkQuiescencePolicy.Evaluate(work, allowRecipeOnlyMechaResearch,
+            allowDysonLatitudeResearch, allowFactoryOnlyDysonLatitudeResearch: true).Proved;
+
     public const int MaximumItemCount = 8192;
     public const int MaximumTableLength = 64;
     // Bounds the UNCLAMPED Native shield expression too: its separate

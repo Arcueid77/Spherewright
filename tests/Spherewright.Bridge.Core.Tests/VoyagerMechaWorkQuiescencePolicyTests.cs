@@ -148,6 +148,29 @@ public sealed class VoyagerMechaWorkQuiescencePolicyTests
         Assert.False(VoyagerMechaWorkQuiescencePolicy.Evaluate(facts, allowFactoryOnlyDysonLatitudeResearch: true).Proved);
     }
 
+    [Fact]
+    public void RechargeSamplingUsesTheSameFactoryOnlyWorkGuardAsRemoteIdle()
+    {
+        var work = Good(); var tech = work.QueuedResearch![0];
+        tech.UnlockFunctionCount = 1; tech.UnlockFunctionIds = new[] { 26 }; tech.UnlockFunctionValues = new[] { 15d };
+        var recharge = NativeMechaRechargeCostPolicyTests.Facts();
+        recharge.StableCostInputs = NativeMechaRechargeCostPolicy.StableMechaWork(work);
+        Assert.True(recharge.StableCostInputs);
+        Assert.True(NativeMechaRechargeCostPolicy.Evaluate(recharge).Proved);
+        work.ResearchBufferPointCounts = new[] { 1 };
+        recharge.StableCostInputs = NativeMechaRechargeCostPolicy.StableMechaWork(work);
+        Assert.Equal("native_independent_cost_stability_unproved", NativeMechaRechargeCostPolicy.Evaluate(recharge).BlockerCode);
+        work.ResearchBufferPointCounts = Array.Empty<int>();
+        tech.RequiredItemPackageCounts![0] = 1;
+        Assert.False(NativeMechaRechargeCostPolicy.StableMechaWork(work));
+        tech.RequiredItemPackageCounts[0] = 0; tech.UnlockFunctionIds = new[] { 27 };
+        Assert.False(NativeMechaRechargeCostPolicy.StableMechaWork(work));
+        tech.UnlockFunctionIds = new[] { 26 }; tech.CompletionAwardCount = 1;
+        Assert.False(NativeMechaRechargeCostPolicy.StableMechaWork(work));
+        tech.CompletionAwardCount = 0; work.ForgeTaskCount = 1;
+        Assert.False(NativeMechaRechargeCostPolicy.StableMechaWork(work));
+    }
+
     [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(3599)] [InlineData(3600)]
     [InlineData(46800)] [InlineData(int.MaxValue)]
