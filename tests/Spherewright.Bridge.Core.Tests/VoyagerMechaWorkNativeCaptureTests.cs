@@ -88,4 +88,17 @@ public sealed class VoyagerMechaWorkNativeCaptureTests : IDisposable
         Assert.Equal(0, GameMain.history.currentTech);
         Assert.Equal(42, GameMain.history.techQueue[0]);
     }
+
+    [Fact]
+    public void ProspectiveAppendRechecksEveryExistingQueuedTechnology()
+    {
+        GameMain.history!.techStates[43] = 1;
+        LDB.techs.rows[43] = new() { ID = 43, Items = [6001], ItemPoints = [12],
+            UnlockRecipes = [], UnlockFunctions = [26], UnlockValues = [15d] };
+        Assert.True(NormalGameActionCoordinator.CaptureProspectiveFactoryResearchForTest(_player, 43).Proved);
+        Assert.Equal(42, GameMain.history.techQueue[0]);
+        Assert.Equal(0, GameMain.history.techQueue[1]);
+        LDB.techs.rows[42].UnlockFunctions = [27]; LDB.techs.rows[42].UnlockValues = [1d];
+        Assert.False(NormalGameActionCoordinator.CaptureProspectiveFactoryResearchForTest(_player, 43).Proved);
+    }
 }
