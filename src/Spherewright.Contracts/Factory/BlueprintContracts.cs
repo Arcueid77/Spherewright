@@ -1,5 +1,11 @@
 namespace Spherewright.Contracts.Factory;
 
+public static class BlueprintReadLimits
+{
+    public const int MaximumInspectedObjects = 256;
+    public const int MaximumExportedObjects = 64;
+}
+
 public sealed class InspectBlueprintRequest
 {
     public int PlanetId { get; set; }
@@ -34,7 +40,7 @@ public sealed class BlueprintInspection
     public string UntrustedTitle { get; set; } = string.Empty;
     public string UntrustedDescription { get; set; } = string.Empty;
     public bool NativeSignatureVerified { get; set; }
-    public int MaximumObjects { get; set; } = 64;
+    public int MaximumObjects { get; set; } = BlueprintReadLimits.MaximumInspectedObjects;
     public int CursorOffsetX { get; set; }
     public int CursorOffsetY { get; set; }
     public int CursorTargetArea { get; set; }

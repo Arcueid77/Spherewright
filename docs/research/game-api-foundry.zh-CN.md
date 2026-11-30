@@ -23,7 +23,7 @@
 
 ## 只读数据、场地与基础设施检查
 
-`BoundedBlueprintReader` 接受明确代码/当前 owned 选区，将文字元数据视为不可信数据。限制包括 256 KiB 代码、128 KiB 压缩、1 MiB 展开、64 对象和八区域。独立 `BlueprintSitePolicy` 放置限制为 32 对象。蓝图 inspect/export/site DTO 仍为 `executable=false`，读取不等于施工。
+`BoundedBlueprintReader` 接受明确代码/当前 owned 选区，将文字元数据视为不可信数据。检查限制包括 256 KiB 代码、128 KiB 压缩、1 MiB 展开、256 对象和八区域。明确选区导出仍限 64 对象；独立 `BlueprintSitePolicy` 放置限制为 32 对象。蓝图 inspect/export/site DTO 仍为 `executable=false`，读取不等于施工。
 
 `GameStateReader.Foundry` 与 `NormalGameActionCoordinator.FoundryPreview` 复用原生 click/path/inserter/blueprint 放置逻辑，不发玩家建造命令。`FoundrySitePlanner.CheckPlannedClearance` 比较新规划设备之间，不是给所有旧建筑施加球形排斥。已有对象有向碰撞体拒绝与 DSP `CheckBuildConditions` 是不同阶段。`nativeCheckPerformed=false`、`NotEnoughItem` 或材料预算均不能证明场地完整通过。
 

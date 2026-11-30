@@ -1,5 +1,9 @@
 using System.IO.Compression;
+using System.Text;
 using Spherewright.Bridge.Core.Factory;
+using Spherewright.Contracts.Factory;
+using Spherewright.Contracts.Protocol;
+using Spherewright.Plugin.Transport;
 using Xunit;
 
 namespace Spherewright.Bridge.Core.Tests;
@@ -24,7 +28,30 @@ public sealed class BoundedBlueprintReaderTests
     }
 
     [Theory]
-    [InlineData(0)] [InlineData(65)] [InlineData(1048576)] [InlineData(-1)]
+    [InlineData(65)] [InlineData(150)] [InlineData(256)]
+    public void InspectsEveryObjectBeyondThePreviousLimit(int count)
+    {
+        var parsed = BoundedBlueprintReader.Read(Code(Payload(count, item: 2001, recipe: 0)));
+        Assert.Equal(count, parsed.Inspection.Objects.Count);
+        Assert.Equal(count, parsed.Inspection.Objects[^1].Index + 1);
+        Assert.Equal(count - 1, parsed.Inspection.Objects[count - 2].OutputObjectIndex);
+        Assert.Equal(BlueprintReadLimits.MaximumInspectedObjects, parsed.Inspection.MaximumObjects);
+        Assert.False(parsed.Inspection.Executable);
+    }
+
+    [Theory]
+    [InlineData(150)] [InlineData(256)]
+    public void LargeStorageInspectionFitsTheBridgeFrame(int count)
+    {
+        var parsed = BoundedBlueprintReader.Read(Code(Payload(count, item: 2101,
+            parameters: new int[110], recipe: 0)));
+        var serialized = PluginJson.Serialize(parsed.Inspection);
+        Assert.Equal(count, parsed.Inspection.Objects.Count);
+        Assert.True(Encoding.UTF8.GetByteCount(serialized) < ProtocolConstants.DefaultMaxFrameBytes - 65536);
+    }
+
+    [Theory]
+    [InlineData(0)] [InlineData(257)] [InlineData(1048576)] [InlineData(-1)]
     public void BoundsObjectCountBeforeAllocation(int count) =>
         Assert.Equal("blueprint_object_limit", Reject(Code(Payload(count, writeObjects: false))));
 

@@ -3461,6 +3461,10 @@ public sealed partial class SpherewrightToolsTests
         Assert.Equal(2, tools.Length);
         Assert.Contains("storage2101", tools.Single(t => t.ProtocolTool.Name == "spherewright_inspect_blueprint")
             .ProtocolTool.Description, StringComparison.Ordinal);
+        Assert.Contains("256 objects", tools.Single(t => t.ProtocolTool.Name == "spherewright_inspect_blueprint")
+            .ProtocolTool.Description, StringComparison.Ordinal);
+        Assert.Contains("at most64 objects", tools.Single(t => t.ProtocolTool.Name == "spherewright_export_blueprint")
+            .ProtocolTool.Description, StringComparison.Ordinal);
         var playbook = AgentPlaybookResources.GetOpeningMovementPlaybook().Text;
         Assert.Contains("storageConfiguration", playbook, StringComparison.Ordinal);
         Assert.Contains("never its cargo", playbook, StringComparison.Ordinal);

@@ -12,7 +12,7 @@ public static class BoundedBlueprintReader
     public const int MaximumCodeBytes = 256 * 1024;
     public const int MaximumCompressedBytes = 128 * 1024;
     public const int MaximumPayloadBytes = 1024 * 1024;
-    public const int MaximumObjects = 64;
+    public const int MaximumObjects = BlueprintReadLimits.MaximumInspectedObjects;
     public const int MaximumAreas = 8;
 
     public static BoundedBlueprintData Read(string code)
