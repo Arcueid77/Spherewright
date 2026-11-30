@@ -428,6 +428,13 @@ internal sealed partial class NormalGameActionCoordinator
             request.TechId,
             researchOrder,
             request.ResearchPaused);
+        if (_flightCheckpoints.VoyagerJourney is { Phase: "remote_landed" } journey && !IsVoyagerJourneyClosed(journey))
+        {
+            if (!VoyagerRemoteIdleBindingMatches())
+                return StalePlan("Remote research requires the current landed-controller idle binding.");
+            if (VoyagerRemoteResearchWorkBlocker(payload, GameMain.mainPlayer) is { } blocker)
+                return StalePlan(blocker);
+        }
         var prepared = AddPreparedPlan(
             payload,
             common.Session!,

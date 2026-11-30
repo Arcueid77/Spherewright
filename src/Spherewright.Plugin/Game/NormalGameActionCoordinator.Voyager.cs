@@ -689,6 +689,15 @@ internal sealed partial class NormalGameActionCoordinator
         return null;
     }
 
+    private static string? VoyagerRemoteResearchWorkBlocker(NormalActionPlanPayload plan, Player player)
+    {
+        var enqueue = plan.ResearchPaused.HasValue || plan.ResearchQueueOrder is not null ? (int?)null : plan.TechId;
+        var work = VoyagerMechaWorkQuiescencePolicy.Evaluate(
+            CaptureVoyagerMechaWork(player, enqueue, plan.ResearchPaused),
+            allowFactoryOnlyDysonLatitudeResearch: true);
+        return work.Proved ? null : "remote_research_mecha_work_or_native_effects_unproved:" + work.BlockerCode;
+    }
+
     private BridgeError? ValidateVoyagerJourneyLocalCommit(NormalActionPlanPayload plan)
     {
         if(plan.StoppedSpaceHomeReturn is not null)return RevalidateStoppedSpaceHomeReturn(plan);
@@ -717,13 +726,21 @@ internal sealed partial class NormalGameActionCoordinator
         if (!VoyagerRemoteIdleBindingMatches())
             return Stale("Remote local work requires this live landed-controller idle binding; a remote Host/save reload is not silently recertified.");
         if (plan.ActionKind == NormalActionKinds.Refuel || NormalActionKinds.IsSaveLifecycle(plan.ActionKind)) return null;
+        var player = GameMain.mainPlayer;
+        if (plan.ActionKind == NormalActionKinds.SelectResearch)
+        {
+            // Check the prospective queue before the native enqueue/resume. Factory-only
+            // latitude research is safe only with empty mecha inputs/buffer and verified
+            // Native effects; the ordinary one-tick return-energy budget still applies.
+            if (VoyagerRemoteResearchWorkBlocker(plan, player) is { } researchBlocker) return Stale(researchBlocker);
+        }
         var immediate = plan.ActionKind == NormalActionKinds.Transfer || plan.ActionKind == NormalActionKinds.LogisticsStationFleetTransfer
+            || plan.ActionKind == NormalActionKinds.SelectResearch
             || plan.ActionKind == NormalActionKinds.ConfigureBuilding
                 && (VoyagerFactoryConfigurationPolicy.IsImmediateMode(plan.ConfigureMode)
                     || RemoteMechaDroneEnableHasNoTargets(plan));
         if (!immediate && plan.ActionKind != NormalActionKinds.Move && plan.ActionKind != NormalActionKinds.Harvest)
-            return Stale("The remote reserve admits finite move/harvest, exact normal factory/station configuration, ordinary package/storage or fleet transfer, native refuel and save only; construction needs its separately proved native drone lease.");
-        var player = GameMain.mainPlayer;
+            return Stale("The remote reserve admits finite move/harvest, verified factory-only research, exact normal factory/station configuration, ordinary package/storage or fleet transfer, native refuel and save; construction needs its separately proved native drone lease.");
         var upperPower = (Math.Max(0d, player.mecha.walkPower) * Math.Max(2d, player.mecha.walkSpeed)
             + Math.Max(0d, player.mecha.miningPower) + Math.Max(0d, player.mecha.replicatePower) + Math.Max(0d, player.mecha.researchPower))
             * Math.Max(1d, player.mecha.reactorPowerConsRatio);

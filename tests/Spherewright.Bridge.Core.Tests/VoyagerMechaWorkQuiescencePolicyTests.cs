@@ -131,6 +131,23 @@ public sealed class VoyagerMechaWorkQuiescencePolicyTests
             allowDysonLatitudeResearch: true).Proved);
     }
 
+    [Fact]
+    public void FactoryOnlyLatitudeResearchDoesNotPermitMechaInputsOrUnknownEffects()
+    {
+        var facts = Good(); var tech = facts.QueuedResearch![0];
+        tech.UnlockFunctionCount = 1; tech.UnlockFunctionIds = new[] { 26 }; tech.UnlockFunctionValues = new[] { 15d };
+        Assert.False(VoyagerMechaWorkQuiescencePolicy.Evaluate(facts).Proved);
+        Assert.True(VoyagerMechaWorkQuiescencePolicy.Evaluate(facts, allowFactoryOnlyDysonLatitudeResearch: true).FactoryOnlyResearch);
+        facts.ResearchBufferPointCounts = new[] { 1 };
+        Assert.False(VoyagerMechaWorkQuiescencePolicy.Evaluate(facts, allowFactoryOnlyDysonLatitudeResearch: true).Proved);
+        facts.ResearchBufferPointCounts = Array.Empty<int>(); tech.RequiredItemPackageCounts![0] = 1;
+        Assert.False(VoyagerMechaWorkQuiescencePolicy.Evaluate(facts, allowFactoryOnlyDysonLatitudeResearch: true).Proved);
+        tech.RequiredItemPackageCounts[0] = 0; tech.UnlockFunctionIds = new[] { 27 };
+        Assert.False(VoyagerMechaWorkQuiescencePolicy.Evaluate(facts, allowFactoryOnlyDysonLatitudeResearch: true).Proved);
+        tech.UnlockFunctionIds = new[] { 26 }; tech.CompletionAwardCount = 1;
+        Assert.False(VoyagerMechaWorkQuiescencePolicy.Evaluate(facts, allowFactoryOnlyDysonLatitudeResearch: true).Proved);
+    }
+
     [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(3599)] [InlineData(3600)]
     [InlineData(46800)] [InlineData(int.MaxValue)]

@@ -4,7 +4,8 @@ namespace Spherewright.Plugin.Game;
 
 internal sealed partial class NormalGameActionCoordinator
 {
-    private static VoyagerMechaWorkFacts CaptureVoyagerMechaWork(Player player)
+    private static VoyagerMechaWorkFacts CaptureVoyagerMechaWork(Player player, int? enqueueTechId = null,
+        bool? pausedOverride = null)
     {
         var facts = new VoyagerMechaWorkFacts();
         var mecha = player?.mecha;
@@ -19,11 +20,14 @@ internal sealed partial class NormalGameActionCoordinator
             if (id == 0) emptySlotSeen = true;
             else if (id < 0 || emptySlotSeen) return facts;
         }
-        facts.QueuedTechnologyIds = history.techQueue.Where(id => id > 0).ToArray();
-        facts.ResearchQueuePaused = history.currentTech == 0 && facts.QueuedTechnologyIds.Length > 0;
-        if (!facts.ResearchQueuePaused
-            && history.currentTech != (facts.QueuedTechnologyIds.Length > 0 ? facts.QueuedTechnologyIds[0] : 0))
+        var currentQueue = history.techQueue.Where(id => id > 0).ToArray();
+        var currentlyPaused = history.currentTech == 0 && currentQueue.Length > 0;
+        if (!currentlyPaused && history.currentTech != (currentQueue.Length > 0 ? currentQueue[0] : 0))
         { facts.QueuedTechnologyIds = null; return facts; }
+        if (enqueueTechId.HasValue && (enqueueTechId <= 0 || currentQueue.Contains(enqueueTechId.Value)
+            || currentQueue.Length >= VoyagerMechaWorkQuiescencePolicy.MaximumQueuedTechnologies)) return facts;
+        facts.QueuedTechnologyIds = enqueueTechId.HasValue ? currentQueue.Concat(new[] { enqueueTechId.Value }).ToArray() : currentQueue;
+        facts.ResearchQueuePaused = pausedOverride ?? currentlyPaused;
         if (facts.ForgeTaskCount != 0 || facts.QueuedTechnologyIds.Length == 0) return facts;
         if (facts.QueuedTechnologyIds.Length > VoyagerMechaWorkQuiescencePolicy.MaximumQueuedTechnologies
             || history.currentTech > 0 && history.currentTech != facts.QueuedTechnologyIds[0]) return facts;
@@ -70,5 +74,6 @@ internal sealed partial class NormalGameActionCoordinator
     }
 
     private static bool VoyagerMechaWorkIdle(Player player) =>
-        VoyagerMechaWorkQuiescencePolicy.Evaluate(CaptureVoyagerMechaWork(player)).Proved;
+        VoyagerMechaWorkQuiescencePolicy.Evaluate(CaptureVoyagerMechaWork(player),
+            allowFactoryOnlyDysonLatitudeResearch: true).Proved;
 }

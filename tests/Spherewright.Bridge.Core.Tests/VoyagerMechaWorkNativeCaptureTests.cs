@@ -62,4 +62,30 @@ public sealed class VoyagerMechaWorkNativeCaptureTests : IDisposable
         LDB.recipes.rows.Clear();
         Assert.False(NormalGameActionCoordinator.CaptureMechaWorkForTest(_player).Proved);
     }
+
+    [Fact]
+    public void ProspectiveLatitudeResearchChecksNativeFactsWithoutChangingQueue()
+    {
+        GameMain.history!.techQueue[0] = 0; GameMain.history.currentTech = 0;
+        LDB.techs.rows[42].UnlockFunctions = [26]; LDB.techs.rows[42].UnlockValues = [15d];
+        Assert.True(NormalGameActionCoordinator.CaptureProspectiveFactoryResearchForTest(_player, 42).Proved);
+        Assert.Equal(0, GameMain.history.techQueue[0]);
+        Assert.Equal(0, GameMain.history.currentTech);
+        _player.package.grids[0] = new() { itemId = 6001, count = 1 };
+        Assert.False(NormalGameActionCoordinator.CaptureProspectiveFactoryResearchForTest(_player, 42).Proved);
+        _player.package.grids[0] = new();
+        GameMain.history.techQueue[0] = 42; GameMain.history.currentTech = 42;
+        Assert.False(NormalGameActionCoordinator.CaptureProspectiveFactoryResearchForTest(_player, 42).Proved);
+    }
+
+    [Fact]
+    public void ResumingPausedResearchRechecksTheProspectiveMechaBuffer()
+    {
+        GameMain.history!.currentTech = 0;
+        _player.mecha.lab!.itemPoints.items[6001] = 1;
+        Assert.True(NormalGameActionCoordinator.CaptureProspectiveResearchPauseForTest(_player, true).Proved);
+        Assert.False(NormalGameActionCoordinator.CaptureProspectiveResearchPauseForTest(_player, false).Proved);
+        Assert.Equal(0, GameMain.history.currentTech);
+        Assert.Equal(42, GameMain.history.techQueue[0]);
+    }
 }

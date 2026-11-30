@@ -46,7 +46,8 @@ public static class VoyagerMechaWorkQuiescencePolicy
     public const int MaximumBufferedItems = 64;
 
     public static VoyagerMechaWorkDecision Evaluate(VoyagerMechaWorkFacts? facts,
-        bool allowRecipeOnlyMechaResearch = false, bool allowDysonLatitudeResearch = false)
+        bool allowRecipeOnlyMechaResearch = false, bool allowDysonLatitudeResearch = false,
+        bool allowFactoryOnlyDysonLatitudeResearch = false)
     {
         VoyagerMechaWorkDecision Reject(string code) => new() { BlockerCode = code };
         var pricedResearch = allowRecipeOnlyMechaResearch || allowDysonLatitudeResearch;
@@ -70,7 +71,7 @@ public static class VoyagerMechaWorkQuiescencePolicy
         for (var i = 0; i < facts.QueuedTechnologyIds.Length; i++)
         {
             var tech = facts.QueuedResearch[i];
-            var dysonLatitudeOnly = allowDysonLatitudeResearch && tech is not null
+            var dysonLatitudeOnly = (allowDysonLatitudeResearch || allowFactoryOnlyDysonLatitudeResearch) && tech is not null
                 && tech.UnlockFunctionCount == 1
                 && tech.UnlockFunctionIds is { Length: 1 } functions && functions[0] == 26
                 && tech.UnlockFunctionValues is { Length: 1 } values

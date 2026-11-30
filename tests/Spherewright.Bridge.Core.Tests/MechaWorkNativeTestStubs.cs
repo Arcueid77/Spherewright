@@ -48,5 +48,11 @@ internal sealed partial class NormalGameActionCoordinator
 {
     internal static VoyagerMechaWorkDecision CaptureMechaWorkForTest(Player player) =>
         VoyagerMechaWorkQuiescencePolicy.Evaluate(CaptureVoyagerMechaWork(player));
+    internal static VoyagerMechaWorkDecision CaptureProspectiveFactoryResearchForTest(Player player, int techId) =>
+        VoyagerMechaWorkQuiescencePolicy.Evaluate(CaptureVoyagerMechaWork(player, techId),
+            allowFactoryOnlyDysonLatitudeResearch: true);
+    internal static VoyagerMechaWorkDecision CaptureProspectiveResearchPauseForTest(Player player, bool paused) =>
+        VoyagerMechaWorkQuiescencePolicy.Evaluate(CaptureVoyagerMechaWork(player, pausedOverride: paused),
+            allowFactoryOnlyDysonLatitudeResearch: true);
 }
 #pragma warning restore CS0649
