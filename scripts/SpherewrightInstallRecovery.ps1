@@ -68,7 +68,8 @@ function Assert-SpherewrightRecoveryKnownLive {
         if (-not $file.exists) { continue }
         $old = @($Original.files | Where-Object { $_.relative -ieq $file.relative })
         $isOld = $old.Count -eq 1 -and $old[0].exists -and [string]::Equals([string]$file.sha256, [string]$old[0].sha256, [StringComparison]::OrdinalIgnoreCase)
-        if (-not $isOld -and -not [string]::Equals([string]$file.sha256, $Expected[$file.relative], [StringComparison]::OrdinalIgnoreCase)) {
+        $isNew = $Expected.ContainsKey([string]$file.relative) -and [string]::Equals([string]$file.sha256, $Expected[[string]$file.relative], [StringComparison]::OrdinalIgnoreCase)
+        if (-not $isOld -and -not $isNew) {
             throw "Unknown live payload content must not be overwritten: $($file.relative)"
         }
     }
@@ -126,6 +127,7 @@ function Get-SpherewrightInstallRecoveryContext {
     $recordHashes = @{}
     $immutable = @{}
     $expected = @{}
+    $originalExpected = @{}
     $original = @{}
     foreach ($role in @('plugin','mcp')) {
         $transactionRoot = Join-Path $roots[$role] 'transaction'
@@ -145,20 +147,34 @@ function Get-SpherewrightInstallRecoveryContext {
         if ($status -notin @('pending','failed_before_live','finalizing','committed','rolling_back','rolled_back','needs_recovery')) { throw 'Recovery record has an unknown status.' }
         $pMap = ConvertTo-SpherewrightRecoveryExpectedMap (Get-SpherewrightRecoveryField $record 'pluginExpectedFiles')
         $mMap = ConvertTo-SpherewrightRecoveryExpectedMap (Get-SpherewrightRecoveryField $record 'mcpExpectedFiles')
+        $originalMapProperty = $record.PSObject.Properties['mcpOriginalExpectedFiles']
+        $mOriginalMap = if ($null -ne $originalMapProperty) { ConvertTo-SpherewrightRecoveryExpectedMap $originalMapProperty.Value } else { $mMap }
+        foreach ($relative in $mMap.Keys) {
+            if (-not $mOriginalMap.ContainsKey($relative) -or $mOriginalMap[$relative] -ine $mMap[$relative]) {
+                throw 'Original MCP inventory must include the exact new payload map.'
+            }
+        }
         $names = @('Spherewright.Plugin.dll','Spherewright.Contracts.dll','Spherewright.Bridge.Core.dll','Newtonsoft.Json.dll')
         if ($pMap.Count -ne 4 -or @($names | Where-Object { -not $pMap.ContainsKey($_) }).Count -gt 0 -or -not $mMap.ContainsKey('Spherewright.Mcp.exe')) { throw 'Recovery record does not describe supported Plugin/MCP payloads.' }
         $pOriginal = ConvertTo-SpherewrightRecoveryOriginal (Get-SpherewrightRecoveryField $record 'pluginOriginal') $plugin $pMap
-        $mOriginal = ConvertTo-SpherewrightRecoveryOriginal (Get-SpherewrightRecoveryField $record 'mcpOriginal') $mcp $mMap
+        $mOriginal = ConvertTo-SpherewrightRecoveryOriginal (Get-SpherewrightRecoveryField $record 'mcpOriginal') $mcp $mOriginalMap
+        foreach ($file in @($mOriginal.files)) {
+            if (-not $mMap.ContainsKey([string]$file.relative) -and
+                (-not $file.exists -or $file.sha256 -ine $mOriginalMap[[string]$file.relative])) {
+                throw 'Prior-only MCP inventory must match the original payload bytes.'
+            }
+        }
         $handoff = [string](Get-SpherewrightRecoveryField $record 'runtimeHandoffFingerprint')
         $projection = [ordered]@{
             pluginOriginal=$pOriginal; mcpOriginal=$mOriginal; handoff=$handoff
             pluginExpected=@($pMap.Keys | Sort-Object | ForEach-Object { "$_=$($pMap[$_].ToUpperInvariant())" })
             mcpExpected=@($mMap.Keys | Sort-Object | ForEach-Object { "$_=$($mMap[$_].ToUpperInvariant())" })
+            mcpOriginalExpected=@($mOriginalMap.Keys | Sort-Object | ForEach-Object { "$_=$($mOriginalMap[$_].ToUpperInvariant())" })
         }
         $immutable[$role] = $projection | ConvertTo-Json -Depth 12 -Compress
         $records[$role] = $record
         $recordPaths[$role] = $recordPath
-        if ($role -eq 'plugin') { $expected=@{plugin=$pMap;mcp=$mMap}; $original=@{plugin=$pOriginal;mcp=$mOriginal} }
+        if ($role -eq 'plugin') { $expected=@{plugin=$pMap;mcp=$mMap}; $originalExpected=@{plugin=$pMap;mcp=$mOriginalMap}; $original=@{plugin=$pOriginal;mcp=$mOriginal} }
     }
     if ($immutable.plugin -cne $immutable.mcp) { throw 'Mirrored recovery records disagree on immutable payload evidence.' }
     # The two mirrored records now agree on the exact maps.  Reject an unsafe
@@ -166,7 +182,7 @@ function Get-SpherewrightInstallRecoveryContext {
     # any later recovery evidence; this context is also re-read before writes.
     Assert-SpherewrightInstallPathBudget -PluginStageParent $pluginParent -McpStageParent $mcpParent `
         -PluginDestination $plugin -McpDestination $mcp `
-        -PluginExpectedFiles $expected.plugin -McpExpectedFiles $expected.mcp
+        -PluginExpectedFiles $expected.plugin -McpExpectedFiles $originalExpected.mcp
     $handoffFingerprint = [string]$records.plugin.runtimeHandoffFingerprint
     if ((Get-SpherewrightInstallTreeFingerprint (Join-Path $plugin 'runtime-handoff')) -cne $handoffFingerprint) { throw 'Protected runtime-handoff changed; recovery refused.' }
     $live = @{}
@@ -179,7 +195,7 @@ function Get-SpherewrightInstallRecoveryContext {
         $backups[$role] = Assert-SpherewrightInstallSnapshotComplete -Root $backup -ExpectedFiles $backupExpected
         $target = $identity[$role + 'Destination']
         $preserved = if ($role -eq 'plugin') { @('runtime-handoff') } else { @() }
-        $live[$role] = Get-SpherewrightInstallPayloadSnapshot -Root $target -ExpectedFiles $expected[$role] -PreservedDirectories $preserved
+        $live[$role] = Get-SpherewrightInstallPayloadSnapshot -Root $target -ExpectedFiles $originalExpected[$role] -PreservedDirectories $preserved
         Assert-SpherewrightRecoveryKnownLive $live[$role] $original[$role] $expected[$role]
     }
     $priorMain = Join-Path $roots.plugin 'transaction/prior-main.dll'
@@ -195,8 +211,8 @@ function Get-SpherewrightInstallRecoveryContext {
     $prior.mcp = $null
     if (Test-SpherewrightRecoveryPathExists $priorMcp) {
         Assert-SpherewrightInstallNonReparseAncestors $priorMcp
-        if (-not (Test-SpherewrightInstallSnapshotMatches $original.mcp $priorMcp $expected.mcp)) { throw 'Prior MCP evidence does not match the original.' }
-        $prior.mcp = Get-SpherewrightInstallPayloadSnapshot $priorMcp $expected.mcp
+        if (-not (Test-SpherewrightInstallSnapshotMatches $original.mcp $priorMcp $originalExpected.mcp)) { throw 'Prior MCP evidence does not match the original.' }
+        $prior.mcp = Get-SpherewrightInstallPayloadSnapshot $priorMcp $originalExpected.mcp
     }
     $evidence = [ordered]@{
         schema=1; operationId=$OperationId; plugin=$plugin; mcp=$mcp
@@ -226,7 +242,7 @@ function Get-SpherewrightInstallRecoveryContext {
         priorMainSha256=$prior.plugin; priorMcp=$prior.mcp
         runtimeHandoffSha256=$handoffDigest
     }
-    return @{identity=$identity; markerPath=$markerPath; roots=$roots; record=$records.plugin; expected=$expected; original=$original; handoff=$handoffFingerprint; evidenceHash=$digest; live=$live; previewEvidence=$previewEvidence}
+    return @{identity=$identity; markerPath=$markerPath; roots=$roots; record=$records.plugin; expected=$expected; originalExpected=$originalExpected; original=$original; handoff=$handoffFingerprint; evidenceHash=$digest; live=$live; previewEvidence=$previewEvidence}
 }
 
 function Get-SpherewrightInstallRecoveryPreview {
@@ -301,13 +317,13 @@ function Invoke-SpherewrightInstallRecovery {
         # old binary which predates the startup guard. Never remove its backup.
         Quiesce-SpherewrightInstallAnyLiveMainForUnresolvedFailure $state
         if ($state.rollbackJournalErrors.Count -gt 0) { throw 'Recovery could not durably record main withholding.' }
-        Restore-SpherewrightInstallOriginalPayloads -State $state -PluginOriginal $context.original.plugin -McpOriginal $context.original.mcp -PluginExpectedFiles $context.expected.plugin -McpExpectedFiles $context.expected.mcp -HandoffFingerprint $context.handoff
+        Restore-SpherewrightInstallOriginalPayloads -State $state -PluginOriginal $context.original.plugin -McpOriginal $context.original.mcp -PluginExpectedFiles $context.expected.plugin -McpExpectedFiles $context.originalExpected.mcp -HandoffFingerprint $context.handoff
         $state.record['status'] = 'finalizing'
         Write-SpherewrightInstallProgress -State $state -Phase 'finalizing-explicit-recovery'
         Complete-SpherewrightInstallTerminalArchive $state
         $state.record['status'] = 'rolled_back'
         Write-SpherewrightInstallProgress -State $state -Phase 'recovered-original'
-        Complete-SpherewrightInstallPendingMarker -State $state -Outcome rolled_back -PluginExpectedFiles $context.expected.plugin -McpExpectedFiles $context.expected.mcp -PluginOriginal $context.original.plugin -McpOriginal $context.original.mcp -HandoffFingerprint $context.handoff
+        Complete-SpherewrightInstallPendingMarker -State $state -Outcome rolled_back -PluginExpectedFiles $context.expected.plugin -McpExpectedFiles $context.expected.mcp -PluginOriginal $context.original.plugin -McpOriginal $context.original.mcp -HandoffFingerprint $context.handoff -McpOriginalExpectedFiles $context.originalExpected.mcp
         return [pscustomobject][ordered]@{status='rolled_back'; restoredOriginal=$true; operationId=$OperationId; recoveryAttemptId=$attemptId; automaticRecovery=$false; legacyStartupRaceClosed=$false}
     } catch {
         $failure = $_

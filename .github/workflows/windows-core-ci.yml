@@ -56,6 +56,10 @@ jobs:
         shell: pwsh
         run: ./scripts/test-package-surface-policy.ps1
 
+      - name: Test cross-runtime installer rollback and recovery
+        shell: pwsh
+        run: ./scripts/test-install-cross-runtime.ps1
+
       - name: Verify complete bilingual documentation and links
         shell: pwsh
         run: ./scripts/verify-documentation.ps1

@@ -27,6 +27,8 @@ Replace placeholders locally with that exact operation's values. Inspect the ret
 
 Each call acquires both target locks and checks the marker-bound stage/archive, matching immutable records, complete backups, recognized live hashes and unchanged `runtime-handoff`. Reparse points and unexpected payload files are refused. Sequential progress records can differ by an interruption phase; different identities or original snapshots are not acceptable.
 
+For a runtime upgrade, the installer can recognize an old-only MCP filename when paired committed records for the same destinations identify its exact current bytes. Recovery records preserve both the old inventory and the new payload map. Unknown or modified old-only files are refused; installations without matching prior records cannot use this allowance. Older single-map recovery records remain supported.
+
 The preview hash binds both actual records and current evidence. If evidence changes, obtain a fresh preview; never force reuse of an old hash.
 
 ## Restoration and failure handling

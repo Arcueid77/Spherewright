@@ -607,6 +607,80 @@ function Get-SpherewrightInstallArchiveProgressInfo {
     }
 }
 
+function ConvertTo-SpherewrightInstallRecordedFileMap {
+    param([Parameter(Mandatory)][object]$Entries)
+    if ($Entries -isnot [Array] -or @($Entries).Count -lt 1 -or @($Entries).Count -gt 1024) {
+        throw 'Recorded payload map must contain 1..1024 entries.'
+    }
+    $map = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in @($Entries)) {
+        if ($null -eq $entry -or $null -eq $entry.PSObject.Properties['relative'] -or
+            $null -eq $entry.PSObject.Properties['sha256']) { throw 'Recorded payload entry is incomplete.' }
+        $relative = [string]$entry.relative
+        if ($map.ContainsKey($relative)) { throw 'Recorded payload map has duplicate paths.' }
+        $map.Add($relative, [string]$entry.sha256)
+    }
+    return New-SpherewrightInstallExpectedMap $map
+}
+
+function Get-SpherewrightInstallOriginalMcpMap {
+    param(
+        [Parameter(Mandatory)][string]$PluginStageParent,
+        [Parameter(Mandatory)][string]$McpStageParent,
+        [Parameter(Mandatory)][string]$PluginDestination,
+        [Parameter(Mandatory)][string]$McpDestination,
+        [Parameter(Mandatory)][Collections.Generic.Dictionary[string,string]]$NewExpected
+    )
+    # Only exact bytes named by a paired, committed prior transaction for these
+    # same targets can enlarge the old payload allowlist. Unknown user files
+    # still stop the transaction before the first live mutation.
+    $result = New-SpherewrightInstallExpectedMap $NewExpected
+    $live = Get-Item -LiteralPath $McpDestination -Force -ErrorAction SilentlyContinue
+    if ($null -eq $live) { return $result }
+    if (-not $live.PSIsContainer -or ($live.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The old MCP root is not a non-reparse directory.'
+    }
+    $plugin = ConvertTo-SpherewrightInstallCanonicalPath $PluginDestination
+    $mcp = ConvertTo-SpherewrightInstallCanonicalPath $McpDestination
+    $candidates = @(Get-ChildItem -LiteralPath $PluginStageParent -Force -ErrorAction Stop |
+        Where-Object { $_.Name -match '^\.spherewright-archive-[0-9a-f]{32}-plugin$' })
+    if ($candidates.Count -gt 1024) { throw 'Too many prior installation archives to inspect safely.' }
+    foreach ($candidate in $candidates) {
+        $info = Get-SpherewrightInstallArchiveProgressInfo $candidate
+        if ([string]$info.record.status -cne 'committed') { continue }
+        $oldPlugin = ConvertTo-SpherewrightInstallCanonicalPath ([string]$info.record.pluginDestination)
+        $oldMcp = ConvertTo-SpherewrightInstallCanonicalPath ([string]$info.record.mcpDestination)
+        if (-not [string]::Equals($oldPlugin, $plugin, [StringComparison]::OrdinalIgnoreCase) -or
+            -not [string]::Equals($oldMcp, $mcp, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $otherPath = ConvertTo-SpherewrightInstallCanonicalPath (Join-Path $McpStageParent ('.spherewright-archive-' + $info.operationId + '-mcp'))
+        if (-not [string]::Equals($otherPath, (ConvertTo-SpherewrightInstallCanonicalPath ([string]$info.record.mcpArchive)),
+                [StringComparison]::OrdinalIgnoreCase)) { throw 'Prior MCP archive target does not match its operation identity.' }
+        $other = Get-SpherewrightInstallArchiveProgressInfo (Get-Item -LiteralPath $otherPath -Force -ErrorAction Stop)
+        if ($other.role -cne 'mcp' -or $other.operationId -cne $info.operationId -or
+            [string]$other.record.status -cne 'committed' -or
+            (Get-FileHash -LiteralPath $info.recordPath -Algorithm SHA256).Hash -cne
+                (Get-FileHash -LiteralPath $other.recordPath -Algorithm SHA256).Hash) {
+            throw 'Prior committed payload records do not match their paired archive.'
+        }
+        $old = ConvertTo-SpherewrightInstallRecordedFileMap $info.record.mcpExpectedFiles
+        foreach ($relative in $old.Keys) {
+            if ($result.ContainsKey($relative)) { continue }
+            $path = Join-Path $mcp ($relative -replace '/', [IO.Path]::DirectorySeparatorChar)
+            if (-not (Test-Path -LiteralPath $path)) { continue }
+            Assert-SpherewrightInstallNonReparseAncestors (Split-Path -Parent $path)
+            $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+            if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Prior MCP payload entry is not an ordinary file: $relative"
+            }
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ieq $old[$relative]) {
+                $result.Add($relative, $old[$relative])
+            }
+        }
+    }
+    if ($result.Count -gt 1024) { throw 'Old and new MCP payloads exceed the bounded recovery inventory.' }
+    return $result
+}
+
 function Assert-SpherewrightInstallNoPendingArchives {
     [CmdletBinding()]
     param(
@@ -1175,7 +1249,8 @@ function Complete-SpherewrightInstallPendingMarker {
         [Parameter(Mandatory)][Collections.Generic.Dictionary[string,string]]$McpExpectedFiles,
         [Parameter(Mandatory)][object]$PluginOriginal,
         [Parameter(Mandatory)][object]$McpOriginal,
-        [Parameter(Mandatory)][string]$HandoffFingerprint
+        [Parameter(Mandatory)][string]$HandoffFingerprint,
+        [Collections.Generic.Dictionary[string,string]]$McpOriginalExpectedFiles = $null
     )
 
     if (-not $State.pendingMarkerCreated) { throw 'Pending startup marker was not created for this transaction.' }
@@ -1183,10 +1258,11 @@ function Complete-SpherewrightInstallPendingMarker {
         $null = Assert-SpherewrightInstallSnapshotComplete -Root $State.pluginDestination -ExpectedFiles $PluginExpectedFiles -PreservedDirectories @('runtime-handoff')
         $null = Assert-SpherewrightInstallSnapshotComplete -Root $State.mcpDestination -ExpectedFiles $McpExpectedFiles
     } else {
+        if ($null -eq $McpOriginalExpectedFiles) { $McpOriginalExpectedFiles = $McpExpectedFiles }
         if (-not (Test-SpherewrightInstallSnapshotMatches -ExpectedSnapshot $PluginOriginal -Root $State.pluginDestination -ExpectedFiles $PluginExpectedFiles -PreservedDirectories @('runtime-handoff'))) {
             throw 'Verified rollback no longer has the exact original Plugin payload state.'
         }
-        if (-not (Test-SpherewrightInstallSnapshotMatches -ExpectedSnapshot $McpOriginal -Root $State.mcpDestination -ExpectedFiles $McpExpectedFiles)) {
+        if (-not (Test-SpherewrightInstallSnapshotMatches -ExpectedSnapshot $McpOriginal -Root $State.mcpDestination -ExpectedFiles $McpOriginalExpectedFiles)) {
             throw 'Verified rollback no longer has the exact original MCP payload state.'
         }
     }
@@ -1345,10 +1421,21 @@ function Invoke-SpherewrightInstallTransaction {
             -PluginExpectedFiles $pluginExpected -McpExpectedFiles $mcpExpected
         Assert-SpherewrightInstallNoPendingMarker -MarkerPath $pendingMarkerPath
         Assert-SpherewrightInstallNoPendingTransactionResidue -PluginDestination $pluginDestinationFull -McpDestination $mcpDestinationFull -AllowedStageRoots @($pluginStageInfo.root, $mcpStageInfo.root)
+        $mcpOriginalExpected = Get-SpherewrightInstallOriginalMcpMap -PluginStageParent $pluginStageInfo.parent `
+            -McpStageParent $mcpStageInfo.parent -PluginDestination $pluginDestinationFull -McpDestination $mcpDestinationFull -NewExpected $mcpExpected
+        Assert-SpherewrightInstallPathBudget -PluginStageParent $pluginStageInfo.parent -McpStageParent $mcpStageInfo.parent `
+            -PluginDestination $pluginDestinationFull -McpDestination $mcpDestinationFull `
+            -PluginExpectedFiles $pluginExpected -McpExpectedFiles $mcpOriginalExpected
         $pluginStaged = Assert-SpherewrightInstallSnapshotComplete -Root $pluginStageInfo.payload -ExpectedFiles $pluginExpected
         $mcpStaged = Assert-SpherewrightInstallSnapshotComplete -Root $mcpStageInfo.payload -ExpectedFiles $mcpExpected
         $pluginOriginal = Get-SpherewrightInstallPayloadSnapshot -Root $pluginDestinationFull -ExpectedFiles $pluginExpected -PreservedDirectories @('runtime-handoff')
-        $mcpOriginal = Get-SpherewrightInstallPayloadSnapshot -Root $mcpDestinationFull -ExpectedFiles $mcpExpected
+        $mcpOriginal = Get-SpherewrightInstallPayloadSnapshot -Root $mcpDestinationFull -ExpectedFiles $mcpOriginalExpected
+        foreach ($file in @($mcpOriginal.files)) {
+            if (-not $mcpExpected.ContainsKey([string]$file.relative) -and
+                (-not $file.exists -or -not [string]::Equals([string]$file.sha256, $mcpOriginalExpected[[string]$file.relative], [StringComparison]::OrdinalIgnoreCase))) {
+                throw "Prior MCP payload changed during inventory: $($file.relative)"
+            }
+        }
         $handoffFingerprint = Get-SpherewrightInstallTreeFingerprint (Join-Path $pluginDestinationFull 'runtime-handoff')
 
         $state = @{
@@ -1414,6 +1501,7 @@ function Invoke-SpherewrightInstallTransaction {
             mcpOriginal = $mcpOriginal
             pluginExpectedFiles = @($pluginExpected.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{relative=$_;sha256=$pluginExpected[$_]} })
             mcpExpectedFiles = @($mcpExpected.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{relative=$_;sha256=$mcpExpected[$_]} })
+            mcpOriginalExpectedFiles = @($mcpOriginalExpected.Keys | Sort-Object | ForEach-Object { [pscustomobject]@{relative=$_;sha256=$mcpOriginalExpected[$_]} })
             runtimeHandoffFingerprint = $handoffFingerprint
             caughtFailureRollbackSupported = $true
             crashRecoverySupported = $false
@@ -1425,7 +1513,7 @@ function Invoke-SpherewrightInstallTransaction {
         Write-SpherewrightInstallProgress -State $state -Phase 'pending-marker-created'
 
         Copy-SpherewrightInstallSnapshotToBackup -State $state -Role plugin -SourceRoot $pluginDestinationFull -BackupRoot $state.pluginBackupRoot -Snapshot $pluginOriginal -ExpectedFiles $pluginExpected
-        Copy-SpherewrightInstallSnapshotToBackup -State $state -Role mcp -SourceRoot $mcpDestinationFull -BackupRoot $state.mcpBackupRoot -Snapshot $mcpOriginal -ExpectedFiles $mcpExpected
+        Copy-SpherewrightInstallSnapshotToBackup -State $state -Role mcp -SourceRoot $mcpDestinationFull -BackupRoot $state.mcpBackupRoot -Snapshot $mcpOriginal -ExpectedFiles $mcpOriginalExpected
         $pluginBackupExpected = New-SpherewrightInstallBackupMap $pluginOriginal
         $mcpBackupExpected = New-SpherewrightInstallBackupMap $mcpOriginal
         Write-SpherewrightInstallProgress -State $state -Phase 'backups-verified'
@@ -1449,7 +1537,7 @@ function Invoke-SpherewrightInstallTransaction {
         if (-not (Test-SpherewrightInstallSnapshotMatches -ExpectedSnapshot $pluginOriginal -Root $pluginDestinationFull -ExpectedFiles $pluginExpected -PreservedDirectories @('runtime-handoff'))) {
             throw 'Plugin live payload changed after backup and before promotion.'
         }
-        if (-not (Test-SpherewrightInstallSnapshotMatches -ExpectedSnapshot $mcpOriginal -Root $mcpDestinationFull -ExpectedFiles $mcpExpected)) {
+        if (-not (Test-SpherewrightInstallSnapshotMatches -ExpectedSnapshot $mcpOriginal -Root $mcpDestinationFull -ExpectedFiles $mcpOriginalExpected)) {
             throw 'MCP live payload changed after backup and before promotion.'
         }
         if ($pluginBackupExpected.Count -gt 0) {
@@ -1576,7 +1664,7 @@ function Invoke-SpherewrightInstallTransaction {
         try {
             $state.record['status'] = 'rolling_back'
             [void](Write-SpherewrightInstallRollbackProgressBestEffort -State $state -Phase 'rolling-back')
-            Restore-SpherewrightInstallOriginalPayloads -State $state -PluginOriginal $pluginOriginal -McpOriginal $mcpOriginal -PluginExpectedFiles $pluginExpected -McpExpectedFiles $mcpExpected -HandoffFingerprint $handoffFingerprint
+            Restore-SpherewrightInstallOriginalPayloads -State $state -PluginOriginal $pluginOriginal -McpOriginal $mcpOriginal -PluginExpectedFiles $pluginExpected -McpExpectedFiles $mcpOriginalExpected -HandoffFingerprint $handoffFingerprint
             if ($state.rollbackJournalErrors.Count -gt 0) {
                 throw [IO.IOException]::new('Rollback restored payloads but one or more durable journal writes failed.')
             }
@@ -1592,7 +1680,7 @@ function Invoke-SpherewrightInstallTransaction {
             if (-not (Write-SpherewrightInstallRollbackProgressBestEffort -State $state -Phase 'rolled-back')) {
                 throw [IO.IOException]::new('Rollback terminal state could not be durably recorded.')
             }
-            Complete-SpherewrightInstallPendingMarker -State $state -Outcome rolled_back -PluginExpectedFiles $pluginExpected -McpExpectedFiles $mcpExpected -PluginOriginal $pluginOriginal -McpOriginal $mcpOriginal -HandoffFingerprint $handoffFingerprint
+            Complete-SpherewrightInstallPendingMarker -State $state -Outcome rolled_back -PluginExpectedFiles $pluginExpected -McpExpectedFiles $mcpExpected -PluginOriginal $pluginOriginal -McpOriginal $mcpOriginal -HandoffFingerprint $handoffFingerprint -McpOriginalExpectedFiles $mcpOriginalExpected
         } catch {
             $rollbackFailure = $_
         }
