@@ -23,6 +23,26 @@ public sealed class ProgressionStateSnapshot
     public List<int> TechQueue { get; set; } = new List<int>();
 
     public List<TechStateSnapshot> Technologies { get; set; } = new List<TechStateSnapshot>();
+
+    // A missing value is an older/unavailable reader, not an empty catalog.
+    // This is prototype coverage, not proof every save state or use is complete.
+    public NativeTechnologyCatalogSnapshot? NativeTechnologyCatalog { get; set; }
+}
+
+public sealed class NativeTechnologyCatalogSnapshot
+{
+    public bool CoverageComplete { get; set; }
+    public int DeclaredPrototypeCount { get; set; }
+    public List<NativeTechnologyCatalogEntry> Entries { get; set; } = new List<NativeTechnologyCatalogEntry>();
+    public List<string> CoverageIssues { get; set; } = new List<string>();
+}
+
+public sealed class NativeTechnologyCatalogEntry
+{
+    public int TechId { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public bool HasSaveState { get; set; }
+    public bool IsLabTech { get; set; }
 }
 
 public sealed class TechStateSnapshot

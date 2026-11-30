@@ -368,7 +368,7 @@ internal sealed partial class GameStateReader
         }
 
         var history = GameMain.history;
-        if (history?.techStates is null || history.techQueue is null)
+        if (history?.techStates is null || history.techQueue is null || LDB.techs?.dataArray is null)
         {
             return GameCallResult<ProgressionStateSnapshot>.Failed(NotReady(
                 "The technology state is not ready in the owned ordinary world."));
@@ -385,7 +385,16 @@ internal sealed partial class GameStateReader
             TechQueue = queue,
         };
 
-        foreach (var tech in LDB.techs.dataArray.OrderBy(proto => proto.ID))
+        var nativeTechs = LDB.techs.dataArray;
+        var catalogRows = nativeTechs.Length <= NativeTechnologyCatalogPolicy.MaximumPrototypes
+            ? nativeTechs.Select(tech => tech is null ? null : new NativeTechnologyCatalogEntry
+                { TechId = tech.ID, Name = tech.name ?? string.Empty, HasSaveState = history.techStates.ContainsKey(tech.ID),
+                    IsLabTech = tech.IsLabTech }).ToArray()
+            : null;
+        var nativeIdentitiesVerified = catalogRows is not null && nativeTechs.All(tech => tech is not null
+            && tech.ID > 0 && ReferenceEquals(LDB.techs.Select(tech.ID), tech));
+        result.NativeTechnologyCatalog = NativeTechnologyCatalogPolicy.Capture(nativeTechs.Length, catalogRows, nativeIdentitiesVerified);
+        foreach (var tech in nativeTechs.Where(proto => proto is not null).OrderBy(proto => proto.ID))
         {
             if (tech is null || !history.techStates.TryGetValue(tech.ID, out var state))
             {

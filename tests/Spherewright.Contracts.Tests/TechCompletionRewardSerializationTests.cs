@@ -44,4 +44,16 @@ public sealed class TechCompletionRewardSerializationTests
         Assert.Equal(1, reward.Count);
         Assert.DoesNotContain("delivered", json, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void PrototypeCoverageAndMissingSaveStateSurviveRoundtripWithoutInventingProgress()
+    {
+        Assert.Null(JsonSerializer.Deserialize<ProgressionStateSnapshot>("{}", Options)!.NativeTechnologyCatalog);
+        var state = new ProgressionStateSnapshot { NativeTechnologyCatalog = new() { CoverageComplete = true,
+            DeclaredPrototypeCount = 1, Entries = new() { new() { TechId = 42, Name = "prototype", HasSaveState = false } } } };
+        var restored = JsonSerializer.Deserialize<ProgressionStateSnapshot>(JsonSerializer.Serialize(state, Options), Options)!;
+        Assert.True(restored.NativeTechnologyCatalog!.CoverageComplete);
+        Assert.False(Assert.Single(restored.NativeTechnologyCatalog.Entries).HasSaveState);
+        Assert.Empty(restored.Technologies);
+    }
 }
