@@ -151,7 +151,7 @@ internal sealed partial class NormalGameActionCoordinator
                 || NativeBeltPickupMemberSignature(binding.Factory, binding.Plan.BeltObjectIds) != binding.Signature)
                 throw new InvalidOperationException("belt_insertion_refused_path_conservation_unproved");
             if (binding.Package.AddItemStacked(itemId, 1, 0, out var remainingInc) != 1 || remainingInc != 0
-                || !SameBeltInsertionPackage(before, ProductionResetPackage(binding.Package)))
+                || !SameNativePackageContents(before, ProductionResetPackage(binding.Package)))
                 throw new InvalidOperationException("belt_insertion_refused_return_conservation_unproved");
             Fail(action, "Native PutItemOnBelt refused insertion and the owned item was returned with exact package conservation.");
             return;
@@ -172,7 +172,7 @@ internal sealed partial class NormalGameActionCoordinator
             || path.Items[0].ItemId != itemId || path.Items[0].Count != 1 || path.Items[0].Inc != 0
             || !path.BeltObjectIds.SequenceEqual(binding.Plan.BeltObjectIds)
             || NativeBeltPickupMemberSignature(binding.Factory, path.BeltObjectIds) != binding.Signature
-            || !SameBeltInsertionPackage(expected, ProductionResetPackage(binding.Package)))
+            || !SameNativePackageContents(expected, ProductionResetPackage(binding.Package)))
             throw new InvalidOperationException("belt_insertion_same_tick_package_path_conservation_unproved");
         action.TargetObjectId = action.Plan.TransferStorageEntityId;
         action.TargetItemId = itemId; action.BeforeTargetAmount = 0; action.AfterTargetAmount = 1;
@@ -180,7 +180,7 @@ internal sealed partial class NormalGameActionCoordinator
         Complete(action, "Native single-item placement conserved the exact owned package debit and complete-path count/inc.");
     }
 
-    private static bool SameBeltInsertionPackage(Dictionary<int, (int Count, int Inc)> expected,
+    private static bool SameNativePackageContents(Dictionary<int, (int Count, int Inc)> expected,
         Dictionary<int, (int Count, int Inc)> actual) => expected.Count == actual.Count
         && expected.All(row => actual.TryGetValue(row.Key, out var item) && item == row.Value);
 }

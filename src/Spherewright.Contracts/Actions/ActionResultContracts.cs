@@ -25,6 +25,7 @@ public sealed class ActionResultSnapshot
 {
     public NativeSurfaceNavigationReadback? NativeSurfaceNavigationReadback { get; set; }
     public Spherewright.Contracts.Celestial.DysonStructureReadback? DysonStructureReadback { get; set; }
+    public TerrainFoundationReadback? TerrainFoundationReadback { get; set; }
     public Spherewright.Contracts.Celestial.DysonSwarmOrbitReadback? DysonSwarmOrbitReadback { get; set; }
     public Spherewright.Contracts.Celestial.RayReceiverModeReadback? RayReceiverModeReadback { get; set; }
     public WindTurbineDismantleReadback? WindTurbineDismantleReadback { get; set; }

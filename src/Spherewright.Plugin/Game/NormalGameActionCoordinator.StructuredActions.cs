@@ -2274,6 +2274,11 @@ internal sealed partial class NormalGameActionCoordinator
         if (LogisticsStationDeliveryPolicy.ValidateDroneExclusivity(request) is { } droneModeError)
             return InvalidPlan(droneModeError);
 
+        if (TerrainFoundationPolicy.ValidateRequest(request) is { } terrainError)
+            return InvalidPlan(terrainError);
+        if (request.Mode == BuildingConfigurationModes.TerrainFoundation)
+            return PrepareTerrainFoundation(requestedSessionId!, request, common.Session!);
+
         if (request.DysonSwarmOrbit is not null && request.Mode != BuildingConfigurationModes.DysonSwarmOrbit)
             return InvalidPlan("Swarm orbit parameters require dyson-swarm-orbit mode.");
         if (request.Mode == BuildingConfigurationModes.DysonSwarmOrbit)

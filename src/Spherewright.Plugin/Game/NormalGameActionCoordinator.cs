@@ -932,6 +932,11 @@ internal sealed partial class NormalGameActionCoordinator
                 ExecuteSaveOnMainThread(action);
                 break;
             case NormalActionKinds.ConfigureBuilding:
+                if (plan.ConfigureMode == BuildingConfigurationModes.TerrainFoundation)
+                {
+                    ExecuteTerrainFoundation(action);
+                    break;
+                }
                 if (RayReceiverModePolicy.IsMode(plan.ConfigureMode))
                 {
                     ExecuteRayReceiverModeOnMainThread(action);
@@ -1524,6 +1529,8 @@ internal sealed partial class NormalGameActionCoordinator
             case NormalActionKinds.Save:
                 return RevalidateSaveOnMainThread(plan);
             case NormalActionKinds.ConfigureBuilding:
+                if (plan.ConfigureMode == BuildingConfigurationModes.TerrainFoundation)
+                    return RevalidateTerrainFoundation(plan);
                 if (plan.ConfigureMode == BuildingConfigurationModes.DysonStructure)
                     return RevalidateDysonStructureOnMainThread(plan);
                 if (plan.ConfigureMode == BuildingConfigurationModes.DysonSwarmOrbit)
@@ -1839,6 +1846,7 @@ internal sealed partial class NormalGameActionCoordinator
             DysonStructureReadback = action.DysonStructureReadback,
             DysonSwarmOrbitReadback = action.DysonSwarmOrbitReadback,
             RayReceiverModeReadback = action.RayReceiverModeReadback,
+            TerrainFoundationReadback = action.TerrainFoundationReadback,
             StorageConfigurationReadback = action.StorageConfigurationReadback,
             BeltPathReversalReadback = action.BeltPathReversalReadback,
             StackConstructionReadback = action.StackConstructionReadback,

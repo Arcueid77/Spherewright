@@ -20,6 +20,8 @@ Lab 从原始启动请求计时，直到首笔真实游戏操作。2026-11-16 �
 
 晋升 1.0.0 前，从最后一个通过验收的 0.7.x 归档和拟晋升的 1.0.0 归档分别采集 MCP 初始化、完整工具和资源目录及各资源内容，并比较两边的公共 Contracts 程序集。比较器先核对两端的源码戳、预期版本和证据 SHA-256，再对产品版本字段作归一化。其余初始化字段、工具和资源信息、公共契约类型及常量须零差异。行为兼容、存档与迁移另行验证。 [公共接口比较器](../scripts/compare-public-interface.ps1)
 
+`prepare_configure_building(mode=terrain-foundation, entityId=0, recipeId=0)` 接收一个本星球坐标 `terrainFoundationPosition`，通过 `expectedFactoryStateHash` 绑定新鲜玩家 `stateHash`。准备核对和平自有星球、原生建造范围、一个空闲原生格、已解锁且零增产点的地基与准确沙土成本。查看 `plannedTerrainFoundation` 中的吸附格、带符号的耗沙量和影响半径。旅程须已关闭，玩家须在地面停稳。普通提交一次调用原生单格铺设。续查原动作的 `terrainFoundationReadback`，核对格面类型、1 个地基扣料、同 tick 沙土变化，以及其他格面和背包物料保全。
+
 <a id="framing-and-authentication"></a>
 ## 帧与认证
 
