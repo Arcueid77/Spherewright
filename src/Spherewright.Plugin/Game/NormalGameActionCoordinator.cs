@@ -942,6 +942,11 @@ internal sealed partial class NormalGameActionCoordinator
                     ExecuteRayReceiverModeOnMainThread(action);
                     break;
                 }
+                if (PowerExchangerModePolicy.TargetState(plan.ConfigureMode).HasValue)
+                {
+                    ExecutePowerExchangerMode(action);
+                    break;
+                }
                 if (plan.ConfigureMode == BuildingConfigurationModes.ReverseBeltPath)
                 {
                     ExecuteBeltReversal(action);
@@ -1551,6 +1556,8 @@ internal sealed partial class NormalGameActionCoordinator
                     return RevalidateEjectorOrbitOnMainThread(plan);
                 if (RayReceiverModePolicy.IsMode(plan.ConfigureMode))
                     return RevalidateRayReceiverModeOnMainThread(plan);
+                if (PowerExchangerModePolicy.TargetState(plan.ConfigureMode).HasValue)
+                    return RevalidatePowerExchangerMode(plan);
                 var configureSnapshot = _reader.InspectFactoryEntityOnMainThread(
                     plan.SessionId,
                     new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.EntityId });
@@ -1846,6 +1853,7 @@ internal sealed partial class NormalGameActionCoordinator
             DysonStructureReadback = action.DysonStructureReadback,
             DysonSwarmOrbitReadback = action.DysonSwarmOrbitReadback,
             RayReceiverModeReadback = action.RayReceiverModeReadback,
+            PowerExchangerModeReadback = action.PowerExchangerModeReadback,
             TerrainFoundationReadback = action.TerrainFoundationReadback,
             StorageConfigurationReadback = action.StorageConfigurationReadback,
             BeltPathReversalReadback = action.BeltPathReversalReadback,

@@ -19,7 +19,7 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(inspected.Error!);
         var reason = RayReceiverModePolicy.Validate(request, inspected.Value, out var mode);
         if (reason is not null || mode is null) return InvalidPlan(reason ?? "ray_receiver_mode_unavailable");
-        if (!RayReceiverWithinNativeReach(request.EntityId)) return StalePlan("ray_receiver_outside_native_build_reach");
+        if (!FactoryEntityWithinNativeBuildReach(request.EntityId)) return StalePlan("ray_receiver_outside_native_build_reach");
         var expected = CanonicalStateHash.Combine("ray-receiver-mode-plan-v1", sessionId, request.PlanetId,
             request.EntityId, request.Mode, mode.ModeStateHash, mode.GeneratorComponentId, mode.PhotonProductItemId);
         var payload = NormalActionPlanPayload.Configure(sessionId!, request.PlanetId, expected, mode.ModeStateHash,
@@ -38,11 +38,11 @@ internal sealed partial class NormalGameActionCoordinator
         var request = new PrepareConfigureBuildingRequest { PlanetId = plan.PlanetId, EntityId = plan.EntityId,
             Mode = plan.ConfigureMode, ExpectedFactoryStateHash = plan.FactoryStateHash };
         var reason = RayReceiverModePolicy.Validate(request, inspected.Value, out var mode);
-        return reason is null && mode is not null && RayReceiverWithinNativeReach(plan.EntityId)
+        return reason is null && mode is not null && FactoryEntityWithinNativeBuildReach(plan.EntityId)
             ? null : Stale(reason ?? "ray_receiver_identity_or_reach_changed");
     }
 
-    private static bool RayReceiverWithinNativeReach(int entityId)
+    private static bool FactoryEntityWithinNativeBuildReach(int entityId)
     {
         var factory = GameMain.localPlanet?.factory;
         var player = GameMain.mainPlayer;

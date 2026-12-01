@@ -551,6 +551,10 @@ Move 地表预览是观察，不是寻路，180/600 tick 失败指导禁止重�
 
 此设置路径已按DSP0.10.35.29151核对：`UIMechaWindow.OnAutoReplenishButtonClick` 的case4切换原生标志；普通航行先尝试使用舱内物品，失败后才走自动空舱补给。该标志由正常原生导出/导入保存。源码/构建测试不代表实装或实机验收。
 
+### 原生能量枢纽模式
+
+读取当前行星的能量枢纽 `2209`，使用 `powerExchanger.modeStateHash` 作为 `expectedFactoryStateHash`。详情报告准确组件、电网、蓄电器数量与增产点、储能、当前原生模式及带符号的每 tick 焦耳。`power-exchanger-charge`、`power-exchanger-idle`、`power-exchanger-discharge` 请求均使用 `recipeId=0`，其余配置参数保留默认值。提交前核对 `plannedPowerExchangerMode`。同 tick `powerExchangerModeReadback` 绑定原目标和新目标并核验其余原生状态。工厂在正常 tick 中转入充电 `1`、待机 `0` 或放电 `-1`。实际耗用或充放电以随后原生缓冲、传送带或电网观测为准。
+
 ## 原生轨道采集器放置
 
 物品 `2105` 可经 `spherewright_prepare_build` 准备一次普通建造，绑定当前已载入气巨星的一处明确行星本地赤道坐标及新鲜玩家状态哈希。角色需已在当地大气内以原生 `Fly` 模式悬停，核心能量至少达到原生全推力阈值 120 MJ。预备沿原生网格吸附光标并应用 Click 工具的 2.5% 行星半径偏移。准备和提交将同一光标提供给原生 `CheckBuildConditions` 检查气体能耗、距离、间距和赤道位置。普通建造回执、无人机和原生对象记录保留扣料及建成证据。现有近距离及 Voyager 航线的目的地为固态行星，气巨星接近和返航需独立航行证据。

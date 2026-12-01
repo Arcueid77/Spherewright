@@ -790,6 +790,8 @@ internal sealed partial class GameStateReader
                 snapshot.FuelPowerState = CaptureFuelPowerState(factory, request.ObjectId);
                 snapshot.RayReceiver = CaptureRayReceiverState(factory, request.ObjectId);
             }
+            if (snapshot?.ItemId == 2209)
+                snapshot.PowerExchanger = CapturePowerExchanger(factory, request.ObjectId);
             if (snapshot is not null && factory.entityPool[request.ObjectId].ejectorId > 0)
                 snapshot.Ejector = CaptureEjectorState(factory, snapshot);
             if (snapshot is not null && factory.entityPool[request.ObjectId].siloId > 0)

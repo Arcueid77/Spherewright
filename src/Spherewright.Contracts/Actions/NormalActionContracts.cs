@@ -77,6 +77,9 @@ public static class BuildingConfigurationModes
     public const string EjectorOrbit = "ejector-orbit";
     public const string RayReceiverPhoton = "ray-receiver-photon";
     public const string RayReceiverElectricity = "ray-receiver-electricity";
+    public const string PowerExchangerCharge = "power-exchanger-charge";
+    public const string PowerExchangerIdle = "power-exchanger-idle";
+    public const string PowerExchangerDischarge = "power-exchanger-discharge";
     public const string MinimalDysonReceivingNode = "dyson-minimal-receiving-node";
     public const string DysonStructure = "dyson-structure";
     public const string TerrainFoundation = "terrain-foundation";
@@ -435,6 +438,7 @@ public sealed class PreparedNormalAction
     public StorageConfigurationSnapshot? PlannedStorageConfiguration { get; set; }
     public EjectorOrbitPlanSnapshot? PlannedEjectorOrbit { get; set; }
     public RayReceiverModePlanSnapshot? PlannedRayReceiverMode { get; set; }
+    public PowerExchangerModePlan? PlannedPowerExchangerMode { get; set; }
     public MinimalDysonTargetSnapshot? PlannedMinimalDysonTarget { get; set; }
     public Spherewright.Contracts.Celestial.DysonStructurePlan? PlannedDysonStructure { get; set; }
     public TerrainFoundationPlan? PlannedTerrainFoundation { get; set; }

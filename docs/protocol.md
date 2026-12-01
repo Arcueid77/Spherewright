@@ -533,6 +533,10 @@ Use `prepare_configure_building` with `mode=enable-mecha-warper-auto-supply`, en
 
 This setting path was checked against DSP0.10.35.29151: `UIMechaWindow.OnAutoReplenishButtonClick` case4 toggles the native flag; normal sail movement attempts chamber consumption before the automatic empty-chamber fallback. The flag is included in normal native export/import. Source/build tests do not establish installed or live acceptance.
 
+### Native power exchanger modes
+
+Inspect the local energy exchanger `2209` and use `powerExchanger.modeStateHash` as `expectedFactoryStateHash`. The detail reports the exact component and network, accumulator counts and spray points, stored energy, current Native mode and signed joules per tick. `power-exchanger-charge`, `power-exchanger-idle` and `power-exchanger-discharge` take `recipeId=0` and the other configuration parameters at their defaults. Use a matching `plannedPowerExchangerMode` before commit. The same-tick `powerExchangerModeReadback` binds the original and resulting target and verifies the remaining Native state. The Native factory transitions to charge (`1`), idle (`0`) or discharge (`-1`) over ordinary ticks. Use later Native buffer, belt or power observations to verify actual consumption or charging.
+
 ## Native orbital collector placement
 
 For item `2105`, `spherewright_prepare_build` takes one explicit equatorial point in the currently loaded gas planet's local coordinates and a fresh player state hash. The player must already be in Native `Fly` within that atmosphere with at least 120 MJ of core energy, the Native threshold for full hover thrust. Preparation snaps the cursor to the Native equatorial grid and adds the Click tool's 2.5% radius offset. Prepare and commit supply the same cursor to Native `CheckBuildConditions` for the gas recipe, reach, spacing and equator checks. The ordinary build receipt and construction drones retain the item debit and created object. The existing interplanetary and Voyager routes qualify solid-planet destinations. Atmospheric approach and return need a separately qualified route.

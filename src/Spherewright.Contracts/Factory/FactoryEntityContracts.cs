@@ -112,6 +112,9 @@ public sealed class FactoryEntitySnapshot
 
     public Spherewright.Contracts.Celestial.RayReceiverStateSnapshot? RayReceiver { get; set; }
 
+    // Local detail-only Native observation. The mode has its own hash domain.
+    public PowerExchangerStateSnapshot? PowerExchanger { get; set; }
+
     public List<FactoryConnectionSnapshot> Connections { get; set; } = new List<FactoryConnectionSnapshot>();
 
     public List<FactoryBufferSnapshot> Buffers { get; set; } = new List<FactoryBufferSnapshot>();

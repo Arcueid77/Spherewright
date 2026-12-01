@@ -28,6 +28,7 @@ public sealed class ActionResultSnapshot
     public TerrainFoundationReadback? TerrainFoundationReadback { get; set; }
     public Spherewright.Contracts.Celestial.DysonSwarmOrbitReadback? DysonSwarmOrbitReadback { get; set; }
     public Spherewright.Contracts.Celestial.RayReceiverModeReadback? RayReceiverModeReadback { get; set; }
+    public Spherewright.Contracts.Factory.PowerExchangerModeReadback? PowerExchangerModeReadback { get; set; }
     public WindTurbineDismantleReadback? WindTurbineDismantleReadback { get; set; }
     public MovementDiagnosticsSnapshot? MovementDiagnostics { get; set; }
     public Spherewright.Contracts.Factory.NativeStackSnapshot? StackConstructionReadback { get; set; }
