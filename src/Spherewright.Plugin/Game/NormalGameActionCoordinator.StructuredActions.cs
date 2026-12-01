@@ -2271,6 +2271,9 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(common.Error);
         }
 
+        if (LogisticsStationDeliveryPolicy.ValidateDroneExclusivity(request) is { } droneModeError)
+            return InvalidPlan(droneModeError);
+
         if (request.DysonSwarmOrbit is not null && request.Mode != BuildingConfigurationModes.DysonSwarmOrbit)
             return InvalidPlan("Swarm orbit parameters require dyson-swarm-orbit mode.");
         if (request.Mode == BuildingConfigurationModes.DysonSwarmOrbit)
@@ -2427,7 +2430,7 @@ internal sealed partial class NormalGameActionCoordinator
             }
             if(request.Mode==BuildingConfigurationModes.LogisticsStationDelivery
                 && !LogisticsStationDeliveryPolicy.CanApply(request,snapshot.LogisticsStation))
-                return InvalidPlan("Station delivery requires one exact idle interstellar station and a different Native UI minimum vessel load from1 through100 percent; other setting arguments remain at defaults.");
+                return InvalidPlan("Station delivery requires one exact non-collector station and exactly one different Native UI drone or vessel minimum from1 through100 percent; vessel mode additionally requires an idle interstellar station. Other setting arguments remain at defaults.");
 
             if (request.Mode == BuildingConfigurationModes.LogisticsStationStorage
                 && !CanConfigureLogisticsStationStorage(
@@ -2502,6 +2505,8 @@ internal sealed partial class NormalGameActionCoordinator
             normalizedStationLocalLogic,
             normalizedStationRemoteLogic,
             request.StationMaximumChargePowerWatts,request.StationVesselDeliveryMinimumPercent);
+        if (request.StationDroneDeliveryMinimumPercent != -1)
+            expectedHash = CanonicalStateHash.Combine("station-drone-delivery-v1", expectedHash, request.StationDroneDeliveryMinimumPercent);
         var payload = NormalActionPlanPayload.Configure(
             _sessions.SessionId!,
             request.PlanetId,
@@ -2521,7 +2526,7 @@ internal sealed partial class NormalGameActionCoordinator
             request.StationMaximumCount,
             normalizedStationLocalLogic,
             normalizedStationRemoteLogic,
-            request.StationMaximumChargePowerWatts,request.StationVesselDeliveryMinimumPercent);
+            request.StationMaximumChargePowerWatts,request.StationVesselDeliveryMinimumPercent,request.StationDroneDeliveryMinimumPercent);
         var prepared = AddPreparedPlan(
             payload,
             common.Session!,
@@ -2537,14 +2542,18 @@ internal sealed partial class NormalGameActionCoordinator
                     : request.Mode == BuildingConfigurationModes.LogisticsStationCharge
                         ? "The exact station power consumer reports the requested UI-step maximum charging power after the current-version UI field path is applied once; station and player inventory remain unchanged."
                     : request.Mode == BuildingConfigurationModes.LogisticsStationDelivery
-                        ? "The exact idle interstellar station reports the Native UI minimum vessel-load percentage; all cargo, fleet, energy, player inventory and unrelated configuration are preserved immediately."
+                        ? "The exact station reports the selected Native UI minimum drone or vessel-load percentage; observed storage, fleet counts, energy, player inventory and unrelated configuration are preserved immediately. In-flight cargo needs separate observation."
                     : "The exact idle device reports the target recipe after the current-version UI/business setting path is called once.");
         if (prepared.Success && prepared.Value is not null && recipe is not null)
         {
             AddRecipeBudget(prepared.Value, recipe, 1);
         }
         if(prepared.Success && prepared.Value is not null && request.Mode==BuildingConfigurationModes.LogisticsStationDelivery)
-            prepared.Value.PlannedStationVesselDeliveryMinimumPercent=request.StationVesselDeliveryMinimumPercent;
+        {
+            if (request.StationDroneDeliveryMinimumPercent != -1)
+                prepared.Value.PlannedStationDroneDeliveryMinimumPercent=request.StationDroneDeliveryMinimumPercent;
+            else prepared.Value.PlannedStationVesselDeliveryMinimumPercent=request.StationVesselDeliveryMinimumPercent;
+        }
 
         return prepared;
     }
@@ -2604,7 +2613,7 @@ internal sealed partial class NormalGameActionCoordinator
             }
             if(plan.ConfigureMode==BuildingConfigurationModes.LogisticsStationDelivery)
                 return LogisticsStationDeliveryPolicy.CanApply(StationDeliveryRequest(plan),stationSnapshot)?null
-                    :Stale("The exact idle station or Native vessel delivery minimum changed after prepare.");
+                    :Stale("The exact station or Native delivery minimum changed after prepare.");
 
             if (plan.ConfigureMode == BuildingConfigurationModes.LogisticsStationCharge)
             {

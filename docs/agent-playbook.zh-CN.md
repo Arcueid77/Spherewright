@@ -624,6 +624,8 @@ Native Import 可将 double 宇宙坐标逆投影为 float 本地位置；普通
 
 有限跨星辅料包先核真实货船运量、最小装载、翘曲器、库存及两端。logistics-station-delivery模式绑定新鲜精确站配置哈希，仅对空闲星际站设置原生UI的1..100%货船最小装载。只改deliveryShips，同一回调完整核对站和玩家库存未变；Plugin必须回显plannedStationVesselDeliveryMinimumPercent后MCP才暴露令牌。该本地正常配置不代表运输/抵达，不授予物料或翘曲器；远端Voyager也不把此模式当无预算即时执行。
 
+本地物流可在同一模式改用 `stationDroneDeliveryMinimumPercent`，将非采集型行星站或星际站的原生无人机最小装载设为 1..100%。无人机和货船百分比只提供其中一个，并提供新鲜 `expectedStationConfigurationStateHash`；MCP 须核对 `plannedStationDroneDeliveryMinimumPercent` 回显。正常 UI 字段只改一次，立即核对已观察的仓储、机队数量、能源、玩家库存和其他配置。无需停止正在工作的机队，但在途货物、派遣和抵达仍须另行取证；该设置不创造物品或直接发货。
+
 当前原生物理观察额外复制帧移动模式、Walk/Drift RTS和手动速度、垂直速度、当前订单存在/targetReached及排队数量；它们不是动作凭据或可复用停稳证书。原生PlayerOrder到达采用随速度变化的水平测试，调用端arrivalTolerance则是三维条件。慢物理节奏下正常减速可停在更严终点之外；保留原停滞结果，选择不同的有界干燥落点并实读接地停稳，不重放原落点或改写速度。
 
 

@@ -14,6 +14,7 @@ internal sealed partial class NormalGameActionCoordinator
         PlanetId=p.PlanetId,EntityId=p.EntityId,Mode=BuildingConfigurationModes.LogisticsStationDelivery,
         ExpectedStationConfigurationStateHash=p.StationConfigurationStateHash,
         StationVesselDeliveryMinimumPercent=p.ConfigureStationVesselDeliveryMinimumPercent,
+        StationDroneDeliveryMinimumPercent=p.ConfigureStationDroneDeliveryMinimumPercent,
     };
 
     private void ApplyStationDeliveryOnMainThread(NormalActionPlanPayload plan)
@@ -25,21 +26,24 @@ internal sealed partial class NormalGameActionCoordinator
         if(!before.Success || !LogisticsStationDeliveryPolicy.CanApply(request,observed))
             throw new InvalidOperationException("The exact idle station delivery setting changed before its Native UI assignment.");
         var expected=PluginJson.Deserialize<LogisticsStationSnapshot>(PluginJson.Serialize(observed!))!;
-        expected.VesselDeliverySetting=plan.ConfigureStationVesselDeliveryMinimumPercent;
+        var drone = plan.ConfigureStationDroneDeliveryMinimumPercent != -1;
+        if (drone) expected.DroneDeliverySetting=plan.ConfigureStationDroneDeliveryMinimumPercent;
+        else expected.VesselDeliverySetting=plan.ConfigureStationVesselDeliveryMinimumPercent;
         var expectedFull=CanonicalStateHash.LogisticsStation(expected);
         var package=CapturePlayerPackageState(GameMain.mainPlayer);
         var factory=GameMain.localPlanet!.factory;
         var station=factory.transport.GetStationComponent(factory.entityPool[plan.EntityId].stationId)
             ??throw new InvalidOperationException("The exact station disappeared.");
-        // Native29151 UIStationWindow.OnMinDeliverVesselValueChange clamps
-        // the percentage to1..100 and assigns this same configuration field.
+        // Native29151's station UI assigns exactly the selected delivery percentage.
         // No cargo, energy, fleet, order or simulation field is assigned.
-        station.deliveryShips=plan.ConfigureStationVesselDeliveryMinimumPercent;
+        if (drone) station.deliveryDrones=plan.ConfigureStationDroneDeliveryMinimumPercent;
+        else station.deliveryShips=plan.ConfigureStationVesselDeliveryMinimumPercent;
         var after=_reader.InspectFactoryEntityOnMainThread(plan.SessionId,query);
         if(!after.Success || after.Value?.LogisticsStation is not { } actual
-            || station.deliveryShips!=plan.ConfigureStationVesselDeliveryMinimumPercent
+            || (drone ? station.deliveryDrones!=plan.ConfigureStationDroneDeliveryMinimumPercent
+                      : station.deliveryShips!=plan.ConfigureStationVesselDeliveryMinimumPercent)
             || CanonicalStateHash.LogisticsStation(actual)!=expectedFull
             || CapturePlayerPackageState(GameMain.mainPlayer)!=package)
-            throw new InvalidOperationException("Native vessel delivery assignment did not preserve the complete station and player inventory state.");
+            throw new InvalidOperationException("Native delivery assignment did not preserve the observed station and player inventory state.");
     }
 }

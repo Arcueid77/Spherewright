@@ -2,6 +2,7 @@ using Spherewright.Bridge.Core.Factory;
 using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Actions;
 using Spherewright.Contracts.Logistics;
+using Spherewright.Plugin.Transport;
 using Xunit;
 
 namespace Spherewright.Bridge.Core.Tests;
@@ -53,5 +54,41 @@ public sealed class LogisticsStationDeliveryPolicyTests
         Assert.True(packet>(carries-1)*1/100);
         var(r,s)=Fixture();var before=CanonicalStateHash.LogisticsStationConfiguration(s);
         Assert.True(LogisticsStationDeliveryPolicy.CanApply(r,s));Assert.Equal(before,CanonicalStateHash.LogisticsStationConfiguration(s));
+    }
+
+    [Fact]
+    public void DroneMinimumWorksForLocalStationsAndKeepsAnActiveFleetIntact()
+    {
+        var s=new LogisticsStationSnapshot {EntityId=7,IsInterstellar=false,DroneDeliverySetting=10,
+            WorkingDroneCount=1,WorkingVesselCount=0,ConfigurationStateHash="captured-config"};
+        var r=new PrepareConfigureBuildingRequest {EntityId=7,Mode=BuildingConfigurationModes.LogisticsStationDelivery,
+            StationDroneDeliveryMinimumPercent=1,ExpectedStationConfigurationStateHash=s.ConfigurationStateHash};
+        Assert.Null(LogisticsStationDeliveryPolicy.ValidateDroneExclusivity(r));
+        Assert.True(LogisticsStationDeliveryPolicy.CanApply(r,s));
+        Assert.False(LogisticsStationDeliveryPolicy.ConfirmsEcho(r,new()));
+        Assert.True(LogisticsStationDeliveryPolicy.ConfirmsEcho(r,new(){PlannedStationDroneDeliveryMinimumPercent=1}));
+        Assert.False(LogisticsStationDeliveryPolicy.ConfirmsEcho(r,new(){PlannedStationDroneDeliveryMinimumPercent=1,
+            PlannedStationVesselDeliveryMinimumPercent=1}));
+        const int carries=100,available=1;
+        Assert.True(available<=(carries-1)*s.DroneDeliverySetting/100);
+        Assert.True(available>(carries-1)*r.StationDroneDeliveryMinimumPercent/100);
+        r.StationVesselDeliveryMinimumPercent=1;
+        Assert.False(LogisticsStationDeliveryPolicy.CanApply(r,s));
+        Assert.False(LogisticsStationDeliveryPolicy.ConfirmsEcho(r,new(){PlannedStationDroneDeliveryMinimumPercent=1}));
+        r.StationVesselDeliveryMinimumPercent=-1;s.IsCollector=true;
+        Assert.False(LogisticsStationDeliveryPolicy.CanApply(r,s));
+        r.Mode=BuildingConfigurationModes.Production;
+        Assert.NotNull(LogisticsStationDeliveryPolicy.ValidateDroneExclusivity(r));
+    }
+
+    [Fact]
+    public void DefaultWireOmitsNewDroneFieldsButAnExplicitRequestAndEchoSurvive()
+    {
+        Assert.DoesNotContain("stationDroneDeliveryMinimumPercent",PluginJson.Serialize(new PrepareConfigureBuildingRequest()));
+        Assert.DoesNotContain("plannedStationDroneDeliveryMinimumPercent",PluginJson.Serialize(new PreparedNormalAction()));
+        var request=new PrepareConfigureBuildingRequest {StationDroneDeliveryMinimumPercent=1};
+        Assert.Equal(1,PluginJson.Deserialize<PrepareConfigureBuildingRequest>(PluginJson.Serialize(request))!.StationDroneDeliveryMinimumPercent);
+        var result=new PreparedNormalAction {PlannedStationDroneDeliveryMinimumPercent=1};
+        Assert.Equal(1,PluginJson.Deserialize<PreparedNormalAction>(PluginJson.Serialize(result))!.PlannedStationDroneDeliveryMinimumPercent);
     }
 }

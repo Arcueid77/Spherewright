@@ -266,6 +266,9 @@ public sealed class PrepareConfigureBuildingRequest
     public long StationMaximumChargePowerWatts { get; set; }
     public int StationVesselDeliveryMinimumPercent { get; set; } = -1;
 
+    public int StationDroneDeliveryMinimumPercent { get; set; } = -1;
+    public bool ShouldSerializeStationDroneDeliveryMinimumPercent() => StationDroneDeliveryMinimumPercent != -1;
+
     public string ExpectedStationConfigurationStateHash { get; set; } = string.Empty;
 
     // Only ejector-orbit mode: -1 is unspecified; 0 stops orbit targeting.
@@ -406,6 +409,8 @@ public sealed class PreparedNormalAction
     public NativeStackConstructionPlan? PlannedStackConstruction { get; set; }
     public StationCargoWithdrawalPlan? StationCargoWithdrawal { get; set; }
     public int? PlannedStationVesselDeliveryMinimumPercent { get; set; }
+    public int? PlannedStationDroneDeliveryMinimumPercent { get; set; }
+    public bool ShouldSerializePlannedStationDroneDeliveryMinimumPercent() => PlannedStationDroneDeliveryMinimumPercent.HasValue;
     public GeneratorColdStartFuelPlan? GeneratorColdStartFuel { get; set; }
     public AssemblerInputPlan? AssemblerInput { get; set; }
     public ProductionResetPlan? ProductionReset { get; set; }

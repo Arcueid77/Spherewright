@@ -460,7 +460,9 @@ public static partial class SpherewrightTools
         [Description("Only mode=dyson-structure, entityId=0 and recipeId=0. Read get_dyson_state for the exact layer and use its designStateHash as expectedFactoryStateHash. Specify one node (layer-local position at the layer radius), frame (two existing node IDs, optional Euler curve), or shell (3..32 unique boundary node IDs in cycle order with existing frames). Native stress, spacing, intersections, closed-face geometry, prototypes and complete topology must pass. previewOnly=true returns exact Native rocket/sail requirements without a token. Require plannedDysonStructure with exact request/cost binding before committing once. Creation plans geometry with zero delivered progress. Launch and power require normal materials and separate observations.")]
         DysonStructureRequest? dysonStructure = null,
         [Description("Only mode=dyson-swarm-orbit, entityId=0 and recipeId=0. Read get_dyson_state.swarmOrbits and use its stateHash as expectedFactoryStateHash. Request one finite radius and inclination/longitude in degrees; Native clamps its radius and computes the exact rotation. previewOnly=true supplies no token. Check plannedDysonSwarmOrbit, then commit once and inspect its original readback. This creates one empty orbit, not sails or launches.")]
-        DysonSwarmOrbitRequest? dysonSwarmOrbit = null)
+        DysonSwarmOrbitRequest? dysonSwarmOrbit = null,
+        [Description("Only logistics-station-delivery: Native UI minimum drone load1..100 percent on one non-collector local or interstellar station. Supply this OR stationVesselDeliveryMinimumPercent, never both. Requires fresh expectedStationConfigurationStateHash and an exact plannedStationDroneDeliveryMinimumPercent echo; observed storage, fleet counts and player inventory are preserved immediately. In-flight cargo, dispatch and arrival need separate observation.")]
+        int stationDroneDeliveryMinimumPercent = -1)
     {
         var request = new PrepareConfigureBuildingRequest
             {
@@ -482,12 +484,18 @@ public static partial class SpherewrightTools
                 StationRemoteLogic = stationRemoteLogic,
                 StationMaximumChargePowerWatts = stationMaximumChargePowerWatts,
                 StationVesselDeliveryMinimumPercent=stationVesselDeliveryMinimumPercent,
+                StationDroneDeliveryMinimumPercent=stationDroneDeliveryMinimumPercent,
                 ExpectedStationConfigurationStateHash = expectedStationConfigurationStateHash,
                 ExpectedFactoryStateHash = expectedFactoryStateHash,
                 StateHashVersion = stateHashVersion,
                 DysonStructure = dysonStructure,
                 DysonSwarmOrbit = dysonSwarmOrbit,
             };
+        var droneModeError = LogisticsStationDeliveryPolicy.ValidateDroneExclusivity(request);
+        if (droneModeError is not null)
+            return ToToolResult(BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
+                BridgeErrorCodes.InvalidRequest, droneModeError, false,
+                "Use one exact non-collector station and only one delivery percentage.")), string.Empty);
         var orbitRequestError = mode == BuildingConfigurationModes.DysonSwarmOrbit
             ? Spherewright.Bridge.Core.Celestial.DysonSwarmOrbitPolicy.ValidateRequest(request)
             : dysonSwarmOrbit is not null ? "Swarm orbit parameters require dyson-swarm-orbit mode." : null;
@@ -518,8 +526,8 @@ public static partial class SpherewrightTools
         if(mode==BuildingConfigurationModes.LogisticsStationDelivery && result.Success
             && !Spherewright.Bridge.Core.Factory.LogisticsStationDeliveryPolicy.ConfirmsEcho(request,result.Value))
             result=BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
-                "The Plugin did not bind the exact Native vessel delivery percentage; no token is exposed.",false,
-                "Use a coherent Plugin/MCP and a fresh idle station inspection."));
+                "The Plugin did not bind the exact Native delivery percentage; no token is exposed.",false,
+                "Use a coherent Plugin/MCP and a fresh station inspection."));
         if(mode==BuildingConfigurationModes.MinimalDysonReceivingNode && result.Success
             && !Spherewright.Bridge.Core.Factory.MinimalDysonTargetPolicy.ConfirmsPreparedEcho(request,result.Value))
             result=BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
