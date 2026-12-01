@@ -3,7 +3,7 @@ namespace Spherewright.Contracts.Factory;
 public static class BlueprintReadLimits
 {
     public const int MaximumInspectedObjects = 256;
-    public const int MaximumExportedObjects = 64;
+    public const int MaximumExportedObjects = MaximumInspectedObjects;
 }
 
 public sealed class InspectBlueprintRequest

@@ -31,9 +31,7 @@ internal sealed partial class GameStateReader
     {
         var error = ValidateOwnedPlanetOnMainThread(sessionId, request.PlanetId, out var factory);
         if (error is not null) return GameCallResult<BlueprintInspection>.Failed(error);
-        if (request.Entities is null || request.Entities.Count < 1 || request.Entities.Count > BlueprintReadLimits.MaximumExportedObjects
-            || request.Entities.Any(e => e is null || e.ObjectId <= 0 || string.IsNullOrWhiteSpace(e.ExpectedEndpointStateHash))
-            || request.Entities.Select(e => e.ObjectId).Distinct().Count() != request.Entities.Count)
+        if (!BlueprintExportSelectionPolicy.IsValid(request.Entities))
             return BlueprintRejected("blueprint_selection_invalid");
         try
         {

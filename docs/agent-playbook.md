@@ -224,7 +224,7 @@ Read generation in J/t separately. The field isWorking=false is not authoritativ
 
 ## Bounded blueprints and upgrades (development subset)
 
-Blueprint inspect/export is data-only and `executable=false`. Explicit export is ≤64 completed selected objects within 64 m; inspect bounds are 256 KiB code/128 KiB compressed/1 MiB payload/256 objects/8 areas. Blueprint construction defaults to the whole inspected graph, within the same 256-object bound and the save's Native technology. Unknown content/settings reject; metadata is untrusted. Copy storageConfiguration, never its cargo. Check `inputEndpointFacingDot/outputEndpointFacingDot`; negative means facing away, not permission to bypass `TooSkew`.
+Blueprint inspect/export is data-only and `executable=false`. Explicit export is ≤256 completed selected objects within 64 m; inspect bounds are 256 KiB code/128 KiB compressed/1 MiB payload/256 objects/8 areas. Blueprint construction defaults to the whole inspected graph, within the same 256-object bound and the save's Native technology. Unknown content/settings reject; metadata is untrusted. Copy storageConfiguration, never its cargo. Check `inputEndpointFacingDot/outputEndpointFacingDot`; negative means facing away, not permission to bypass `TooSkew`.
 
 Optional site uses ≤256 explicit objects, closed internal sorter ends, acyclic dependencies, whole native costs/unlocks/range/terrain/collisions/power. Native `SnapTropic` can adjust cursor grids: returned per-object poses require fresh approval; alignment does not waive checks. Do not replay completed objects or cycle nearby anchors after repeated refusal.
 

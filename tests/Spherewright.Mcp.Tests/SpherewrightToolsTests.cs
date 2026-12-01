@@ -3452,6 +3452,10 @@ public sealed partial class SpherewrightToolsTests
         var selected = new BlueprintSelectedEntity { ObjectId = 724, ExpectedRecipeId = 97, ExpectedEndpointStateHash = "endpoint" };
         Assert.False((await SpherewrightTools.ExportBlueprintAsync(client, "session", 104, new[] { selected })).IsError);
         Assert.Same(selected, Assert.Single(client.LastExportRequest!.Entities));
+        var largerSelection = Enumerable.Range(1, 150).Select(id => new BlueprintSelectedEntity
+            { ObjectId = id, ExpectedRecipeId = id % 2, ExpectedEndpointStateHash = $"endpoint-{id}" }).ToArray();
+        Assert.False((await SpherewrightTools.ExportBlueprintAsync(client, "session", 104, largerSelection)).IsError);
+        Assert.Equal(largerSelection, client.LastExportRequest!.Entities);
         var services = new ServiceCollection();
         services.AddSingleton<IBridgeClient>(client);
         services.AddMcpServer().WithToolsFromAssembly(typeof(SpherewrightTools).Assembly);
@@ -3463,7 +3467,7 @@ public sealed partial class SpherewrightToolsTests
             .ProtocolTool.Description, StringComparison.Ordinal);
         Assert.Contains("256 objects", tools.Single(t => t.ProtocolTool.Name == "spherewright_inspect_blueprint")
             .ProtocolTool.Description, StringComparison.Ordinal);
-        Assert.Contains("at most64 objects", tools.Single(t => t.ProtocolTool.Name == "spherewright_export_blueprint")
+        Assert.Contains("at most256 objects", tools.Single(t => t.ProtocolTool.Name == "spherewright_export_blueprint")
             .ProtocolTool.Description, StringComparison.Ordinal);
         var playbook = AgentPlaybookResources.GetOpeningMovementPlaybook().Text;
         Assert.Contains("storageConfiguration", playbook, StringComparison.Ordinal);
