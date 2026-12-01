@@ -246,7 +246,7 @@ function Test-InstallRecoveryInterruptedOperation {
     Assert-TestInstallTransaction -Condition ((Get-TestInstallTransactionTree -Root $fixture.root) -ceq $beforePreview) -Message 'Recovery preview modified synthetic installation evidence.'
 
     if (-not $FirstInstall) {
-        # Simulate a legacy interrupted record whose two protected mirrors
+        # Simulate an interrupted record whose two protected mirrors
         # agree, but whose nested MCP manifest entry would make the next
         # archive/recovery path unsafe. Invoke the write API directly so a
         # budget rejection proves it occurs while its internal state is null:
@@ -262,7 +262,11 @@ function Test-InstallRecoveryInterruptedOperation {
         $budgetRelative = 'support/' + ('x' * 220) + '.dll'
         foreach ($progressPath in @($pluginProgressPath, $mcpProgressPath)) {
             $record = [IO.File]::ReadAllText($progressPath, [Text.UTF8Encoding]::new($false, $true)) | ConvertFrom-Json -ErrorAction Stop
-            $record.mcpExpectedFiles = @($record.mcpExpectedFiles) + @([pscustomobject][ordered]@{relative=$budgetRelative;sha256=('0' * 64)})
+            $budgetEntry = [pscustomobject][ordered]@{relative=$budgetRelative;sha256=('0' * 64)}
+            $record.mcpExpectedFiles = @($record.mcpExpectedFiles) + @($budgetEntry)
+            if ($null -ne $record.PSObject.Properties['mcpOriginalExpectedFiles']) {
+                $record.mcpOriginalExpectedFiles = @($record.mcpOriginalExpectedFiles) + @($budgetEntry)
+            }
             $record.mcpOriginal.files = @($record.mcpOriginal.files) + @([pscustomobject][ordered]@{relative=$budgetRelative;exists=$false;sha256=$null})
             [IO.File]::WriteAllText($progressPath, ($record | ConvertTo-Json -Depth 16), [Text.UTF8Encoding]::new($false))
         }
