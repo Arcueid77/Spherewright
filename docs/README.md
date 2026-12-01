@@ -14,6 +14,7 @@ Maintained guides have equivalent English and Simplified Chinese editions. Open 
 | Interrupted manual installation | [Recovery](installation-recovery.md) | [恢复](installation-recovery.zh-CN.md) |
 | Agent operation | [Playbook](agent-playbook.md) | [指南](agent-playbook.zh-CN.md) |
 | Protocol and tool boundary | [Protocol](protocol.md) | [协议](protocol.zh-CN.md) |
+| Release interface comparison | [Interface freeze](interface-freeze.md) | [接口冻结](interface-freeze.zh-CN.md) |
 | Architecture | [Architecture](architecture.md) | [架构](architecture.zh-CN.md) |
 | Safety | [Safety model](safety-model.md) | [安全模型](safety-model.zh-CN.md) |
 | Contributions | [Policy](../CONTRIBUTING.md) | [贡献政策](../CONTRIBUTING.zh-CN.md) |

@@ -56,6 +56,10 @@ jobs:
         shell: pwsh
         run: ./scripts/test-package-surface-policy.ps1
 
+      - name: Test exact public interface comparison
+        shell: pwsh
+        run: ./scripts/test-public-interface-compare.ps1
+
       - name: Test cross-runtime installer rollback and recovery
         shell: pwsh
         run: ./scripts/test-install-cross-runtime.ps1

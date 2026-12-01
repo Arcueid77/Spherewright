@@ -14,6 +14,7 @@
 | 手动安装中断 | [Recovery](installation-recovery.md) | [恢复](installation-recovery.zh-CN.md) |
 | Agent 操作 | [Playbook](agent-playbook.md) | [指南](agent-playbook.zh-CN.md) |
 | 协议与工具边界 | [Protocol](protocol.md) | [协议](protocol.zh-CN.md) |
+| 发行接口对照 | [Interface freeze](interface-freeze.md) | [接口冻结](interface-freeze.zh-CN.md) |
 | 架构 | [Architecture](architecture.md) | [架构](architecture.zh-CN.md) |
 | 安全 | [Safety model](safety-model.md) | [安全模型](safety-model.zh-CN.md) |
 | 贡献 | [Policy](../CONTRIBUTING.md) | [贡献政策](../CONTRIBUTING.zh-CN.md) |
