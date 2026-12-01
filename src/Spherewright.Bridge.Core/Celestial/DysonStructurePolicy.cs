@@ -9,6 +9,11 @@ public static class DysonStructurePolicy
 {
     public const int MaximumBoundaryNodes = 32;
 
+    // After the side tests, each short arc contains one of the two antipodal
+    // intersections. The midpoint projection selects which one it contains.
+    public static bool SelectsSameIntersection(float firstMidpointProjection, float secondMidpointProjection) =>
+        firstMidpointProjection * secondMidpointProjection > 0f;
+
     public static int NextObjectId(int cursor, int capacity, int poolLength, IReadOnlyList<int>? recycle, int recycleCount)
     {
         if (cursor < 1 || cursor >= capacity || capacity != poolLength || recycle is null

@@ -267,8 +267,13 @@ internal static class DysonStructureGeometry
     {
         var ab = Vector3.Cross(a, b).normalized;
         var cd = Vector3.Cross(c, d).normalized;
-        return (double)(Vector3.Dot(a, cd) * Vector3.Dot(b, cd)) < -1e-9
-            && (double)(Vector3.Dot(c, ab) * Vector3.Dot(d, ab)) < -1e-9;
+        if (!((double)(Vector3.Dot(a, cd) * Vector3.Dot(b, cd)) < -1e-9
+            && (double)(Vector3.Dot(c, ab) * Vector3.Dot(d, ab)) < -1e-9))
+            return false;
+
+        var intersection = Vector3.Cross(ab, cd);
+        return DysonStructurePolicy.SelectsSameIntersection(
+            Vector3.Dot(a + b, intersection), Vector3.Dot(c + d, intersection));
     }
 
     private static bool ValidDysonLayerPosition(Vector3 position, float radius)
