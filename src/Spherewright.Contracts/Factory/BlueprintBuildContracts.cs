@@ -20,6 +20,24 @@ public sealed class BlueprintBuildRequest
 {
     public int PlanetId { get; set; }
     public string? BuildId { get; set; }
+    public BlueprintProgressPageRequest? Page { get; set; }
+    public bool ShouldSerializePage() => Page is not null;
+}
+
+public sealed class BlueprintProgressPageRequest
+{
+    public int Offset { get; set; }
+    public int Limit { get; set; } = 100;
+    // The first page supplies the fresh stateHash; subsequent pages must bind it.
+    public string? ExpectedStateHash { get; set; }
+}
+
+public sealed class BlueprintProgressPage
+{
+    public int Offset { get; set; }
+    public int Count { get; set; }
+    public int TotalObjects { get; set; }
+    public int? NextOffset { get; set; }
 }
 
 public sealed class PrepareCancelBlueprintRequest
@@ -58,6 +76,8 @@ public sealed class BlueprintObjectProgress
 
 public sealed class BlueprintBuildProgress
 {
+    public BlueprintProgressPage? Page { get; set; }
+    public bool ShouldSerializePage() => Page is not null;
     // Null for the original blueprint executor. A structured receipt does not
     // make mining parameters part of the generic blueprint input format.
     public ConstructionControlReadback? ConstructionControl { get; set; }

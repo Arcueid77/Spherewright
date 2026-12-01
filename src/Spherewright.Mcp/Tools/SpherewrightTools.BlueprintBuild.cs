@@ -14,9 +14,10 @@ public static partial class SpherewrightTools
         ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Reads protected finite blueprint plans on the current owned local planet. Omit buildId for bounded summaries only (no stateHash/world reconciliation). Supply one exact buildId to reconcile built/prebuild identity, recipe/filter/pose, reciprocal connections and durable material-debit evidence and obtain fresh stateHash. No gameplay writes; newly observed completion metadata is persisted before reporting it. Lists not_submitted, submitting, pending_construction, completed, blocked and outcome_unknown per object. Missing/changed evidence blocks continuation, never replays the whole module. Restart requires new session, fresh exact progress/player hashes and prepare_blueprint_build(resumeBuildId); old action/plan tokens are not restored. Optional constructionControl describes the bounded Voyager structured subset: dispatchDisabled is not physicalIdleVerified; a real exact-factory Native pass and clear prelaunch cache precede actual drone idle. Per-object rows share one whole-batch debit. No read renews an expired original work window or invents safe idle. This does not claim supply, power or actual throughput.")]
     public static async Task<CallToolResult> GetBlueprintBuildsAsync(IBridgeClient bridgeClient, string sessionId,
-        int planetId, string? buildId = null, CancellationToken cancellationToken = default) =>
+        int planetId, string? buildId = null, CancellationToken cancellationToken = default,
+        [Description("Optional bounded progress page: offset, limit 1..100, and expectedStateHash from page 0 for every later page. Connections are partitioned by fromIndex; do not combine pages across a changed stateHash.")] BlueprintProgressPageRequest? page = null) =>
         ToToolResult(await bridgeClient.GetBlueprintBuildsAsync(sessionId, new BlueprintBuildRequest
-        { PlanetId = planetId, BuildId = buildId }, cancellationToken).ConfigureAwait(false), "Finite construction progress read.");
+        { PlanetId = planetId, BuildId = buildId, Page = page }, cancellationToken).ConfigureAwait(false), "Finite construction progress read.");
 
     [McpServerTool(Name = "spherewright_prepare_blueprint_build", Title = "Prepare a bounded native module build or continuation",
         ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]

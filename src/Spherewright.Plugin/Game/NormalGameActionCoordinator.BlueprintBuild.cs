@@ -18,6 +18,8 @@ internal sealed partial class NormalGameActionCoordinator
         if (common.Error is not null) return GameCallResult<BlueprintBuildList>.Failed(common.Error);
         if (request.BuildId is not null && !Guid.TryParse(request.BuildId, out _))
             return GameCallResult<BlueprintBuildList>.Failed(BlueprintError("blueprint_build_id_invalid"));
+        if (request.Page is not null && request.BuildId is null)
+            return InvalidBlueprintProgressPage("blueprint_progress_page_requires_exact_build_id", stale: false);
         if (!_blueprints.TryRead(out var builds)) return GameCallResult<BlueprintBuildList>.Failed(BlueprintError("blueprint_progress_store_unavailable"));
         var result = new BlueprintBuildList();
         foreach (var stored in builds.Where(b => b.Site.PlanetId == request.PlanetId
@@ -38,10 +40,23 @@ internal sealed partial class NormalGameActionCoordinator
             // completion tick and can make every subsequent fresh prepare look stale.
             if (generation != build.Generation && !_blueprints.TryPut(build))
                 return GameCallResult<BlueprintBuildList>.Failed(BlueprintError("blueprint_completion_persistence_failed"));
-            result.Builds.Add(BlueprintSnapshot(build, common.Session!, blockers));
+            var snapshot = BlueprintSnapshot(build, common.Session!, blockers);
+            if (request.Page is not null)
+            {
+                var pageError = BlueprintProgressPagingPolicy.Error(snapshot, request.Page);
+                if (pageError is not null)
+                    return InvalidBlueprintProgressPage(pageError, pageError == "blueprint_progress_page_stale");
+                BlueprintProgressPagingPolicy.Apply(snapshot, request.Page);
+            }
+            result.Builds.Add(snapshot);
         }
         return GameCallResult<BlueprintBuildList>.Succeeded(result);
     }
+
+    private static GameCallResult<BlueprintBuildList> InvalidBlueprintProgressPage(string message, bool stale) =>
+        GameCallResult<BlueprintBuildList>.Failed(BridgeError.Create(stale ? BridgeErrorCodes.StaleState : BridgeErrorCodes.InvalidRequest,
+            message, false, stale ? "Restart at offset 0 and retain one fresh stateHash across every page."
+            : "Use one exact buildId, an offset within its objects, and a limit from 1 through 100."));
 
     public GameCallResult<PreparedNormalAction> PrepareBlueprintBuildOnMainThread(string? sessionId, PrepareBlueprintBuildRequest request)
     {

@@ -3553,6 +3553,11 @@ public sealed partial class SpherewrightToolsTests
         var client = new FakeBridgeClient(SuccessResult());
         Assert.False((await SpherewrightTools.GetBlueprintBuildsAsync(client, "session", 104, "build")).IsError);
         Assert.Equal("build", client.LastBlueprintReadRequest!.BuildId);
+        var page = new BlueprintProgressPageRequest { Offset = 100, Limit = 50, ExpectedStateHash = "sha256:stable" };
+        Assert.False((await SpherewrightTools.GetBlueprintBuildsAsync(client, "session", 104, "build", page: page)).IsError);
+        Assert.Equal(100, client.LastBlueprintReadRequest!.Page!.Offset);
+        Assert.Equal(50, client.LastBlueprintReadRequest.Page.Limit);
+        Assert.Equal("sha256:stable", client.LastBlueprintReadRequest.Page.ExpectedStateHash);
         Assert.False((await SpherewrightTools.PrepareBlueprintBuildAsync(client, "session", 104, "progress", "player",
             resumeBuildId: "build")).IsError);
         Assert.Equal(BlueprintReadLimits.MaximumInspectedObjects, client.LastBlueprintBuildRequest!.MaximumObjectsToSubmit);
@@ -3574,6 +3579,9 @@ public sealed partial class SpherewrightToolsTests
         using var provider = services.BuildServiceProvider();
         var tools = provider.GetServices<McpServerTool>().ToDictionary(t => t.ProtocolTool.Name, t => t.ProtocolTool);
         Assert.Contains("resumeBuildId", tools["spherewright_prepare_blueprint_build"].InputSchema.ToString());
+        var progressSchema = tools["spherewright_get_blueprint_builds"].InputSchema.ToString();
+        Assert.Contains("\"page\"", progressSchema);
+        Assert.Contains("\"expectedStateHash\"", progressSchema);
         Assert.Contains("one dependency-ready native prebuild", tools["spherewright_commit_blueprint_build"].Description);
         Assert.Contains("NOT replay", tools["spherewright_commit_blueprint_build"].Description);
         Assert.Contains("no automatic demolition", tools["spherewright_prepare_cancel_blueprint"].Description, StringComparison.OrdinalIgnoreCase);
