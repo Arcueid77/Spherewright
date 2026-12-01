@@ -82,4 +82,7 @@ Require ($bad.code -ne 0 -and $null -eq $bad.report) 'An unexpected source stamp
 $value = Metadata '1.0.0.0'; $value['tools/list'].nextCursor = 'incomplete'; Write-Json $right $value
 $bad = Invoke-FixtureComparison 'incomplete' $left $contractA $right $contractB
 Require ($bad.code -ne 0 -and $null -eq $bad.report) 'An incomplete metadata page was accepted.'
+# The final fixture is expected to fail; GitHub's pwsh wrapper propagates the
+# last native-process exit code even after all assertions above succeed.
+$global:LASTEXITCODE = 0
 Write-Output 'Public interface comparison regressions passed; no game process or release artifact was used.'
