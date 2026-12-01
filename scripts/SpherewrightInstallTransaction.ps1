@@ -626,7 +626,6 @@ function ConvertTo-SpherewrightInstallRecordedFileMap {
 function Get-SpherewrightInstallOriginalMcpMap {
     param(
         [Parameter(Mandatory)][string]$PluginStageParent,
-        [Parameter(Mandatory)][string]$McpStageParent,
         [Parameter(Mandatory)][string]$PluginDestination,
         [Parameter(Mandatory)][string]$McpDestination,
         [Parameter(Mandatory)][Collections.Generic.Dictionary[string,string]]$NewExpected
@@ -642,6 +641,10 @@ function Get-SpherewrightInstallOriginalMcpMap {
     }
     $plugin = ConvertTo-SpherewrightInstallCanonicalPath $PluginDestination
     $mcp = ConvertTo-SpherewrightInstallCanonicalPath $McpDestination
+    $mcpAncestors = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($ancestor in @(Get-SpherewrightInstallExistingAncestorDirectories -Path (Split-Path -Parent $mcp))) {
+        [void]$mcpAncestors.Add((ConvertTo-SpherewrightInstallCanonicalPath $ancestor))
+    }
     $candidates = @(Get-ChildItem -LiteralPath $PluginStageParent -Force -ErrorAction Stop |
         Where-Object { $_.Name -match '^\.spherewright-archive-[0-9a-f]{32}-plugin$' })
     if ($candidates.Count -gt 1024) { throw 'Too many prior installation archives to inspect safely.' }
@@ -652,9 +655,16 @@ function Get-SpherewrightInstallOriginalMcpMap {
         $oldMcp = ConvertTo-SpherewrightInstallCanonicalPath ([string]$info.record.mcpDestination)
         if (-not [string]::Equals($oldPlugin, $plugin, [StringComparison]::OrdinalIgnoreCase) -or
             -not [string]::Equals($oldMcp, $mcp, [StringComparison]::OrdinalIgnoreCase)) { continue }
-        $otherPath = ConvertTo-SpherewrightInstallCanonicalPath (Join-Path $McpStageParent ('.spherewright-archive-' + $info.operationId + '-mcp'))
-        if (-not [string]::Equals($otherPath, (ConvertTo-SpherewrightInstallCanonicalPath ([string]$info.record.mcpArchive)),
-                [StringComparison]::OrdinalIgnoreCase)) { throw 'Prior MCP archive target does not match its operation identity.' }
+        # A first install can stage at an ancestor and create the final parent
+        # during promotion. Bind the recorded archive to that destination's
+        # ancestry and the original operation name before opening the pair.
+        $recordedArchive = Get-SpherewrightInstallProgressRecordString -Record $info.record -Name 'mcpArchive' -RecordPath $info.recordPath
+        $otherPath = ConvertTo-SpherewrightInstallCanonicalPath $recordedArchive
+        $expectedLeaf = '.spherewright-archive-' + $info.operationId + '-mcp'
+        if ((Split-Path -Leaf $otherPath) -ine $expectedLeaf -or
+            -not $mcpAncestors.Contains((ConvertTo-SpherewrightInstallCanonicalPath (Split-Path -Parent $otherPath)))) {
+            throw 'Prior MCP archive target does not match its operation identity or destination ancestry.'
+        }
         $other = Get-SpherewrightInstallArchiveProgressInfo (Get-Item -LiteralPath $otherPath -Force -ErrorAction Stop)
         if ($other.role -cne 'mcp' -or $other.operationId -cne $info.operationId -or
             [string]$other.record.status -cne 'committed' -or
@@ -1422,7 +1432,7 @@ function Invoke-SpherewrightInstallTransaction {
         Assert-SpherewrightInstallNoPendingMarker -MarkerPath $pendingMarkerPath
         Assert-SpherewrightInstallNoPendingTransactionResidue -PluginDestination $pluginDestinationFull -McpDestination $mcpDestinationFull -AllowedStageRoots @($pluginStageInfo.root, $mcpStageInfo.root)
         $mcpOriginalExpected = Get-SpherewrightInstallOriginalMcpMap -PluginStageParent $pluginStageInfo.parent `
-            -McpStageParent $mcpStageInfo.parent -PluginDestination $pluginDestinationFull -McpDestination $mcpDestinationFull -NewExpected $mcpExpected
+            -PluginDestination $pluginDestinationFull -McpDestination $mcpDestinationFull -NewExpected $mcpExpected
         Assert-SpherewrightInstallPathBudget -PluginStageParent $pluginStageInfo.parent -McpStageParent $mcpStageInfo.parent `
             -PluginDestination $pluginDestinationFull -McpDestination $mcpDestinationFull `
             -PluginExpectedFiles $pluginExpected -McpExpectedFiles $mcpOriginalExpected
