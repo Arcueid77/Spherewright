@@ -60,9 +60,8 @@ internal sealed partial class NormalGameActionCoordinator
             return NotReadyPlan("The local player build system or factory is not ready.");
         }
 
-        var onGasPlanet = factory.planet.type == EPlanetType.Gas;
-        if (item.BuildInGas != onGasPlanet || onGasPlanet && item.ID != OrbitalCollectorItemId)
-            return InvalidPlan("Ordinary gas-planet construction currently accepts only the Native orbital collector on its gas planet.");
+        if (item.ID == OrbitalCollectorItemId && (factory.planet.type != EPlanetType.Gas || !item.BuildInGas))
+            return InvalidPlan("An orbital collector requires its current Native gas-planet build context.");
 
         if (!GameMain.history.ItemUnlocked(item.ID))
         {
