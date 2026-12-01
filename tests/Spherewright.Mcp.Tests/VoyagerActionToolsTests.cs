@@ -15,6 +15,25 @@ namespace Spherewright.Mcp.Tests;
 public sealed class VoyagerActionToolsTests
 {
     [Theory]
+    [InlineData(null, true)]
+    [InlineData("unsupported", true)]
+    [InlineData(InterplanetaryGasFlightModes.Arrival, false)]
+    [InlineData(InterplanetaryGasFlightModes.Departure, false)]
+    public async Task GasAtmosphereOptInRequiresTheNativePlanEcho(string? echo, bool error)
+    {
+        var bridge = NewBridge();
+        var proxy = Proxy(bridge);
+        proxy.Prepared.PlannedGasAtmosphereFlight = echo;
+
+        var result = await SpherewrightTools.PrepareInterplanetaryFlightAsync(
+            bridge, "owned", 104, 103, "player", "star", useGasAtmosphere: true);
+
+        Assert.Equal(error, result.IsError);
+        Assert.True(Assert.IsType<PrepareInterplanetaryFlightRequest>(proxy.LastRequest).UseGasAtmosphere);
+        Assert.Single(proxy.Calls);
+    }
+
+    [Theory]
     [InlineData(null,true)][InlineData("other",true)][InlineData("original-failed-return",false)]
     public async Task ResidentSailContinuationRequiresItsExactParentEcho(string? echo,bool error)
     {
@@ -38,6 +57,7 @@ public sealed class VoyagerActionToolsTests
             ("spherewright_prepare_interplanetary_flight","stoppedSpaceReturnMaximumGameTicks","integer"),
             ("spherewright_prepare_interplanetary_flight","stoppedSpaceReturnMaximumWallSeconds","number"),
             ("spherewright_prepare_interplanetary_flight","savedHomeReturnPredecessorActionId","string"),
+            ("spherewright_prepare_interplanetary_flight","useGasAtmosphere","boolean"),
             ("spherewright_preview_voyager_route","maximumRoundTripWallSeconds","integer"),
             ("spherewright_prepare_interplanetary_flight","priorHomeReturnKnownTerminalFailed","boolean")})
         {

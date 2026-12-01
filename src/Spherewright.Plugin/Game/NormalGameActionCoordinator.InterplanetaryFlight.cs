@@ -23,13 +23,18 @@ internal sealed partial class NormalGameActionCoordinator
     private const float FlightShoreNeighborhoodProbeDistance = 2f;
     private const float NativeSailEntryTargetAltitude = 100f;
     private const double FlightDetourMaximumRelativeSpeed = 200d;
+    private const double MinimumSameStarFlightCoreRatio = 0.8d;
 
     public GameCallResult<PreparedNormalAction> PrepareInterplanetaryFlightOnMainThread(
         string? requestedSessionId,
         PrepareInterplanetaryFlightRequest request)
     {
         if(request.PlanetId==0 || request.SavedHomeReturnPredecessorActionId is not null)
+        {
+            if (request.UseGasAtmosphere)
+                return InvalidPlan("Gas-atmosphere flight requires a live local departure and cannot use a saved-space source.");
             return PrepareStoppedSpaceHomeReturn(requestedSessionId,request);
+        }
         if(request.StoppedSpaceReturnMaximumGameTicks!=0 || request.StoppedSpaceReturnMaximumWallSeconds!=0)
             return InvalidPlan("Stopped-space return caps cannot alter an ordinary planetary flight.");
         var common = ValidatePrepareCommon(requestedSessionId, request.PlanetId, request.StateHashVersion);
@@ -38,7 +43,7 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(common.Error);
         }
 
-        if (request.MinimumCoreEnergyRatio < 0.8d || request.MinimumCoreEnergyRatio > 1d)
+        if (request.MinimumCoreEnergyRatio < MinimumSameStarFlightCoreRatio || request.MinimumCoreEnergyRatio > 1d)
         {
             return InvalidPlan("Minimum core-energy ratio must be from 0.8 through 1.0 for an interplanetary flight.");
         }
@@ -61,7 +66,12 @@ internal sealed partial class NormalGameActionCoordinator
 
         var playerSnapshot = playerResult.Value;
         var starSnapshot = starResult.Value;
-        if (!string.Equals(request.ExpectedPlayerStateHash, playerSnapshot.StateHash, StringComparison.Ordinal)
+        PassiveDriftMoveInspection? gasDepartureInspection = null;
+        var gasDepartureRequested = request.UseGasAtmosphere && GameMain.localPlanet?.type == EPlanetType.Gas;
+        var playerHashMatches = gasDepartureRequested
+            ? MatchesPlayerInteraction(request.ExpectedPlayerStateHash, playerSnapshot, out gasDepartureInspection)
+            : string.Equals(request.ExpectedPlayerStateHash, playerSnapshot.StateHash, StringComparison.Ordinal);
+        if (!playerHashMatches
             || !string.Equals(request.ExpectedStarSystemStateHash, starSnapshot.StateHash, StringComparison.Ordinal))
         {
             return StalePlan("Player or local-star identity changed after inspection; inspect both and prepare again.");
@@ -75,13 +85,21 @@ internal sealed partial class NormalGameActionCoordinator
             return NotReadyPlan("The player, local planet, or destination planet is not ready.");
         }
 
-        if (!player.isAlive || player.movementState != EMovementState.Walk || player.planetId != request.PlanetId)
+        var gasMode = request.UseGasAtmosphere ? GetGasAtmosphereFlightMode(localPlanet, destination) : null;
+        if (request.UseGasAtmosphere && gasMode is null)
+            return InvalidPlan("Gas-atmosphere flight requires exactly one gas planet and one solid planet in the same star system.");
+
+        if (!player.isAlive || player.planetId != request.PlanetId || !CanStartSameStarFlight(player, localPlanet, gasMode))
         {
             return GameCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
                 BridgeErrorCodes.ActionRejected,
-                "Interplanetary flight must start alive and grounded on the inspected origin planet.",
+                gasMode == InterplanetaryGasFlightModes.Departure
+                    ? "Gas-atmosphere departure requires live Native Fly control on the inspected gas planet."
+                    : "Interplanetary flight must start alive and grounded on the inspected origin planet.",
                 true,
-                "Land and stop on the current owned planet, then inspect the player and prepare again."));
+                gasMode == InterplanetaryGasFlightModes.Departure
+                    ? "Finish local flight orders inside the loaded atmosphere, then inspect the player and prepare again."
+                    : "Land and stop on the current owned planet, then inspect the player and prepare again."));
         }
 
         if (player.currentOrder is not null)
@@ -108,9 +126,9 @@ internal sealed partial class NormalGameActionCoordinator
             return InvalidPlan("Destination must be a different planet in the current star system.");
         }
 
-        if (destination.type == EPlanetType.Gas)
+        if (destination.type == EPlanetType.Gas && gasMode != InterplanetaryGasFlightModes.Arrival)
         {
-            return InvalidPlan("The bounded first interplanetary-flight action does not land on gas giants.");
+            return InvalidPlan("A gas-planet destination requires explicit gas-atmosphere flight.");
         }
 
         if (player.mecha.thrusterLevel < 2)
@@ -136,6 +154,14 @@ internal sealed partial class NormalGameActionCoordinator
 
         var distance = Math.Max(0d, (destination.uPosition - player.uPosition).magnitude - destination.realRadius);
         var requiredEnergy = Math.Max(player.mecha.coreEnergyCap * 1.5d, distance * 1000d);
+        var returnEnergy = 0d;
+        if (gasMode == InterplanetaryGasFlightModes.Arrival)
+        {
+            // The return is another same-star leg. Include the solid destination's smaller surface.
+            var returnDistance = Math.Max(0d, (destination.uPosition - localPlanet.uPosition).magnitude - localPlanet.realRadius);
+            returnEnergy = Math.Max(player.mecha.coreEnergyCap * 1.5d, returnDistance * 1000d);
+            requiredEnergy += returnEnergy + GasHoverFullThrustJoules;
+        }
         var availableEnergy = CalculateAvailableFlightEnergy(player.mecha);
         if (availableEnergy + 1d < requiredEnergy
             || (player.mecha.reactorEnergy <= 0.5d && player.mecha.reactorItemId <= 0
@@ -158,6 +184,8 @@ internal sealed partial class NormalGameActionCoordinator
             starSnapshot.StateHash,
             request.MinimumCoreEnergyRatio,
             requiredEnergy);
+        if (gasMode is not null)
+            expectedHash = CanonicalStateHash.Combine(expectedHash, gasMode, returnEnergy);
         var estimatedTicks = Math.Max(
             7200L,
             (long)Math.Ceiling(distance / Math.Max(300d, player.mecha.maxSailSpeed) * 60d) + 7200L);
@@ -171,11 +199,27 @@ internal sealed partial class NormalGameActionCoordinator
             distance,
             request.MinimumCoreEnergyRatio,
             requiredEnergy);
-        return AddPreparedPlan(
+        payload.GasAtmosphereMode = gasMode;
+        payload.GasAtmosphereReturnEnergy = returnEnergy;
+        payload.PlayerInteractionInspection = gasDepartureInspection;
+        var result = AddPreparedPlan(
             payload,
             common.Session!,
             estimatedTicks,
-            $"DSP enters native sail mode, approaches planet {destination.id}, and returns the living player to Walk state on that planet without fast travel or teleportation.");
+            gasMode == InterplanetaryGasFlightModes.Arrival
+                ? $"DSP enters native Sail and then holds a stable Fly state inside the atmosphere of planet {destination.id}, with energy reserved for the return leg."
+                : $"DSP enters native sail mode, approaches planet {destination.id}, and returns the living player to Walk state on that planet without fast travel or teleportation.");
+        if (result.Value is not null)
+        {
+            result.Value.PlannedGasAtmosphereFlight = gasMode;
+            if (gasDepartureInspection is not null)
+            {
+                result.Value.MoveStateBinding = gasDepartureInspection.Describe();
+                if (gasDepartureInspection.ExpiresAtUtc < result.Value.ExpiresAtUtc)
+                    result.Value.ExpiresAtUtc = gasDepartureInspection.ExpiresAtUtc;
+            }
+        }
+        return result;
     }
 
     private BridgeError? RevalidateInterplanetaryFlightPlanOnMainThread(NormalActionPlanPayload plan)
@@ -197,7 +241,7 @@ internal sealed partial class NormalGameActionCoordinator
             return starResult.Error;
         }
 
-        if (!string.Equals(CanonicalStateHash.PlayerAction(playerResult.Value), plan.PlayerStateHash, StringComparison.Ordinal)
+        if (!PlayerInteractionMatchesPlan(plan, playerResult.Value)
             || !string.Equals(starResult.Value.StateHash, plan.StarSystemStateHash, StringComparison.Ordinal))
         {
             return BridgeError.Create(
@@ -208,11 +252,14 @@ internal sealed partial class NormalGameActionCoordinator
         }
 
         var player = GameMain.mainPlayer;
+        var origin = GameMain.localPlanet;
         var destination = GameMain.galaxy?.PlanetById(plan.DestinationPlanetId);
         var coreRatio = player?.mecha?.coreEnergyCap > 0d
             ? player.mecha.coreEnergy / player.mecha.coreEnergyCap
             : 0d;
-        if (player?.mecha is null || destination is null || player.movementState != EMovementState.Walk
+        if (player?.mecha is null || origin is null || destination is null
+            || !CanStartSameStarFlight(player, origin, plan.GasAtmosphereMode)
+            || plan.GasAtmosphereMode is not null && GetGasAtmosphereFlightMode(origin, destination) != plan.GasAtmosphereMode
             || player.currentOrder is not null || player.mecha.thrusterLevel < 2
             || !BuildUiIsIdle(player)
             || coreRatio + 1e-9d < plan.MinimumCoreEnergyRatio
@@ -222,7 +269,9 @@ internal sealed partial class NormalGameActionCoordinator
                 BridgeErrorCodes.StaleState,
                 "Flight prerequisites changed before commit.",
                 true,
-                "Land, recharge, refuel, inspect the current states, and prepare again.");
+                plan.GasAtmosphereMode == InterplanetaryGasFlightModes.Departure
+                    ? "Finish local orders, refuel, and freshly inspect the atmospheric departure."
+                    : "Land, recharge, refuel, inspect the current states, and prepare again.");
         }
 
         return null;
@@ -256,7 +305,17 @@ internal sealed partial class NormalGameActionCoordinator
 
             if (GameMain.gameTick > action.FlightDestinationContactAtGameTick + FlightLandingTimeoutTicks)
             {
-                Fail(action, $"Native landing on planet {destination.id} did not remain grounded within the bounded settling window; reload the bound pre-flight checkpoint before retrying.");
+                var message = action.Plan.GasAtmosphereMode == InterplanetaryGasFlightModes.Arrival
+                    ? $"Native flight on gas planet {destination.id} did not reach stable atmospheric Fly state within the bounded settling window."
+                    : $"Native landing on planet {destination.id} did not remain grounded within the bounded settling window; reload the bound pre-flight checkpoint before retrying.";
+                Fail(action, message);
+                return;
+            }
+
+            if (action.Plan.GasAtmosphereMode == InterplanetaryGasFlightModes.Arrival
+                && player.movementState < EMovementState.Sail)
+            {
+                UpdateGasAtmosphereArrival(action, player, destination);
                 return;
             }
 

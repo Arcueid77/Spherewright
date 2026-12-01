@@ -1314,7 +1314,7 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description("Binds a non-gas destination in the current star, Drive Engine level2, funded core/fuel and fresh snapshots. Ordinary planet flight uses local planet/star hashes. planetId0 is exclusively an exact paused saved-space original-home return. A resident home-planet Sail source requires savedHomeReturnPredecessorActionId and a known-terminal-failed attestation; it creates a new conserved safety continuation without replay or original-result changes. For either saved-source role: use spaceTransit.originalHomePlanetId and returnHomeStateHash from fresh player read, explicit finite stoppedSpaceReturnMaximumGameTicks and stoppedSpaceReturnMaximumWallSeconds, and require plannedStoppedSpaceHomeReturn=true. Preserves the failed original flight, cumulative spent, original return/energy/warper floors; no checkpoint load or warp entry. Strict native landing and a covering normal save precede healthy handoff. Prepare never launches or changes movement.")]
+    [Description("Binds a destination in the current star, Drive Engine level2, funded core/fuel and fresh snapshots. The default is a solid-to-solid flight using local planet/star hashes. useGasAtmosphere explicitly selects one solid-to-gas or gas-to-solid leg in that star. Require plannedGasAtmosphereFlight arrival or departure. Gas arrival holds native Fly with a funded return reserve. planetId0 is exclusively an exact paused saved-space original-home return. A resident home-planet Sail source requires savedHomeReturnPredecessorActionId and a known-terminal-failed attestation; it creates a new conserved safety continuation without replay or original-result changes. For either saved-source role: use spaceTransit.originalHomePlanetId and returnHomeStateHash from fresh player read, explicit finite stoppedSpaceReturnMaximumGameTicks and stoppedSpaceReturnMaximumWallSeconds, and require plannedStoppedSpaceHomeReturn=true. Preserves the failed original flight, cumulative spent, original return/energy/warper floors; no checkpoint load or warp entry. Strict native landing and a covering normal save precede healthy handoff. Prepare never launches or changes movement.")]
     public static async Task<CallToolResult> PrepareInterplanetaryFlightAsync(
         IBridgeClient bridgeClient,
         string sessionId,
@@ -1328,7 +1328,8 @@ public static partial class SpherewrightTools
         [Description("For a saved Sail source only: explicit finite cap within the conserved original remaining return reserve; 0 rejects this special role.")] long stoppedSpaceReturnMaximumGameTicks = 0,
         [Description("For a saved Sail source only: fresh finite wall allowance, above0 and at most21600 seconds. Does not change the original Journey deadline.")] double stoppedSpaceReturnMaximumWallSeconds = 0,
         [Description("Only a new exact saved-source home-return continuation: original known-failed return action ID. Its protected entry and all elapsed ticks bind the remaining scope; never replays that action.")] string? savedHomeReturnPredecessorActionId = null,
-        [Description("Immediate caller attestation of the identified original terminal failure. Does not change or prove the old outcome; unknown/pending may not be attested.")] bool priorHomeReturnKnownTerminalFailed = false)
+        [Description("Immediate caller attestation of the identified original terminal failure. Does not change or prove the old outcome; unknown/pending may not be attested.")] bool priorHomeReturnKnownTerminalFailed = false,
+        [Description("Opt in to live same-star flight with exactly one gas endpoint and one solid endpoint. Arrival reserves energy for the return. Departure requires native local Fly.")] bool useGasAtmosphere = false)
     {
         var result = await bridgeClient.PrepareInterplanetaryFlightAsync(
             sessionId,
@@ -1340,6 +1341,7 @@ public static partial class SpherewrightTools
                 ExpectedStarSystemStateHash = expectedStarSystemStateHash,
                 MinimumCoreEnergyRatio = minimumCoreEnergyRatio,
                 StateHashVersion = stateHashVersion,
+                UseGasAtmosphere = useGasAtmosphere,
                 StoppedSpaceReturnMaximumGameTicks=stoppedSpaceReturnMaximumGameTicks,
                 StoppedSpaceReturnMaximumWallSeconds=stoppedSpaceReturnMaximumWallSeconds,
                 SavedHomeReturnPredecessorActionId=savedHomeReturnPredecessorActionId,
@@ -1352,6 +1354,11 @@ public static partial class SpherewrightTools
             result=BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
                 "The Plugin did not confirm exact paused-source original-home-only return; no token is exposed.",false,
                 "Keep generic automation stopped and use matching source bytes."));
+        if (useGasAtmosphere && result.Success
+            && result.Value?.PlannedGasAtmosphereFlight is not (InterplanetaryGasFlightModes.Arrival or InterplanetaryGasFlightModes.Departure))
+            result = BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
+                "The Plugin did not confirm the explicit gas-atmosphere flight plan.", false,
+                "Use matching Plugin and MCP source bytes before preparing again."));
         return ToToolResult(result, "Same-star flight plan prepared; no movement or simulation was started.");
     }
 
@@ -1362,7 +1369,7 @@ public static partial class SpherewrightTools
         Destructive = true,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Uses DSP's native flight/sail transition and sail-energy functions to launch, steer, brake, and land on the bound planet. Poll to terminal: a transient Walk tick does not complete landing or cancel an unfinished exact shore order. Stable arrival still requires 600 consecutive grounded low-speed ticks. For ordinary flights, terminal recovery_required requires its matching protected recovery flow. Saved-source home returns instead preserve the current complete LastExit and use a new explicitly bound continuation; never load an older checkpoint or replay a failed action. First paid-control evidence is not terminal landing. It never teleports, grants fuel, or enables sandbox fast travel.")]
+    [Description("Uses DSP's native flight/sail transition and sail-energy functions to launch, steer, brake, and arrive at the bound planet. Poll to terminal: a transient Walk tick does not complete landing or cancel an unfinished exact shore order. A solid arrival requires 600 consecutive grounded low-speed ticks. A gas arrival requires 600 consecutive stable Fly ticks near native hover altitude with the planned return-energy reserve. For ordinary flights, terminal recovery_required requires its matching protected recovery flow. Saved-source home returns instead preserve the current complete LastExit and use a new explicitly bound continuation; never load an older checkpoint or replay a failed action. First paid-control evidence is not terminal arrival. It never teleports, grants fuel, or enables sandbox fast travel.")]
     public static async Task<CallToolResult> CommitInterplanetaryFlightAsync(
         IBridgeClient bridgeClient,
         string sessionId,

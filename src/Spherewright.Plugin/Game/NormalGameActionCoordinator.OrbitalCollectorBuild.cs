@@ -51,7 +51,7 @@ internal sealed partial class NormalGameActionCoordinator
             || planet.aux?.customGrids is null || planet.aux.activeGrid is null
             || !player.isAlive || player.movementState != EMovementState.Fly || player.currentOrder is not null
             || flight is null || !IsFinite(flight.currentAltitude) || flight.currentAltitude < 0f || flight.currentAltitude >= 48f
-            || player.mecha is null || !(player.mecha.coreEnergy >= 120_000_000d))
+            || player.mecha is null || !(player.mecha.coreEnergy >= GasHoverFullThrustJoules))
         {
             rejection = "Orbital collector construction requires Native local Fly control in the loaded gas atmosphere with full hover thrust available.";
             return false;

@@ -362,6 +362,7 @@ public sealed class PrepareLogisticsStationFleetTransferRequest
 
 public sealed class PrepareInterplanetaryFlightRequest
 {
+    public bool UseGasAtmosphere { get; set; }
     public string? SavedHomeReturnPredecessorActionId {get;set;}
     public bool PriorHomeReturnKnownTerminalFailed {get;set;}
     public long StoppedSpaceReturnMaximumGameTicks {get;set;}
@@ -377,6 +378,12 @@ public sealed class PrepareInterplanetaryFlightRequest
     public double MinimumCoreEnergyRatio { get; set; } = 0.95d;
 
     public int StateHashVersion { get; set; } = 1;
+}
+
+public static class InterplanetaryGasFlightModes
+{
+    public const string Arrival = "arrival";
+    public const string Departure = "departure";
 }
 
 public sealed class PrepareQuarantineReconciliationRequest
@@ -451,6 +458,7 @@ public sealed class PreparedNormalAction
     public bool? PlannedMechaWarperUiTopUp { get; set; }
     public bool? PlannedStoppedSpaceHomeReturn {get;set;}
     public string? PlannedSavedHomeReturnPredecessorActionId {get;set;}
+    public string? PlannedGasAtmosphereFlight { get; set; }
     public bool? PlannedPaidConstructionReadmission { get; set; }
     public bool? PlannedBlueprintPause { get; set; }
 

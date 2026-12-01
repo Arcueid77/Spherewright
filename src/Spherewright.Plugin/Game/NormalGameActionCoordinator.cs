@@ -1742,7 +1742,7 @@ internal sealed partial class NormalGameActionCoordinator
         action.CompletedAtGameTick = GameMain.gameTick;
         action.Message = message;
         action.AfterInventory = CaptureInventory(GameMain.mainPlayer);
-        action.AfterStateHash = CaptureAfterStateHash(action);
+        action.AfterStateHash = CaptureAfterStateHash(action) ?? action.AfterStateHash;
         _sessions.IncrementRevisionOnMainThread();
     }
 

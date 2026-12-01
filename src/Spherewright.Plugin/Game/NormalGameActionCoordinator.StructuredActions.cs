@@ -80,7 +80,11 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(playerResult.Error!);
         }
 
-        if (!string.Equals(request.ExpectedPlayerStateHash, playerResult.Value.StateHash, StringComparison.Ordinal))
+        PassiveDriftMoveInspection? gasHoverInspection = null;
+        var playerHashMatches = item.ID == OrbitalCollectorItemId
+            ? MatchesPlayerInteraction(request.ExpectedPlayerStateHash, playerResult.Value, out gasHoverInspection)
+            : string.Equals(request.ExpectedPlayerStateHash, playerResult.Value.StateHash, StringComparison.Ordinal);
+        if (!playerHashMatches)
         {
             return StalePlan("Player inventory, construction queue, or position changed after inspection.");
         }
@@ -168,6 +172,7 @@ internal sealed partial class NormalGameActionCoordinator
             playerActionHash,
             item.ID,
             preparation);
+        payload.PlayerInteractionInspection = gasHoverInspection;
         var constructionError = BindRemoteStructuredConstruction(payload, common.Session!);
         if (constructionError is not null) return GameCallResult<PreparedNormalAction>.Failed(constructionError);
         var prepared = AddPreparedPlan(
@@ -177,6 +182,12 @@ internal sealed partial class NormalGameActionCoordinator
             $"DSP creates {preparation.Steps.Count} ordinary {preparation.Kind} prebuild(s), consumes exactly that many owned items, and construction drones replace every prebuild with a reread matching entity.");
         if (prepared.Success && prepared.Value is not null)
         {
+            if (gasHoverInspection is not null)
+            {
+                prepared.Value.MoveStateBinding = gasHoverInspection.Describe();
+                if (gasHoverInspection.ExpiresAtUtc < prepared.Value.ExpiresAtUtc)
+                    prepared.Value.ExpiresAtUtc = gasHoverInspection.ExpiresAtUtc;
+            }
             if (IsStructuredConstruction(payload))
             {
                 prepared.Value.BlueprintBuild = BlueprintSnapshot(payload.BlueprintState!, common.Session!, new List<string>());
@@ -1434,7 +1445,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (item?.prefabDesc is null || factory is null || player?.package is null
             || !GameMain.history.ItemUnlocked(plan.BuildingItemId)
             || player.package.GetItemCount(plan.BuildingItemId) < plan.BuildSteps.Count
-            || !string.Equals(CanonicalStateHash.PlayerAction(playerResult.Value), plan.PlayerStateHash, StringComparison.Ordinal))
+            || !PlayerInteractionMatchesPlan(plan, playerResult.Value))
         {
             return Stale("Building unlock, owned item count, player, or construction queue changed after prepare.");
         }

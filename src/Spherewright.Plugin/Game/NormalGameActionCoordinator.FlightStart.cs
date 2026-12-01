@@ -127,7 +127,8 @@ internal sealed partial class NormalGameActionCoordinator
             }
             action.VoyagerNativeLaunchStarted = true;
         }
-        EnterNativeFlight(player);
+        if (action.Plan.GasAtmosphereMode != InterplanetaryGasFlightModes.Departure)
+            EnterNativeFlight(player);
         action.State = NormalActionStates.WaitingForGame;
         action.Message = $"A separate pre-flight checkpoint was confirmed at tick {action.FlightCheckpointGameTick}; DSP then accepted native launch toward planet {action.Plan.DestinationPlanetId}.";
     }
