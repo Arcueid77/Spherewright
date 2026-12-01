@@ -249,7 +249,7 @@ Foundry 或蓝图预检返回 `site.power` 时，读取覆盖、分量预算及�
 
 `get_blueprint_builds` 不给 buildId 时仅返回简短汇总。续建前指定一个精确 buildId，取得新世界对账与 stateHash。普通保存/重启丢失旧 plan token；使用 `prepare_blueprint_build(resumeBuildId=...)` 和新进度/玩家哈希，不替换代码或选址。完成对象绝不重提；实体、连接、回执变化或缺失，游戏 tick 过旧或提交结果未知均阻塞续建。不能重放整张蓝图，也不能从外观相似推断安全。
 
-蓝图检查、导出仅为数据，`executable=false`。导出最多 256 个、64 m 内明确完成对象；检查限代码 256 KiB、压缩 128 KiB、负载 1 MiB、256 对象、8 区域。蓝图施工默认整张已检查图纸，同时遵守 256 对象界限和存档原生科技。未知内容、设置拒绝，元数据不可信。复制 storageConfiguration，不复制货物。检查 `inputEndpointFacingDot/outputEndpointFacingDot`，负值表示背向，不允许绕过 `TooSkew`。
+蓝图检查、导出仅为数据，`executable=false`。导出最多 256 个、64 m 内明确完成对象；检查限代码 256 KiB、压缩 128 KiB、负载 1 MiB、256 对象、8 区域。蓝图施工默认整张已检查图纸，同时遵守 256 对象界限和存档原生科技。未知内容、设置拒绝，元数据不可信。不支持的对象类型、内容、配置和已支持形态的连接问题在错误消息中给出 `objectIndex`、`itemId` 和 `field`；选区导出遇到不支持的对象时给出 `objectId` 和 `itemId`。整文件结构或大小错误不一定指向单个对象。复制 storageConfiguration，不复制货物。检查 `inputEndpointFacingDot/outputEndpointFacingDot`，负值表示背向，不允许绕过 `TooSkew`。
 
 可选选址最多 256 显式对象、闭合内部端、无环依赖，检查完整原生成本、解锁、范围、地形、碰撞、电力。原生 `SnapTropic` 可调整跨回归线网格，返回逐对象姿态需重新批准，对齐不豁免检查。不能重放完成对象，也不能连续循环附近锚点应对重复拒绝。
 

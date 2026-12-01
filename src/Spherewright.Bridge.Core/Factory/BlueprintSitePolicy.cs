@@ -29,12 +29,12 @@ public static class BlueprintSitePolicy
         foreach (var obj in objects)
         {
             if (!BoundedBlueprintReader.SupportsItem(obj.ItemId))
-                throw new BlueprintReadException("blueprint_site_type_unsupported");
+                throw new BlueprintReadException("blueprint_site_type_unsupported", obj.Index, obj.ItemId, "building_type");
             if (obj.ItemId >= 2011 && obj.ItemId <= 2013)
             {
                 if (obj.InputObjectIndex < 0 || obj.OutputObjectIndex < 0
                     || obj.InputToSlot != 1 || obj.OutputFromSlot != 0)
-                    throw new BlueprintReadException("blueprint_site_open_sorter_unsupported");
+                    throw new BlueprintReadException("blueprint_site_open_sorter_unsupported", obj.Index, obj.ItemId, "sorter_requires_closed_endpoints_and_native_slot_direction");
                 Add(obj.InputObjectIndex, obj.InputFromSlot, obj.Index, 1);
                 Add(obj.Index, 0, obj.OutputObjectIndex, obj.OutputToSlot);
             }
@@ -44,11 +44,11 @@ public static class BlueprintSitePolicy
                     && (obj.OutputFromSlot != 0 || obj.OutputObjectIndex >= objects.Count
                         || !IsBelt(objects[obj.OutputObjectIndex].ItemId)
                         || obj.OutputToSlot < 1 || obj.OutputToSlot > 3)))
-                    throw new BlueprintReadException("blueprint_site_belt_endpoint_unsupported");
+                    throw new BlueprintReadException("blueprint_site_belt_endpoint_unsupported", obj.Index, obj.ItemId, "belt_endpoints");
                 if (obj.OutputObjectIndex >= 0) Add(obj.Index, 0, obj.OutputObjectIndex, obj.OutputToSlot);
             }
             else if (obj.InputObjectIndex != -1 || obj.OutputObjectIndex != -1)
-                throw new BlueprintReadException("blueprint_site_device_link_unsupported");
+                throw new BlueprintReadException("blueprint_site_device_link_unsupported", obj.Index, obj.ItemId, "device_link");
         }
         var occupied = new HashSet<string>(StringComparer.Ordinal);
         var virtualCounts = new Dictionary<int, int>();
@@ -67,7 +67,8 @@ public static class BlueprintSitePolicy
                 throw new BlueprintReadException("blueprint_site_connection_invalid");
             var fromSorter = IsSorter(objects[from].ItemId);
             var toSorter = IsSorter(objects[to].ItemId);
-            if (fromSorter && toSorter) throw new BlueprintReadException("blueprint_site_sorter_to_sorter_unsupported");
+            if (fromSorter && toSorter) throw new BlueprintReadException("blueprint_site_sorter_to_sorter_unsupported",
+                from, objects[from].ItemId, "sorter_to_sorter_connection");
             if (fromSorter || toSorter)
             {
                 var other = fromSorter ? objects[to] : objects[from];
@@ -76,7 +77,9 @@ public static class BlueprintSitePolicy
                     : (other.ItemId != 2101 && (other.ItemId < 2302 || other.ItemId > 2305))
                         || !nativeSlotCounts.TryGetValue(other.ItemId, out var count) || slot < 0
                         || slot >= Math.Min(other.ItemId == 2101 ? 12 : 16, count))
-                    throw new BlueprintReadException("blueprint_site_native_slot_invalid");
+                    throw new BlueprintReadException("blueprint_site_native_slot_invalid",
+                        fromSorter ? from : to, fromSorter ? objects[from].ItemId : objects[to].ItemId,
+                        "other_endpoint_native_slot");
             }
             edges.Add(new BlueprintPlanConnection { FromIndex = from, FromSlot = fromSlot, ToIndex = to, ToSlot = toSlot });
         }
@@ -87,11 +90,12 @@ public static class BlueprintSitePolicy
             {
                 virtualCounts.TryGetValue(index, out var count);
                 if (!IsBelt(objects[index].ItemId) || count >= 8)
-                    throw new BlueprintReadException("blueprint_site_virtual_slots_exhausted");
+                    throw new BlueprintReadException("blueprint_site_virtual_slots_exhausted", index,
+                        objects[index].ItemId, "virtual_belt_sorter_slots");
                 virtualCounts[index] = count + 1; // Native WriteObjectConn searches slots4..11.
             }
             else if (slot < 0 || slot >= 16 || !occupied.Add(index + ":" + slot))
-                throw new BlueprintReadException("blueprint_site_slot_conflict");
+                throw new BlueprintReadException("blueprint_site_slot_conflict", index, objects[index].ItemId, "native_slot_conflict");
         }
     }
 

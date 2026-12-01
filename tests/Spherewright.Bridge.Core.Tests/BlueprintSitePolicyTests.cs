@@ -165,6 +165,16 @@ public sealed class BlueprintSitePolicyTests
     }
 
     [Fact]
+    public void OpenSorterErrorIdentifiesItsObjectAndUnsupportedConnection()
+    {
+        var module = Module();
+        module.Objects[2].InputObjectIndex = -1;
+        var error = Assert.Throws<BlueprintReadException>(() => BlueprintSitePolicy.BuildConnections(module, Slots));
+        Assert.Equal("blueprint_site_open_sorter_unsupported", error.Reason);
+        Assert.Equal("blueprint_site_open_sorter_unsupported; objectIndex=2; itemId=2011; field=sorter_requires_closed_endpoints_and_native_slot_direction", error.PublicMessage);
+    }
+
+    [Fact]
     public void DownstreamBeltIsBuiltBeforeUpstream()
     {
         var module = new BlueprintInspection { Objects = new List<BlueprintObjectSnapshot> { Belt(0, 1), Belt(1, 2), Belt(2, -1) } };

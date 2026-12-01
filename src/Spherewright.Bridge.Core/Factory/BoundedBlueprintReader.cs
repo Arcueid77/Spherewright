@@ -128,7 +128,7 @@ public static class BoundedBlueprintReader
             obj.Parameters = new int[parameterCount];
             for (var p = 0; p < parameterCount; p++) obj.Parameters[p] = reader.ReadInt32();
             // Content-bearing devices/signs are unsupported: reject before native ReadString allocates.
-            if (reader.ReadInt32() != 0) throw Invalid("blueprint_content_unsupported");
+            if (reader.ReadInt32() != 0) throw Invalid("blueprint_content_unsupported", obj, "content_field");
             ValidateSupportedObject(obj);
             result.Objects.Add(obj);
         }
@@ -144,15 +144,20 @@ public static class BoundedBlueprintReader
 
     private static void ValidateSupportedObject(BlueprintObjectSnapshot obj)
     {
-        if (!SupportsItem(obj.ItemId)) throw Invalid("blueprint_type_unsupported");
+        if (!SupportsItem(obj.ItemId)) throw Invalid("blueprint_type_unsupported", obj, "building_type");
         var assembler = obj.ItemId >= 2302 && obj.ItemId <= 2305;
         var inserter = obj.ItemId >= 2011 && obj.ItemId <= 2013;
         var parametersOk = assembler ? obj.Parameters.Length <= 1 && obj.Parameters.All(p => p == 0 || p == 1)
             : inserter ? obj.Parameters.Length == 1 && obj.Parameters[0] >= 1 && obj.Parameters[0] <= 3
             : obj.ItemId == 2101 ? BlueprintStoragePolicy.IsSupportedShape(obj.Parameters)
             : obj.Parameters.Length == 0;
-        if (!parametersOk || (!assembler && obj.RecipeId != 0) || (!inserter && obj.FilterItemId != 0))
-            throw Invalid("blueprint_configuration_unsupported");
+        if (!parametersOk)
+            throw Invalid("blueprint_configuration_unsupported", obj,
+                assembler ? "assembler_parameters_expected_empty_or_single_0_or_1"
+                : inserter ? "sorter_parameters_expected_single_span_1_to_3"
+                : obj.ItemId == 2101 ? "storage_parameter_layout_unsupported" : "unexpected_parameters");
+        if (!assembler && obj.RecipeId != 0) throw Invalid("blueprint_configuration_unsupported", obj, "recipe_on_non_assembler");
+        if (!inserter && obj.FilterItemId != 0) throw Invalid("blueprint_configuration_unsupported", obj, "filter_on_non_sorter");
     }
 
     private static bool IsHex(char c) => c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F';
@@ -169,6 +174,8 @@ public static class BoundedBlueprintReader
         return value;
     }
     private static BlueprintReadException Invalid(string reason) => new BlueprintReadException(reason);
+    private static BlueprintReadException Invalid(string reason, BlueprintObjectSnapshot obj, string field) =>
+        new BlueprintReadException(reason, obj.Index, obj.ItemId, field);
 }
 
 public sealed class BoundedBlueprintData
@@ -181,5 +188,15 @@ public sealed class BoundedBlueprintData
 public sealed class BlueprintReadException : Exception
 {
     public BlueprintReadException(string reason) : base(reason) { Reason = reason; }
+    public BlueprintReadException(string reason, int objectIndex, int itemId, string field) : base(reason)
+    { Reason = reason; ObjectIndex = objectIndex; ItemId = itemId; Field = field; }
     public string Reason { get; }
+    public int? ObjectIndex { get; }
+    public int? ItemId { get; }
+    public string? Field { get; }
+    // Only validated numeric identifiers and an implementation-owned field label are
+    // exposed; the untrusted blueprint title, description and parameter values are not.
+    public string PublicMessage => ObjectIndex.HasValue && ItemId.HasValue && Field is not null
+        ? $"{Reason}; objectIndex={ObjectIndex.Value}; itemId={ItemId.Value}; field={Field}"
+        : Reason;
 }

@@ -30,7 +30,7 @@ internal sealed partial class GameStateReader
             }
             return GameCallResult<BlueprintInspection>.Succeeded(result);
         }
-        catch (BlueprintReadException exception) { return BlueprintRejected(exception.Reason); }
+        catch (BlueprintReadException exception) { return BlueprintRejected(exception.PublicMessage); }
         catch (Exception) { return BlueprintRejected("blueprint_native_read_failed"); }
     }
 
@@ -50,7 +50,8 @@ internal sealed partial class GameStateReader
                     || entity.RecipeId != selected.ExpectedRecipeId)
                     return GameCallResult<BlueprintInspection>.Failed(BridgeError.Create(BridgeErrorCodes.StaleState,
                         "An explicitly selected blueprint entity, endpoint or recipe changed.", false, "Fresh inspect the entire explicit selection."));
-                if (!BoundedBlueprintReader.SupportsItem(entity.ItemId)) return BlueprintRejected("blueprint_type_unsupported");
+                if (!BoundedBlueprintReader.SupportsItem(entity.ItemId)) return BlueprintRejected(
+                    $"blueprint_type_unsupported; objectId={entity.ObjectId}; itemId={entity.ItemId}; field=building_type");
                 // Bound native FromFactoryObject before it allocates/copies storage parameters.
                 if (entity.ItemId == 2101 && entity.StorageConfiguration is null)
                     return BlueprintRejected("blueprint_storage_configuration_unavailable");
@@ -97,7 +98,7 @@ internal sealed partial class GameStateReader
             result.ExportedBlueprintCode = code;
             return GameCallResult<BlueprintInspection>.Succeeded(result);
         }
-        catch (BlueprintReadException exception) { return BlueprintRejected(exception.Reason); }
+        catch (BlueprintReadException exception) { return BlueprintRejected(exception.PublicMessage); }
         catch (Exception) { return BlueprintRejected("blueprint_native_export_failed"); }
     }
 

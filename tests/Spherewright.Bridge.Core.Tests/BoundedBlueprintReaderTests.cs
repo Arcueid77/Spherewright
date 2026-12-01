@@ -71,6 +71,22 @@ public sealed class BoundedBlueprintReaderTests
     public void RejectsUnsupportedParameters() =>
         Assert.Equal("blueprint_configuration_unsupported", Reject(Code(Payload(1, parameters: new[] { 7 }))));
 
+    [Fact]
+    public void UnsupportedObjectAndSettingErrorsIdentifyTheExactObjectWithoutEchoingUntrustedText()
+    {
+        var unsupported = Assert.Throws<BlueprintReadException>(() =>
+            BoundedBlueprintReader.Read(Code(Payload(1, item: 2103), "untrusted-title")));
+        Assert.Equal("blueprint_type_unsupported", unsupported.Reason);
+        Assert.Equal("blueprint_type_unsupported; objectIndex=0; itemId=2103; field=building_type", unsupported.PublicMessage);
+        Assert.DoesNotContain("untrusted-title", unsupported.PublicMessage);
+        var invalidSorter = Assert.Throws<BlueprintReadException>(() =>
+            BoundedBlueprintReader.Read(Code(Payload(1, item: 2011, parameters: new[] { 7 }, recipe: 0))));
+        Assert.Equal("blueprint_configuration_unsupported", invalidSorter.Reason);
+        Assert.Equal("blueprint_configuration_unsupported; objectIndex=0; itemId=2011; field=sorter_parameters_expected_single_span_1_to_3", invalidSorter.PublicMessage);
+        var badContent = Assert.Throws<BlueprintReadException>(() => BoundedBlueprintReader.Read(Code(Payload(1, contentFlag: 1))));
+        Assert.Equal("blueprint_content_unsupported; objectIndex=0; itemId=2303; field=content_field", badContent.PublicMessage);
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void OrdinaryStoragePreservesNativeConfigurationWithoutCargo(bool filtered)
