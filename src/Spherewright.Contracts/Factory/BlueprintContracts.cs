@@ -11,6 +11,8 @@ public sealed class InspectBlueprintRequest
     public int PlanetId { get; set; }
     public string BlueprintCode { get; set; } = string.Empty;
     public BlueprintSiteRequest? Site { get; set; }
+    public BlueprintProgressPageRequest? Page { get; set; }
+    public bool ShouldSerializePage() => Page is not null;
 }
 
 public sealed class ExportBlueprintRequest
@@ -40,6 +42,8 @@ public sealed class BlueprintInspection
     public string UntrustedTitle { get; set; } = string.Empty;
     public string UntrustedDescription { get; set; } = string.Empty;
     public bool NativeSignatureVerified { get; set; }
+    public BlueprintInspectionPage? Page { get; set; }
+    public bool ShouldSerializePage() => Page is not null;
     public int MaximumObjects { get; set; } = BlueprintReadLimits.MaximumInspectedObjects;
     public int CursorOffsetX { get; set; }
     public int CursorOffsetY { get; set; }
@@ -59,6 +63,15 @@ public sealed class BlueprintInspection
         "A missing blueprint input/output index is an unbound endpoint, not evidence of a feasible external connection or material supply.",
         "Site/yaw, aggregate technology/material/terrain/collision/external connections, power and real sustained throughput must be checked before any construction.",
     };
+}
+
+public sealed class BlueprintInspectionPage
+{
+    public int Offset { get; set; }
+    public int Count { get; set; }
+    public int TotalObjects { get; set; }
+    public int? NextOffset { get; set; }
+    public string StateHash { get; set; } = string.Empty;
 }
 
 public sealed class BlueprintAreaSnapshot

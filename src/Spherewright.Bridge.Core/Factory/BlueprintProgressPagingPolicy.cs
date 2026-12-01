@@ -16,14 +16,15 @@ public static class BlueprintProgressPagingPolicy
             || snapshot.Site.Objects.Where((o, i) => o is null || o.Index != i).Any()
             || snapshot.Site.Connections.Any(e => e is null || e.FromIndex < 0 || e.FromIndex >= snapshot.Objects.Count
                 || e.ToIndex < 0 || e.ToIndex >= snapshot.Objects.Count)
-            || !ValidHash(snapshot.StateHash) || request is null || request.Offset < 0
-            || request.Offset >= snapshot.Objects.Count || request.Limit < 1 || request.Limit > MaximumPageObjects
-            || request.Offset > 0 && string.IsNullOrEmpty(request.ExpectedStateHash)
-            || request.ExpectedStateHash is not null && !ValidHash(request.ExpectedStateHash))
+            || !ValidHash(snapshot.StateHash) || !ValidRequest(request) || request!.Offset >= snapshot.Objects.Count)
             return "blueprint_progress_page_invalid";
         return request.ExpectedStateHash is not null && request.ExpectedStateHash != snapshot.StateHash
             ? "blueprint_progress_page_stale" : null;
     }
+
+    internal static bool ValidRequest(BlueprintProgressPageRequest? request) => request is not null
+        && request.Offset >= 0 && request.Limit is >= 1 and <= MaximumPageObjects
+        && (request.ExpectedStateHash is null ? request.Offset == 0 : ValidHash(request.ExpectedStateHash));
 
     private static bool ValidHash(string? value) => value is { Length: 71 }
         && value.StartsWith("sha256:", StringComparison.Ordinal)

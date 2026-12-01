@@ -3524,10 +3524,28 @@ public sealed partial class SpherewrightToolsTests
         var tool = provider.GetServices<McpServerTool>().Single(t => t.ProtocolTool.Name == "spherewright_inspect_blueprint").ProtocolTool;
         Assert.True(tool.Annotations!.ReadOnlyHint);
         Assert.Contains("site", tool.InputSchema.ToString());
+        Assert.Contains("\"page\"", tool.InputSchema.ToString());
         Assert.Contains("at most256 NEW objects", tool.Description);
         Assert.Contains("Construction defaults to the whole requested graph", tool.Description);
         Assert.Contains("executable=false", tool.Description);
         Assert.Contains("No covering", tool.Description);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InspectionPageRequiresTheMatchingPluginReply(bool matching)
+    {
+        const string stateHash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var client = new FakeBridgeClient(SuccessResult()) { BlueprintInspectionOverride = new BlueprintInspection
+        {
+            Page = matching ? new BlueprintInspectionPage { Offset = 100, Count = 1, TotalObjects = 101, StateHash = stateHash } : null,
+            Objects = new List<BlueprintObjectSnapshot> { new() { Index = 100 } },
+        } };
+        var page = new BlueprintProgressPageRequest { Offset = 100, Limit = 100, ExpectedStateHash = stateHash };
+        var result = await SpherewrightTools.InspectBlueprintAsync(client, "session", 104, "explicit-code", page: page);
+        Assert.Equal(!matching, result.IsError);
+        Assert.Same(page, client.LastBlueprintRequest!.Page);
     }
 
     [Theory]

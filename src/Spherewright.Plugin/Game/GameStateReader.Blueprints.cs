@@ -9,6 +9,22 @@ namespace Spherewright.Plugin.Game;
 
 internal sealed partial class GameStateReader
 {
+    public GameCallResult<BlueprintInspection> InspectBlueprintForBridgeOnMainThread(string? sessionId, InspectBlueprintRequest request)
+    {
+        if (request.Page is { } page && !BlueprintInspectionPagingPolicy.ValidRequest(page))
+            return InvalidBlueprintInspectionPage(BlueprintInspectionPagingPolicy.InvalidPage);
+        var result = InspectBlueprintOnMainThread(sessionId, request);
+        if (!result.Success || result.Value is null || request.Page is null)
+            return result;
+        var error = BlueprintInspectionPagingPolicy.Apply(result.Value, request.Page);
+        return error is null ? result : InvalidBlueprintInspectionPage(error);
+    }
+
+    private static GameCallResult<BlueprintInspection> InvalidBlueprintInspectionPage(string reason) =>
+        GameCallResult<BlueprintInspection>.Failed(BridgeError.Create(
+            reason == BlueprintInspectionPagingPolicy.StalePage ? BridgeErrorCodes.StaleState : BridgeErrorCodes.InvalidRequest,
+            reason, false, "Read offset 0, then use its page.stateHash and nextOffset for every subsequent page."));
+
     public GameCallResult<BlueprintInspection> InspectBlueprintOnMainThread(string? sessionId, InspectBlueprintRequest request)
     {
         var inspectStart = Stopwatch.GetTimestamp();

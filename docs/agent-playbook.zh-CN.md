@@ -255,6 +255,8 @@ Foundry 或蓝图预检返回 `site.power` 时，读取覆盖、分量预算及�
 
 蓝图检查、导出仅为数据，`executable=false`。导出最多 256 个、64 m 内明确完成对象；检查限代码 256 KiB、压缩 128 KiB、负载 1 MiB、256 对象、8 区域。蓝图施工默认整张已检查图纸，同时遵守 256 对象界限和存档原生科技。未知内容、设置拒绝，元数据不可信。不支持的对象类型、内容、配置和已支持形态的连接问题在错误消息中给出 `objectIndex`、`itemId` 和 `field`；选区导出遇到不支持的对象时给出 `objectId` 和 `itemId`。整文件结构或大小错误不一定指向单个对象。复制 storageConfiguration，不复制货物。检查 `inputEndpointFacingDot/outputEndpointFacingDot`，负值表示背向，不允许绕过 `TooSkew`。
 
+分页读图和场地时，先传 `page={offset:0,limit:100}`。后续沿用同一代码、场地和玩家哈希，使用前一页的 `nextOffset`，并以首页的 `page.stateHash` 作为 `expectedStateHash`。场地、解锁或背包预算变化后须重新读首页。场地评估哈希与原生检查仍覆盖整图，连接只出现在其 `fromIndex` 对应的页。供电和计时各自取当前读取的样本。当前对象上限内，省略分页仍返回整份结果。
+
 可选选址最多 256 显式对象、闭合内部端、无环依赖，检查完整原生成本、解锁、范围、地形、碰撞、电力。原生 `SnapTropic` 可调整跨回归线网格，返回逐对象姿态需重新批准，对齐不豁免检查。不能重放完成对象，也不能连续循环附近锚点应对重复拒绝。
 
 有限 `prepare_blueprint_build` 绑定完全相同的代码、选址、评估或精确 `resumeBuildId`、新进度、新玩家哈希，以及 1..256 的 `maximumObjectsToSubmit`；省略时委托整图，显式较小值会在该批次后暂停。使用一个 UUID 键及时 commit，轮询原 `actionId` 至终态，保留 `buildId` 和逐对象回执。每 tick 最多提交一个依赖已就绪对象，使用正常材料、无人机。批次暂停不是全完成；只续建未完成部分，绝不能重放整张蓝图。对进行中的普通蓝图使用 `prepare_cancel_blueprint(pauseOnly=true)` 主动暂停，须绑定原动作并核对 `plannedBlueprintPause=true`；默认取消也只停止未来提交。待建无人机可继续完成；续建须对同一 buildId 重新准备。受保护预写进度在恢复前对账身份、材料、配置、双向和自由端拓扑；重启不恢复 token，也不允许重提完成对象。未知隔离写入。

@@ -333,7 +333,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _gameStateReader.InspectBlueprintOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
+                            () => _gameStateReader.InspectBlueprintForBridgeOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
                         break;
                     }
                 case BridgeMethods.GetBlueprintBuilds:
