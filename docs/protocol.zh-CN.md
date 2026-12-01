@@ -559,7 +559,7 @@ Move 地表预览是观察，不是寻路，180/600 tick 失败指导禁止重�
 
 物品 `2105` 可经 `spherewright_prepare_build` 准备一次普通建造，绑定当前已载入气巨星的一处明确行星本地赤道坐标及新鲜玩家状态哈希。角色需已在当地大气内以原生 `Fly` 模式悬停，核心能量至少达到原生全推力阈值 120 MJ。预备沿原生网格吸附光标并应用 Click 工具的 2.5% 行星半径偏移。准备和提交将同一光标提供给原生 `CheckBuildConditions` 检查气体能耗、距离、间距和赤道位置。普通建造回执、无人机和原生对象记录保留扣料及建成证据。
 
-在同一恒星系的实机单程中恰有一个端点为气巨星时，在 `spherewright_prepare_interplanetary_flight` 设置 `useGasAtmosphere=true`。接近气巨星核对 `plannedGasAtmosphereFlight=arrival`，返航核对 `plannedGasAtmosphereFlight=departure`。接近时预留返航能量，要求原生 `Fly` 在约 20 m 高度连续稳定 600 个游戏 tick，且核心能量至少 120 MJ，并达到返航所需的 80% 核心电量。返航从已载入的气巨星大气内原生 `Fly` 开始，按既有固态行星流程着陆。两程均使用普通航行检查点。放置采集器前还须读取玩家的当前位置及核心能量。
+在同一恒星系的实机单程中恰有一个端点为气巨星时，在 `spherewright_prepare_interplanetary_flight` 设置 `useGasAtmosphere=true`。接近气巨星核对 `plannedGasAtmosphereFlight=arrival`，返航核对 `plannedGasAtmosphereFlight=departure`。接近要求原生 `Fly` 在约 20 m 高度连续稳定 600 个游戏 tick，并核对返航储备。气巨星返航的 `minimumCoreEnergyRatio` 可设为 0.5 至 1.0，同时要求至少 120 MJ 核心能量和完整的独立航行能量预算。接近终态按气巨星返航的最低准入电量核验，实际返航再根据新鲜原生读数选择比例。返航从已载入的气巨星大气开始，按既有固态行星流程着陆。两程均使用普通航行检查点。放置采集器前还须读取玩家的当前位置及核心能量。
 
 ## 原生垂直叠放
 

@@ -43,9 +43,13 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(common.Error);
         }
 
-        if (request.MinimumCoreEnergyRatio < MinimumSameStarFlightCoreRatio || request.MinimumCoreEnergyRatio > 1d)
+        var gasDepartureRequested = request.UseGasAtmosphere && GameMain.localPlanet?.type == EPlanetType.Gas;
+        var minimumSupportedCoreRatio = gasDepartureRequested ? MinimumGasDepartureCoreRatio : MinimumSameStarFlightCoreRatio;
+        if (!(request.MinimumCoreEnergyRatio >= minimumSupportedCoreRatio && request.MinimumCoreEnergyRatio <= 1d))
         {
-            return InvalidPlan("Minimum core-energy ratio must be from 0.8 through 1.0 for an interplanetary flight.");
+            return InvalidPlan(gasDepartureRequested
+                ? "Minimum core-energy ratio must be from 0.5 through 1.0 for a gas-atmosphere departure."
+                : "Minimum core-energy ratio must be from 0.8 through 1.0 for an interplanetary flight.");
         }
 
         var playerResult = _reader.GetPlayerStateOnMainThread(
@@ -67,7 +71,6 @@ internal sealed partial class NormalGameActionCoordinator
         var playerSnapshot = playerResult.Value;
         var starSnapshot = starResult.Value;
         PassiveDriftMoveInspection? gasDepartureInspection = null;
-        var gasDepartureRequested = request.UseGasAtmosphere && GameMain.localPlanet?.type == EPlanetType.Gas;
         var playerHashMatches = gasDepartureRequested
             ? MatchesPlayerInteraction(request.ExpectedPlayerStateHash, playerSnapshot, out gasDepartureInspection)
             : string.Equals(request.ExpectedPlayerStateHash, playerSnapshot.StateHash, StringComparison.Ordinal);
@@ -143,13 +146,18 @@ internal sealed partial class NormalGameActionCoordinator
         var coreRatio = player.mecha.coreEnergyCap > 0d
             ? player.mecha.coreEnergy / player.mecha.coreEnergyCap
             : 0d;
-        if (coreRatio + 1e-9d < request.MinimumCoreEnergyRatio)
+        if (coreRatio + 1e-9d < request.MinimumCoreEnergyRatio
+            || gasMode == InterplanetaryGasFlightModes.Departure && !HasGasHoverFullThrust(player.mecha))
         {
             return GameCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
                 BridgeErrorCodes.ActionRejected,
-                $"Core energy ratio {coreRatio:F3} is below the prepared minimum {request.MinimumCoreEnergyRatio:F3}.",
+                gasMode == InterplanetaryGasFlightModes.Departure
+                    ? $"Gas-atmosphere departure requires {request.MinimumCoreEnergyRatio:F3} core charge and at least 120 MJ. The observed charge is {coreRatio:F3} with {player.mecha.coreEnergy / 1_000_000d:F1} MJ."
+                    : $"Core energy ratio {coreRatio:F3} is below the prepared minimum {request.MinimumCoreEnergyRatio:F3}.",
                 true,
-                "Recharge at a verified wireless tower, then inspect and prepare again."));
+                gasMode == InterplanetaryGasFlightModes.Departure
+                    ? "Maintain native hover and let the fueled mecha recharge, then inspect the player and prepare again."
+                    : "Recharge at a verified wireless tower, then inspect and prepare again."));
         }
 
         var distance = Math.Max(0d, (destination.uPosition - player.uPosition).magnitude - destination.realRadius);
@@ -263,6 +271,7 @@ internal sealed partial class NormalGameActionCoordinator
             || player.currentOrder is not null || player.mecha.thrusterLevel < 2
             || !BuildUiIsIdle(player)
             || coreRatio + 1e-9d < plan.MinimumCoreEnergyRatio
+            || plan.GasAtmosphereMode == InterplanetaryGasFlightModes.Departure && !HasGasHoverFullThrust(player.mecha)
             || CalculateAvailableFlightEnergy(player.mecha) + 1d < plan.RequiredFlightEnergy)
         {
             return BridgeError.Create(

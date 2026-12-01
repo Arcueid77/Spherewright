@@ -33,6 +33,24 @@ public sealed class VoyagerActionToolsTests
         Assert.Single(proxy.Calls);
     }
 
+    [Fact]
+    public async Task GasDepartureForwardsItsExplicitMinimumCoreRatio()
+    {
+        var bridge = NewBridge();
+        var proxy = Proxy(bridge);
+        proxy.Prepared.PlannedGasAtmosphereFlight = InterplanetaryGasFlightModes.Departure;
+
+        var result = await SpherewrightTools.PrepareInterplanetaryFlightAsync(
+            bridge, "owned", 103, 104, "player", "star",
+            minimumCoreEnergyRatio: 0.5d, useGasAtmosphere: true);
+
+        Assert.False(result.IsError);
+        var request = Assert.IsType<PrepareInterplanetaryFlightRequest>(proxy.LastRequest);
+        Assert.Equal(0.5d, request.MinimumCoreEnergyRatio);
+        Assert.True(request.UseGasAtmosphere);
+        Assert.Equal(103, request.PlanetId);
+    }
+
     [Theory]
     [InlineData(null,true)][InlineData("other",true)][InlineData("original-failed-return",false)]
     public async Task ResidentSailContinuationRequiresItsExactParentEcho(string? echo,bool error)

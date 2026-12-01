@@ -7,6 +7,7 @@ internal sealed partial class NormalGameActionCoordinator
 {
     private const float GasHoverAltitudeMetres = 20f;
     private const double GasHoverFullThrustJoules = 120_000_000d;
+    private const double MinimumGasDepartureCoreRatio = 0.5d;
 
     private sealed partial class NormalActionPlanPayload
     {
@@ -29,6 +30,8 @@ internal sealed partial class NormalGameActionCoordinator
         gasMode == InterplanetaryGasFlightModes.Departure
             ? TryReadLocalGasFlightAltitude(player, origin, out _)
             : player.movementState == EMovementState.Walk;
+
+    private static bool HasGasHoverFullThrust(Mecha mecha) => mecha.coreEnergy >= GasHoverFullThrustJoules;
 
     private static bool TryReadLocalGasFlightAltitude(Player player, PlanetData planet, out float altitude)
     {
@@ -58,12 +61,13 @@ internal sealed partial class NormalGameActionCoordinator
 
         var horizontalSpeed = player.controller.horzSpeed;
         var verticalSpeed = Math.Abs(player.controller.vertSpeed);
-        var returnCoreFloor = Math.Max(GasHoverFullThrustJoules, player.mecha.coreEnergyCap * MinimumSameStarFlightCoreRatio);
+        var returnCoreFloor = Math.Max(GasHoverFullThrustJoules, player.mecha.coreEnergyCap * MinimumGasDepartureCoreRatio);
         if (Math.Abs(altitude - GasHoverAltitudeMetres) > 2f
             || !(horizontalSpeed >= 0f && horizontalSpeed <= 0.25f)
             || !(verticalSpeed <= 1f) || !(player.mecha.coreEnergy >= returnCoreFloor))
         {
             action.FlightStableLandingAtGameTick = -1L;
+            action.Message = $"Native gas Fly on planet {destination.id} is settling at {altitude:F2} m. Horizontal and vertical speed are {horizontalSpeed:F2} and {verticalSpeed:F2} m/s, with {player.mecha.coreEnergy / 1_000_000d:F1}/{returnCoreFloor / 1_000_000d:F1} MJ needed for return admission.";
             return;
         }
 

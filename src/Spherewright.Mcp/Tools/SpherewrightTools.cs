@@ -1322,7 +1322,7 @@ public static partial class SpherewrightTools
         int destinationPlanetId,
         string expectedPlayerStateHash,
         string expectedStarSystemStateHash,
-        double minimumCoreEnergyRatio = 0.95d,
+        [Description("From 0.8 through 1 for ordinary and outbound flight. With explicit gas-atmosphere departure, from 0.5 through 1 plus at least 120 MJ of core and the separate total flight-energy budget.")] double minimumCoreEnergyRatio = 0.95d,
         int stateHashVersion = 1,
         CancellationToken cancellationToken = default,
         [Description("For a saved Sail source only: explicit finite cap within the conserved original remaining return reserve; 0 rejects this special role.")] long stoppedSpaceReturnMaximumGameTicks = 0,
