@@ -9,13 +9,13 @@ namespace Spherewright.Bridge.Core.Tests;
 
 public sealed class BlueprintProgressPagingPolicyTests
 {
-    private static BlueprintBuildProgress Snapshot() => new()
+    private static BlueprintBuildProgress Snapshot(int total = 150) => new()
     {
         StateHash = "sha256:" + new string('a', 64), CompletedCount = 73,
-        Objects = Enumerable.Range(0, 150).Select(i => new BlueprintObjectProgress { Index = i }).ToList(),
+        Objects = Enumerable.Range(0, total).Select(i => new BlueprintObjectProgress { Index = i }).ToList(),
         Site = new BlueprintSiteSnapshot
         {
-            Objects = Enumerable.Range(0, 150).Select(i => new BlueprintSiteObject { Index = i, ItemId = 2001 }).ToList(),
+            Objects = Enumerable.Range(0, total).Select(i => new BlueprintSiteObject { Index = i, ItemId = 2001 }).ToList(),
             Connections = new List<BlueprintPlanConnection>
             {
                 new() { FromIndex = 0, ToIndex = 149 }, new() { FromIndex = 100, ToIndex = 0 },
@@ -69,9 +69,48 @@ public sealed class BlueprintProgressPagingPolicyTests
     }
 
     [Fact]
+    public void AutomaticLargePagesPartitionDetailedBlockersAndPreserveWholePowerReadiness()
+    {
+        const int total = 320;
+        BlueprintBuildProgress Input()
+        {
+            var snapshot = Snapshot(total);
+            snapshot.Blockers.Add("completed_object_changed_or_missing:319");
+            snapshot.Site!.Blockers.AddRange(new[] { "native_translation_condition:7:TooSkew", "blueprint_internal_collision:7:319" });
+            snapshot.Site.Power = new FoundryPowerAssessment
+            {
+                AllPlannedConsumersCovered = false, UncoveredObjectIndices = new List<int> { 6, 319 },
+                Components = new List<FoundryPowerComponentBudget>
+                {
+                    new() { PlannedNodeIndices = new List<int> { 12 }, PlannedConsumerIndices = new List<int> { 20, 318 } },
+                    new() { PlannedNodeIndices = new List<int> { 302 } },
+                },
+            };
+            return snapshot;
+        }
+        Assert.Null(BlueprintProgressPagingPolicy.ForResponse(256));
+        var first = Input();
+        BlueprintProgressPagingPolicy.Apply(first, BlueprintProgressPagingPolicy.ForResponse(total)!);
+        Assert.Equal(total, first.Page!.TotalObjects);
+        Assert.Contains("additional_object_blockers_on_other_pages", first.Blockers);
+        Assert.Contains("native_translation_condition:7:TooSkew", first.Site!.Blockers);
+        Assert.DoesNotContain("blueprint_internal_collision:7:319", first.Site.Blockers);
+        Assert.False(first.Site.Power!.AllPlannedConsumersCovered);
+        Assert.Equal(new[] { 6 }, first.Site.Power.UncoveredObjectIndices);
+        Assert.Equal(new[] { 20, 318 }, Assert.Single(first.Site.Power.Components).PlannedConsumerIndices);
+
+        var last = Input();
+        BlueprintProgressPagingPolicy.Apply(last, new BlueprintProgressPageRequest { Offset = 300, ExpectedStateHash = first.StateHash });
+        Assert.Null(last.Page!.NextOffset);
+        Assert.Equal("completed_object_changed_or_missing:319", Assert.Single(last.Blockers));
+        Assert.Contains("blueprint_internal_collision:7:319", last.Site!.Blockers);
+        Assert.Equal(319, Assert.Single(last.Site.Power!.UncoveredObjectIndices));
+        Assert.Equal(302, Assert.Single(Assert.Single(last.Site.Power.Components).PlannedNodeIndices));
+    }
+
+    [Fact]
     public void LargeSyntheticRecordPageFitsTheExistingBridgeFrame()
     {
-        // Paging only: the current reader, assessment and construction limits remain unchanged.
         const int total = 5000;
         var snapshot = new BlueprintBuildProgress
         {

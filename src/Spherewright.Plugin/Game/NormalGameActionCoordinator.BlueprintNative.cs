@@ -229,11 +229,13 @@ internal sealed partial class NormalGameActionCoordinator
         var ids = build.Objects.Select(o => o.State == BlueprintObjectStates.Completed ? o.EntityId.GetValueOrDefault()
             : o.State == BlueprintObjectStates.PendingConstruction ? -o.PrebuildId.GetValueOrDefault() : 0).ToArray();
         var blueprintIds = new HashSet<int>(ids.Where(id => id != 0));
+        var activeEdges = build.Site.Connections.Where(c => ids[c.FromIndex] != 0 && ids[c.ToIndex] != 0).ToArray();
+        var incoming = activeEdges.ToLookup(c => c.ToIndex);
+        var outgoing = activeEdges.ToLookup(c => c.FromIndex);
         for (var index = 0; index < ids.Length; index++)
         {
             if (ids[index] == 0) continue;
-            var expected = build.Site.Connections.Where(c => ids[c.FromIndex] != 0 && ids[c.ToIndex] != 0
-                && (c.FromIndex == index || c.ToIndex == index)).ToArray();
+            var expected = outgoing[index].Concat(incoming[index]).ToArray();
             var found = new HashSet<BlueprintPlanConnection>();
             for (var slot = 0; slot < 16; slot++)
             {

@@ -1851,7 +1851,8 @@ internal sealed partial class NormalGameActionCoordinator
             VoyagerFlightReadback = action.VoyagerFlightReadback,
             BlueprintBuildId = action.BlueprintBuild?.BuildId,
             BlueprintBuildPhase = action.BlueprintBuild?.Phase,
-            BlueprintObjects = action.BlueprintBuild is null ? null : CloneBlueprintObjects(action.BlueprintBuild.Objects),
+            BlueprintObjects = action.BlueprintBuild is { Objects.Count: <= BlueprintReadLimits.MaximumInlineObjects } build
+                ? CloneBlueprintObjects(build.Objects) : null,
             ConstructionControl = CaptureConstructionControl(action.BlueprintBuild, action),
             ReconciledFromOutcomeUnknown = action.ReconciledFromOutcomeUnknown,
             ReconciledAtGameTick = action.ReconciledAtGameTick,

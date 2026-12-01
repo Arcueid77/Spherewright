@@ -12,13 +12,13 @@ public static class FoundryTransportPlanner
     public static FoundryTransportBudget Assess(BlueprintSiteSnapshot site,
         IReadOnlyList<BuildCatalogItem> catalog, IReadOnlyList<FoundryRoutedFlow> routes)
     {
-        if (site is null || site.Objects is null || site.Objects.Count > BlueprintSitePolicy.MaximumAssessmentObjects
+        if (site is null || site.Objects is null || site.Objects.Count > FoundryConstructionCompiler.MaximumBlueprintObjects
             || site.Objects.Where((o, i) => o is null || o.Index != i || o.Parameters is null).Any()
             || catalog is null || catalog.Count > 512 || catalog.Any(c => c is null)
             || catalog.GroupBy(c => c.ItemId).Any(g => g.Count() != 1)
             || routes is null || routes.Count > FoundryConstructionCompiler.MaximumRoutes
             || routes.Any(r => r is null || r.RequiredRatePerMinute <= 0 || r.RequiredRatePerMinute > 1000000
-                || r.ObjectIndices is null || r.ObjectIndices.Count > BlueprintSitePolicy.MaximumAssessmentObjects
+                || r.ObjectIndices is null || r.ObjectIndices.Count > FoundryConstructionCompiler.MaximumBlueprintObjects
                 || r.ObjectIndices.Distinct().Count() != r.ObjectIndices.Count
                 || r.ObjectIndices.Any(i => i < 0 || i >= site.Objects.Count)))
             throw new InvalidDataException("Invalid bounded transport budget inputs.");
@@ -77,8 +77,8 @@ public static class FoundryTransportPlanner
 
     public static string Fingerprint(FoundryTransportBudget budget)
     {
-        if (budget is null || budget.Channels is null || budget.Channels.Count > BlueprintSitePolicy.MaximumAssessmentObjects
-            || budget.Channels.Any(c => c is null) || budget.Blockers is null || budget.Blockers.Count > BlueprintSitePolicy.MaximumAssessmentObjects)
+        if (budget is null || budget.Channels is null || budget.Channels.Count > FoundryConstructionCompiler.MaximumBlueprintObjects
+            || budget.Channels.Any(c => c is null) || budget.Blockers is null || budget.Blockers.Count > FoundryConstructionCompiler.MaximumBlueprintObjects)
             throw new InvalidDataException("Invalid bounded transport budget record.");
         var fields = new List<object?> { budget.Basis, budget.AllCapacitiesKnown, budget.Satisfied };
         foreach (var c in budget.Channels)

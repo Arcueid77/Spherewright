@@ -11,8 +11,8 @@ public static class BoundedBlueprintReader
 {
     public const int MaximumCodeBytes = 256 * 1024;
     public const int MaximumCompressedBytes = 128 * 1024;
-    public const int MaximumPayloadBytes = 1024 * 1024;
-    public const int MaximumObjects = BlueprintReadLimits.MaximumInspectedObjects;
+    public const int MaximumPayloadBytes = BlueprintReadLimits.MaximumPayloadBytes;
+    private const int TrailerBytes = sizeof(int) + sizeof(byte);
     public const int MaximumAreas = 8;
 
     public static BoundedBlueprintData Read(string code)
@@ -94,7 +94,9 @@ public static class BoundedBlueprintReader
             }
         }
         var objectCount = reader.ReadInt32();
-        if (objectCount < 1 || objectCount > MaximumObjects) throw Invalid("blueprint_object_limit");
+        var remainingObjectBytes = stream.Length - stream.Position - TrailerBytes;
+        if (objectCount < 1 || (long)objectCount * BlueprintReadLimits.MinimumObjectBytes > remainingObjectBytes)
+            throw Invalid("blueprint_object_limit");
         for (var i = 0; i < objectCount; i++)
         {
             if (reader.ReadInt32() != -102) throw Invalid("blueprint_building_version_unsupported");

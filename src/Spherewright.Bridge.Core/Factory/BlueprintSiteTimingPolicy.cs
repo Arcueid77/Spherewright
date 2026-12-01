@@ -9,7 +9,7 @@ public static class BlueprintSiteTimingPolicy
     {
         if (inspectStart < 0 || siteStart < inspectStart || end < siteStart || frequency <= 0
             || startGameTick < 0 || endGameTick < startGameTick || objectCount < 1
-            || objectCount > BlueprintReadLimits.MaximumInspectedObjects)
+            || objectCount > BlueprintReadLimits.MaximumParsedObjects)
             throw new ArgumentOutOfRangeException(nameof(siteStart), "Invalid blueprint site timing sample.");
         return new BlueprintSiteTiming
         {

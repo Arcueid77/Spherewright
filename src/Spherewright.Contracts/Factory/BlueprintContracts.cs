@@ -2,8 +2,11 @@ namespace Spherewright.Contracts.Factory;
 
 public static class BlueprintReadLimits
 {
-    public const int MaximumInspectedObjects = 256;
-    public const int MaximumExportedObjects = MaximumInspectedObjects;
+    public const int MaximumPayloadBytes = 1024 * 1024;
+    public const int MinimumObjectBytes = 53; // v2/-102 fixed fields before optional values.
+    public const int MaximumParsedObjects = MaximumPayloadBytes / MinimumObjectBytes;
+    public const int MaximumInlineObjects = 256;
+    public const int MaximumExportedObjects = 256;
 }
 
 public sealed class InspectBlueprintRequest
@@ -44,7 +47,7 @@ public sealed class BlueprintInspection
     public bool NativeSignatureVerified { get; set; }
     public BlueprintInspectionPage? Page { get; set; }
     public bool ShouldSerializePage() => Page is not null;
-    public int MaximumObjects { get; set; } = BlueprintReadLimits.MaximumInspectedObjects;
+    public int MaximumObjects { get; set; } = BlueprintReadLimits.MaximumParsedObjects;
     public int CursorOffsetX { get; set; }
     public int CursorOffsetY { get; set; }
     public int CursorTargetArea { get; set; }

@@ -28,14 +28,14 @@ public sealed class BoundedBlueprintReaderTests
     }
 
     [Theory]
-    [InlineData(65)] [InlineData(150)] [InlineData(256)]
+    [InlineData(65)] [InlineData(150)] [InlineData(256)] [InlineData(1200)]
     public void InspectsEveryObjectBeyondThePreviousLimit(int count)
     {
         var parsed = BoundedBlueprintReader.Read(Code(Payload(count, item: 2001, recipe: 0)));
         Assert.Equal(count, parsed.Inspection.Objects.Count);
         Assert.Equal(count, parsed.Inspection.Objects[^1].Index + 1);
         Assert.Equal(count - 1, parsed.Inspection.Objects[count - 2].OutputObjectIndex);
-        Assert.Equal(BlueprintReadLimits.MaximumInspectedObjects, parsed.Inspection.MaximumObjects);
+        Assert.Equal(BlueprintReadLimits.MaximumParsedObjects, parsed.Inspection.MaximumObjects);
         Assert.False(parsed.Inspection.Executable);
     }
 

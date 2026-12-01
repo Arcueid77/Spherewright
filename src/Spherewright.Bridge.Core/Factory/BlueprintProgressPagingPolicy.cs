@@ -8,6 +8,9 @@ public static class BlueprintProgressPagingPolicy
 {
     public const int MaximumPageObjects = 100;
 
+    public static BlueprintProgressPageRequest? ForResponse(int objectCount, BlueprintProgressPageRequest? request = null) =>
+        request ?? (objectCount > BlueprintReadLimits.MaximumInlineObjects ? new BlueprintProgressPageRequest() : null);
+
     public static string? Error(BlueprintBuildProgress? snapshot, BlueprintProgressPageRequest? request)
     {
         if (snapshot?.Site?.Objects is null || snapshot.Objects is null || snapshot.Site.Connections is null
@@ -38,8 +41,9 @@ public static class BlueprintProgressPagingPolicy
         var count = Math.Min(request.Limit, total - request.Offset);
         var end = request.Offset + count;
         snapshot.Objects = snapshot.Objects.Skip(request.Offset).Take(count).ToList();
-        snapshot.Site!.Objects = snapshot.Site.Objects.Skip(request.Offset).Take(count).ToList();
-        snapshot.Site.Connections = snapshot.Site.Connections.Where(e => e.FromIndex >= request.Offset && e.FromIndex < end).ToList();
+        BlueprintSitePagingPolicy.Apply(snapshot.Site!, request.Offset, count, total);
+        if (total > BlueprintReadLimits.MaximumInlineObjects)
+            snapshot.Blockers = BlueprintSitePagingPolicy.SliceBlockers(snapshot.Blockers, request.Offset, end);
         // The complete optional Foundry plan has its own read surface and may exceed a page.
         snapshot.FoundryPlan = null;
         snapshot.Page = new BlueprintProgressPage { Offset = request.Offset, Count = count, TotalObjects = total,

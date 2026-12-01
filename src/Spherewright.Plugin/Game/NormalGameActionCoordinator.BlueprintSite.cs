@@ -14,13 +14,17 @@ internal sealed partial class NormalGameActionCoordinator
         var volumes = previews.Select(BlueprintPreviewColliders).ToArray();
         var areaOrigin = new Vector3(result.Position.X, result.Position.Y, result.Position.Z);
         var areaRadius = 0f;
+        var previewRadii = new float[previews.Length];
         for (var i = 0; i < previews.Length; i++)
         {
             // Cover the separate one-metre Native centre/cover check as well as
             // every existing detailed preview collider, including long sorters.
-            areaRadius = Math.Max(areaRadius, Vector3.Distance(areaOrigin, previews[i].lpos) + 1f);
+            var centre = previews[i].lpos;
+            var reach = 1f;
             foreach (var volume in volumes[i])
-                areaRadius = Math.Max(areaRadius, Vector3.Distance(areaOrigin, volume.Center) + volume.Extents.magnitude + 0.001f);
+                reach = Math.Max(reach, Vector3.Distance(centre, volume.Center) + volume.Extents.magnitude + 0.001f);
+            previewRadii[i] = reach;
+            areaRadius = Math.Max(areaRadius, Vector3.Distance(areaOrigin, centre) + reach);
         }
         var prototypeRadii = new Dictionary<int, float>();
         for (var i = 0; i < previews.Length; i++)
@@ -34,7 +38,8 @@ internal sealed partial class NormalGameActionCoordinator
             {
                 // A sorter's own source/destination is intentionally touched. Other collisions
                 // are rejected, including overlapping copies; there is no deduplication/cover.
-                if (BlueprintLinkedSorterPair(preview, previews[j])) continue;
+                if (!BlueprintSiteBroadPhase.MayOverlap((preview.lpos - previews[j].lpos).sqrMagnitude,
+                    previewRadii[i], previewRadii[j]) || BlueprintLinkedSorterPair(preview, previews[j])) continue;
                 if (BlueprintColliderSetsOverlap(volumes[i], volumes[j]))
                 {
                     result.Blockers.Add("blueprint_internal_collision:" + j + ":" + i);

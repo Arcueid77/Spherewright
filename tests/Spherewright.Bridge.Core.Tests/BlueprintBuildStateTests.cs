@@ -178,7 +178,7 @@ public sealed class BlueprintBuildStateTests
     }
 
     [Theory]
-    [InlineData(0)] [InlineData(257)]
+    [InlineData(0)] [InlineData(BlueprintReadLimits.MaximumParsedObjects + 1)]
     public void RejectsUnboundedSubmissionAuthority(int limit) => Assert.Throws<InvalidOperationException>(() => Begin(Create(), limit));
 
     [Fact]

@@ -14,9 +14,11 @@ internal sealed partial class GameStateReader
         if (request.Page is { } page && !BlueprintInspectionPagingPolicy.ValidRequest(page))
             return InvalidBlueprintInspectionPage(BlueprintInspectionPagingPolicy.InvalidPage);
         var result = InspectBlueprintOnMainThread(sessionId, request);
-        if (!result.Success || result.Value is null || request.Page is null)
+        if (!result.Success || result.Value is null)
             return result;
-        var error = BlueprintInspectionPagingPolicy.Apply(result.Value, request.Page);
+        var responsePage = BlueprintProgressPagingPolicy.ForResponse(result.Value.Objects.Count, request.Page);
+        if (responsePage is null) return result;
+        var error = BlueprintInspectionPagingPolicy.Apply(result.Value, responsePage);
         return error is null ? result : InvalidBlueprintInspectionPage(error);
     }
 
@@ -25,7 +27,8 @@ internal sealed partial class GameStateReader
             reason == BlueprintInspectionPagingPolicy.StalePage ? BridgeErrorCodes.StaleState : BridgeErrorCodes.InvalidRequest,
             reason, false, "Read offset 0, then use its page.stateHash and nextOffset for every subsequent page."));
 
-    public GameCallResult<BlueprintInspection> InspectBlueprintOnMainThread(string? sessionId, InspectBlueprintRequest request)
+    public GameCallResult<BlueprintInspection> InspectBlueprintOnMainThread(string? sessionId, InspectBlueprintRequest request,
+        int maximumObjects = BlueprintReadLimits.MaximumParsedObjects)
     {
         var inspectStart = Stopwatch.GetTimestamp();
         var error = ValidateOwnedPlanetOnMainThread(sessionId, request.PlanetId, out _);
@@ -33,7 +36,7 @@ internal sealed partial class GameStateReader
         try
         {
             var startGameTick = GameMain.gameTick;
-            var result = ReadBlueprint(sessionId!, request.PlanetId, request.BlueprintCode, out var native);
+            var result = ReadBlueprint(sessionId!, request.PlanetId, request.BlueprintCode, out var native, maximumObjects);
             if (request.Site is not null)
             {
                 var siteStart = Stopwatch.GetTimestamp();
@@ -121,9 +124,12 @@ internal sealed partial class GameStateReader
     private BlueprintInspection ReadBlueprint(string sessionId, int planetId, string code)
         => ReadBlueprint(sessionId, planetId, code, out _);
 
-    private BlueprintInspection ReadBlueprint(string sessionId, int planetId, string code, out BlueprintData native)
+    private BlueprintInspection ReadBlueprint(string sessionId, int planetId, string code, out BlueprintData native,
+        int maximumObjects = BlueprintReadLimits.MaximumParsedObjects)
     {
         var bounded = BoundedBlueprintReader.Read(code);
+        if (bounded.Inspection.Objects.Count > maximumObjects)
+            throw new BlueprintReadException("foundry_blueprint_object_limit:" + maximumObjects);
         native = new BlueprintData();
         if (native.HeaderFromBase64String(code) != BlueprintDataIOError.OK || native.CheckSignature(code) != BlueprintDataIOError.OK)
             throw new BlueprintReadException("blueprint_native_header_or_signature_invalid");

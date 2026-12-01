@@ -53,8 +53,6 @@ internal sealed partial class GameStateReader
             for (var i = 0; i < tool.bpCursor; i++)
             {
                 var preview = tool.bpPool[i];
-                if (Vector3.Distance(position, preview.lpos) > 64 || Vector3.Distance(position, preview.lpos2) > 64)
-                    throw new BlueprintReadException("blueprint_site_span_limit");
                 result.Objects.Add(CaptureBlueprintSiteObject(preview, i, BlueprintSitePolicy.Dependencies(inspection, i)));
             }
             NormalGameActionCoordinator.InspectNewBlueprintPreviews(factory, tool, result);

@@ -41,12 +41,13 @@ internal sealed partial class NormalGameActionCoordinator
             if (generation != build.Generation && !_blueprints.TryPut(build))
                 return GameCallResult<BlueprintBuildList>.Failed(BlueprintError("blueprint_completion_persistence_failed"));
             var snapshot = BlueprintSnapshot(build, common.Session!, blockers);
-            if (request.Page is not null)
+            var responsePage = BlueprintProgressPagingPolicy.ForResponse(snapshot.Objects.Count, request.Page);
+            if (responsePage is not null)
             {
-                var pageError = BlueprintProgressPagingPolicy.Error(snapshot, request.Page);
+                var pageError = BlueprintProgressPagingPolicy.Error(snapshot, responsePage);
                 if (pageError is not null)
                     return InvalidBlueprintProgressPage(pageError, pageError == "blueprint_progress_page_stale");
-                BlueprintProgressPagingPolicy.Apply(snapshot, request.Page);
+                BlueprintProgressPagingPolicy.Apply(snapshot, responsePage);
             }
             result.Builds.Add(snapshot);
         }
@@ -62,9 +63,9 @@ internal sealed partial class NormalGameActionCoordinator
     {
         var common = ValidatePrepareCommon(sessionId, request.PlanetId, request.StateHashVersion);
         if (common.Error is not null) return GameCallResult<PreparedNormalAction>.Failed(common.Error);
-        if (request.MaximumObjectsToSubmit < 1 || request.MaximumObjectsToSubmit > BlueprintSitePolicy.MaximumPlacementObjects
+        if (request.MaximumObjectsToSubmit < 0 || request.MaximumObjectsToSubmit > BlueprintSitePolicy.MaximumPlacementObjects
             || string.IsNullOrEmpty(request.ExpectedStateHash)
-            || string.IsNullOrEmpty(request.ExpectedPlayerStateHash)) return InvalidPlan("A bounded submission count and fresh site/progress/player hashes are required.");
+            || string.IsNullOrEmpty(request.ExpectedPlayerStateHash)) return InvalidPlan("Use zero for the entire remaining graph or a positive bounded count, and provide fresh site/progress/player hashes.");
         if ((request.FoundryIntent is null) != (request.ExpectedFoundryPlanHash is null))
             return InvalidPlan("Foundry intent and expectedFoundryPlanHash must be supplied together for a new finite construction.");
         if (_actions.ActiveValues.Any(a => !a.Terminal)) return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("another_action_active"));
@@ -96,7 +97,7 @@ internal sealed partial class NormalGameActionCoordinator
                 if (!_blueprints.TryPut(build)) return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_completion_persistence_failed"));
                 return StalePlan("Pending construction completed; its observation was persisted. Fresh read progress and prepare again.");
             }
-            if (blockers.Count != 0) return GameCallResult<PreparedNormalAction>.Failed(BlueprintError(string.Join(";", blockers)));
+            if (blockers.Count != 0) return GameCallResult<PreparedNormalAction>.Failed(BlueprintError(BlueprintSitePagingPolicy.SummarizeBlockers(blockers, build.Objects.Count)));
             if (build.ProgressHash(sessionId!, common.Session!.Revision) != request.ExpectedStateHash)
                 return StalePlan("Finite progress changed; read it and prepare again.");
             if (build.Objects.All(o => o.State == BlueprintObjectStates.Completed)) return InvalidPlan("The finite plan is already completed; do not replay the module.");
@@ -131,21 +132,26 @@ internal sealed partial class NormalGameActionCoordinator
                 if (!inspection.Success || inspection.Value?.Site is null) return GameCallResult<PreparedNormalAction>.Failed(inspection.Error!);
                 site = inspection.Value.Site;
             }
-            if (site.Objects.Count > BlueprintSitePolicy.MaximumPlacementObjects)
-                return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_construction_object_limit:" + BlueprintSitePolicy.MaximumPlacementObjects));
             if (site.AssessmentHash != request.ExpectedStateHash) return StalePlan("Blueprint site or whole budget changed after inspection.");
             if (!site.NativeCheckPassed || !site.InventorySufficient || !site.TechnologySatisfied || site.Blockers.Count != 0)
-                return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_site_blocked:" + string.Join(";", site.Blockers)));
+                return GameCallResult<PreparedNormalAction>.Failed(BlueprintError("blueprint_site_blocked:" + BlueprintSitePagingPolicy.SummarizeBlockers(site.Blockers, site.Objects.Count)));
             build = BlueprintBuildState.Create(site, foundryPlan, request.FoundryIntent);
         }
+        var limit = request.MaximumObjectsToSubmit == 0
+            ? build.Objects.Count(o => o.State is BlueprintObjectStates.NotSubmitted or BlueprintObjectStates.Blocked)
+            : request.MaximumObjectsToSubmit;
+        // A single already-paid pending object can finish without another submission.
         var plan = NormalActionPlanPayload.Blueprint(sessionId!, request.PlanetId, common.Session!.Revision,
-            player.Value.StateHash, build, request.ExpectedStateHash, request.MaximumObjectsToSubmit,
+            player.Value.StateHash, build, request.ExpectedStateHash, Math.Max(1, limit),
             resume ? null : request.BlueprintCode, request.Site, false);
         var prepared = AddPreparedPlan(plan, common.Session, Math.Max(600, build.Objects.Count * 120),
             "Finite approved module only: at most one native prebuild per game tick; each debit and completed object is durably recorded. Batch limit pauses without rollback. Poll action to terminal and read blueprint progress; restart requires fresh prepare of this buildId, never whole-module replay.");
         if (prepared.Value is not null)
         {
-            prepared.Value.BlueprintBuild = BlueprintSnapshot(build, common.Session, new List<string>());
+            var snapshot = BlueprintSnapshot(build, common.Session, new List<string>());
+            var responsePage = BlueprintProgressPagingPolicy.ForResponse(snapshot.Objects.Count);
+            if (responsePage is not null) BlueprintProgressPagingPolicy.Apply(snapshot, responsePage);
+            prepared.Value.BlueprintBuild = snapshot;
             foreach (var group in build.Objects.Where(o => o.State == BlueprintObjectStates.NotSubmitted || o.State == BlueprintObjectStates.Blocked)
                          .GroupBy(o => build.Site.Objects[o.Index].ItemId))
                 prepared.Value.ItemBudget.Add(new ActionItemBudget { ItemId = group.Key, Count = group.Count(), Direction = "consume",
@@ -187,7 +193,7 @@ internal sealed partial class NormalGameActionCoordinator
         var build = builds.SingleOrDefault(b => b.BuildId == plan.BlueprintState!.BuildId);
         if (build is null) return Stale("Finite progress no longer exists.");
         var blockers = ReconcileBlueprintState(build);
-        if (blockers.Count != 0) return BlueprintError(string.Join(";", blockers));
+        if (blockers.Count != 0) return BlueprintError(BlueprintSitePagingPolicy.SummarizeBlockers(blockers, build.Objects.Count));
         if (build.ProgressHash(plan.SessionId, plan.BlueprintRevision) != plan.BlueprintInputHash)
             return Stale("Finite progress changed after preparation.");
         var error = ValidateRemainingBlueprint(build, player.Value);

@@ -3482,7 +3482,7 @@ public sealed partial class SpherewrightToolsTests
         Assert.Equal(2, tools.Length);
         Assert.Contains("storage2101", tools.Single(t => t.ProtocolTool.Name == "spherewright_inspect_blueprint")
             .ProtocolTool.Description, StringComparison.Ordinal);
-        Assert.Contains("256 objects", tools.Single(t => t.ProtocolTool.Name == "spherewright_inspect_blueprint")
+        Assert.Contains("1 MiB decompressed", tools.Single(t => t.ProtocolTool.Name == "spherewright_inspect_blueprint")
             .ProtocolTool.Description, StringComparison.Ordinal);
         Assert.Contains("at most256 objects", tools.Single(t => t.ProtocolTool.Name == "spherewright_export_blueprint")
             .ProtocolTool.Description, StringComparison.Ordinal);
@@ -3525,7 +3525,7 @@ public sealed partial class SpherewrightToolsTests
         Assert.True(tool.Annotations!.ReadOnlyHint);
         Assert.Contains("site", tool.InputSchema.ToString());
         Assert.Contains("\"page\"", tool.InputSchema.ToString());
-        Assert.Contains("at most256 NEW objects", tool.Description);
+        Assert.Contains("Native technology", tool.Description);
         Assert.Contains("Construction defaults to the whole requested graph", tool.Description);
         Assert.Contains("executable=false", tool.Description);
         Assert.Contains("No covering", tool.Description);
@@ -3578,7 +3578,7 @@ public sealed partial class SpherewrightToolsTests
         Assert.Equal("sha256:stable", client.LastBlueprintReadRequest.Page.ExpectedStateHash);
         Assert.False((await SpherewrightTools.PrepareBlueprintBuildAsync(client, "session", 104, "progress", "player",
             resumeBuildId: "build")).IsError);
-        Assert.Equal(BlueprintReadLimits.MaximumInspectedObjects, client.LastBlueprintBuildRequest!.MaximumObjectsToSubmit);
+        Assert.Equal(0, client.LastBlueprintBuildRequest!.MaximumObjectsToSubmit);
         Assert.False((await SpherewrightTools.PrepareBlueprintBuildAsync(client, "session", 104, "progress", "player",
             resumeBuildId: "build", maximumObjectsToSubmit: 1)).IsError);
         Assert.Equal("build", client.LastBlueprintBuildRequest!.ResumeBuildId);

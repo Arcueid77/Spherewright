@@ -28,7 +28,7 @@ internal sealed partial class GameStateReader
                 {
                     PlanetId = request.PlanetId, BlueprintCode = request.Blueprint.BlueprintCode,
                     Site = request.Blueprint.Site,
-                });
+                }, FoundryConstructionCompiler.MaximumBlueprintObjects);
                 if (!inspection.Success || inspection.Value?.Site is null)
                     return GameCallResult<FoundryPlanSnapshot>.Failed(inspection.Error!);
                 plan.BlueprintSite = inspection.Value.Site;

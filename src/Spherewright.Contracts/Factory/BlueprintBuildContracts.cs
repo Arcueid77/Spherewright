@@ -10,7 +10,8 @@ public sealed class PrepareBlueprintBuildRequest
     public string ExpectedStateHash { get; set; } = string.Empty;
     public string ExpectedPlayerStateHash { get; set; } = string.Empty;
     public int StateHashVersion { get; set; } = 1;
-    public int MaximumObjectsToSubmit { get; set; } = BlueprintReadLimits.MaximumInspectedObjects;
+    // Zero schedules every remaining object; a positive count requests a smaller batch.
+    public int MaximumObjectsToSubmit { get; set; }
     public bool AllowNewPaidConstructionWindow { get; set; }
     public FoundryConstructionIntent? FoundryIntent { get; set; }
     public string? ExpectedFoundryPlanHash { get; set; }
