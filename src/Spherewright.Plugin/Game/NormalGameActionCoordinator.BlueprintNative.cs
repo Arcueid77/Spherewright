@@ -47,7 +47,7 @@ internal sealed partial class NormalGameActionCoordinator
         p.outputObjId, p.outputFromSlot, p.outputToSlot, p.outputOffset,
         CanonicalStateHash.Combine("parameters", (p.parameters ?? Array.Empty<int>()).Take(p.paramCount).Cast<object>().ToArray()));
 
-    private static bool BlueprintNewSiteClear(PlanetFactory factory, BuildPreview preview)
+    private static bool BlueprintNewSiteClear(PlanetFactory factory, BuildPreview preview, BlueprintBuildState build, int index)
     {
         if (factory.entityCursor > 131072 || factory.prebuildCursor > 131072) return false;
         var volumes = BlueprintPreviewColliders(preview);
@@ -55,18 +55,29 @@ internal sealed partial class NormalGameActionCoordinator
         {
             ref var e = ref factory.entityPool[id];
             if (e.id != id || (preview.desc.isInserter && (id == preview.inputObjId || id == preview.outputObjId))) continue;
-            if (Overlaps(e.protoId, e.pos, e.rot)) return false;
+            if (Overlaps(id, e.protoId, e.pos, e.rot)) return false;
         }
         for (var id = 1; id < factory.prebuildCursor && id < factory.prebuildPool.Length; id++)
         {
             ref var p = ref factory.prebuildPool[id];
-            if (p.id == id && Overlaps(p.protoId, p.pos, p.rot)) return false;
+            if (p.id == id && Overlaps(0, p.protoId, p.pos, p.rot)) return false;
         }
         return true;
-        bool Overlaps(int itemId, Vector3 position, Quaternion rotation)
+        bool Overlaps(int existingEntityId, int itemId, Vector3 position, Quaternion rotation)
         {
             var desc = LDB.items.Select(itemId)?.prefabDesc;
-            return desc is null || (preview.lpos - position).sqrMagnitude <= 1f
+            if (desc is null) return true;
+            if (preview.desc.isInserter && desc.isInserter && BlueprintKnownSorterPolicy.TryFind(build, index,
+                    existingEntityId, itemId, out var completedIndex))
+            {
+                // The whole approved Native blueprint already checked this exact pair.
+                // Re-prove the completed Native sorter and compare its two-ended actual
+                // geometry, instead of treating adjacent 1 m sorter slots as a cover.
+                var spec = build.Site.Objects[completedIndex];
+                return !BlueprintEntityMatches(factory, existingEntityId, spec)
+                    || BlueprintColliderSetsOverlap(volumes, BlueprintPreviewColliders(BlueprintStepPreview(build, completedIndex)));
+            }
+            return (preview.lpos - position).sqrMagnitude <= 1f
                 || BlueprintColliderSetsOverlap(volumes, CreateWorldBuildColliders(desc, position, rotation));
         }
     }

@@ -241,7 +241,7 @@ internal sealed partial class NormalGameActionCoordinator
                 && GameMain.mainPlayer.package.GetItemCount(spec.ItemId) >= 1
                 && Vector3.Distance(GameMain.mainPlayer.position, preview.lpos) <= player.Value!.BuildArea
                 && Vector3.Distance(GameMain.mainPlayer.position, preview.lpos2) <= player.Value.BuildArea
-                && BlueprintNewSiteClear(factory, preview);
+                && BlueprintNewSiteClear(factory, preview, build, index.Value);
             if (!ready) { build.Stop("blocked", index, "fresh_site_technology_range_or_material_blocker"); StopBlueprintAction(action, "blocked", "Fresh per-object preflight rejected before any native submission."); return; }
             using (var native = new BlueprintNativeStep(preview))
             {
@@ -338,7 +338,7 @@ internal sealed partial class NormalGameActionCoordinator
                 return "remaining_storage_configuration_invalid_or_filter_locked";
             if (Vector3.Distance(GameMain.mainPlayer.position, preview.lpos) > player.BuildArea
                 || Vector3.Distance(GameMain.mainPlayer.position, preview.lpos2) > player.BuildArea) return "remaining_object_out_of_range";
-            if (!BlueprintNewSiteClear(factory, preview)) return "remaining_site_occupied";
+            if (!BlueprintNewSiteClear(factory, preview, build, step.Index)) return "remaining_site_occupied";
         }
         return null;
     }
