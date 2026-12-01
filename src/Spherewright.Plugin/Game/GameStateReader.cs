@@ -485,7 +485,9 @@ internal sealed partial class GameStateReader
             CapturedAtGameTick = GameMain.gameTick,
         };
 
-        foreach (var item in LDB.items.dataArray.OrderBy(proto => proto.ID))
+        var nativeItems = LDB.items.dataArray;
+        var nativeRecipes = LDB.recipes.dataArray;
+        foreach (var item in nativeItems.Where(proto => proto is not null).OrderBy(proto => proto.ID))
         {
             if (item is null)
             {
@@ -508,7 +510,7 @@ internal sealed partial class GameStateReader
             });
         }
 
-        foreach (var recipe in LDB.recipes.dataArray.OrderBy(proto => proto.ID))
+        foreach (var recipe in nativeRecipes.Where(proto => proto is not null).OrderBy(proto => proto.ID))
         {
             if (recipe is null)
             {
@@ -530,6 +532,17 @@ internal sealed partial class GameStateReader
             AddCatalogAmounts(entry.Outputs, recipe.Results, recipe.ResultCounts);
             result.Recipes.Add(entry);
         }
+
+        var itemIds = nativeItems.Length <= NativePrototypeCoveragePolicy.MaximumPrototypes
+            ? nativeItems.Select(item => item is null ? (int?)null : item.ID).ToArray() : null;
+        var recipeIds = nativeRecipes.Length <= NativePrototypeCoveragePolicy.MaximumPrototypes
+            ? nativeRecipes.Select(recipe => recipe is null ? (int?)null : recipe.ID).ToArray() : null;
+        result.NativeItemCoverage = NativePrototypeCoveragePolicy.Capture(nativeItems.Length, itemIds,
+            result.Items.Select(item => item.ItemId).ToArray(), itemIds is not null && nativeItems.All(item => item is not null
+                && item.ID > 0 && ReferenceEquals(LDB.items.Select(item.ID), item)));
+        result.NativeRecipeCoverage = NativePrototypeCoveragePolicy.Capture(nativeRecipes.Length, recipeIds,
+            result.Recipes.Select(recipe => recipe.RecipeId).ToArray(), recipeIds is not null && nativeRecipes.All(recipe => recipe is not null
+                && recipe.ID > 0 && ReferenceEquals(LDB.recipes.Select(recipe.ID), recipe)));
 
         var redMatrixItemId = TechProto.matrixIds.Length > 1 ? TechProto.matrixIds[1] : 0;
         result.FirstRedMatrixDependencies = RuntimeDependencyGraphBuilder.Build(

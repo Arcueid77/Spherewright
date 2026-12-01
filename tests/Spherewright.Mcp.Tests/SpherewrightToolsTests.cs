@@ -3443,6 +3443,23 @@ public sealed partial class SpherewrightToolsTests
     }
 
     [Fact]
+    public async Task NativeItemAndRecipeCoverageRemainSeparateInPublicReadback()
+    {
+        var client = new FakeBridgeClient(SuccessResult()) { RecipeCatalogOverride = new RecipeCatalogSnapshot
+        {
+            NativeItemCoverage = new NativePrototypeCoverage { DeclaredPrototypeCount = 175, CapturedEntryCount = 175, CoverageComplete = true },
+            NativeRecipeCoverage = new NativePrototypeCoverage { DeclaredPrototypeCount = 162, CapturedEntryCount = 161, CoverageComplete = false,
+                CoverageIssues = new List<string> { "native_prototype_count_unavailable_or_mismatch" } },
+        } };
+        var result = await SpherewrightTools.GetRecipeCatalogAsync(client, "session", 104);
+        Assert.False(result.IsError);
+        var payload = result.StructuredContent!.Value.GetProperty("result");
+        Assert.True(payload.GetProperty("nativeItemCoverage").GetProperty("coverageComplete").GetBoolean());
+        Assert.False(payload.GetProperty("nativeRecipeCoverage").GetProperty("coverageComplete").GetBoolean());
+        Assert.Equal(161, payload.GetProperty("nativeRecipeCoverage").GetProperty("capturedEntryCount").GetInt32());
+    }
+
+    [Fact]
     public async Task BlueprintsExposeOnlyReadOnlyDataAndExactSelection()
     {
         var client = new FakeBridgeClient(SuccessResult());
@@ -3984,13 +4001,14 @@ public sealed partial class SpherewrightToolsTests
             string sessionId, PreviewVoyagerRouteRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(BridgeCallResult<VoyagerRouteBudgetSnapshot>.Succeeded(new VoyagerRouteBudgetSnapshot()));
 
+        public RecipeCatalogSnapshot? RecipeCatalogOverride { get; set; }
         public Task<BridgeCallResult<RecipeCatalogSnapshot>> GetRecipeCatalogAsync(
             string sessionId,
             LocalPlanetRequest request,
             CancellationToken cancellationToken)
         {
             LastSessionId = sessionId;
-            return Task.FromResult(BridgeCallResult<RecipeCatalogSnapshot>.Succeeded(new RecipeCatalogSnapshot
+            return Task.FromResult(BridgeCallResult<RecipeCatalogSnapshot>.Succeeded(RecipeCatalogOverride ?? new RecipeCatalogSnapshot
             {
                 SessionId = sessionId,
                 PlanetId = request.PlanetId,

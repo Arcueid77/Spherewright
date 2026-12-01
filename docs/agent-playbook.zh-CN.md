@@ -128,6 +128,8 @@ Prepare 不接受确认。展示具体披露并获得之后明确回复，再 co
 
 `get_progression_state.nativeTechnologyCatalog` 独立列出原生科技原型 ID、名称和是否存在存档状态；只有 `coverageComplete=true` 才能把条目视为支持版本的完整原型目录。`hasSaveState=false` 表示存档进度未知，不代表已解锁或可排除；旧版或缺失目录同样是未知。各项等级、排除理由和实际用途仍须分别核对。
 
+`get_recipe_catalog.nativeItemCoverage` 和 `nativeRecipeCoverage` 分别核对原生原型声明数量、采集 ID 的唯一性与集合，以及原生查找身份。只有对应的 `coverageComplete=true` 才能将该列表视为完整；缺少覆盖结果是未知。原型完整不代表物品已分类、生产、运输或使用。
+
 研究完成前采集 `completionItemRewards`（最多 32 条）。它不是交付回执；null 或缺失是未知，空列表是已观察无奖励。保留顺序和重复条目，对账 `unlockTick`、完整库存与增产点、缓冲和容量。交付未知、溢出或多个可能来源使增量未解决。绝不重放完成操作。奖励不是手工或生产，不得创建、补记首次生产 Journal 事件。
 
 可通过 `prepare_select_research(researchPaused=true)` 暂停原生科研，传入现有队首 `techId` 与新鲜选择 hash。`researchPaused=false` 恢复科研。须核对准确 `plannedResearchPaused` 方向与 version1 回读，只提交一次并保留原动作终态。同 tick 验证保全完整队列、已上传进度、背包/燃料/手持物品及每一份科研缓冲点数。暂停期间原生自动供料仍会把随身所需矩阵收入科研缓冲，航行准入前应核对背包与缓冲状态。

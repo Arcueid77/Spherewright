@@ -12,7 +12,19 @@ public sealed class RecipeCatalogSnapshot
 
     public List<RecipeCatalogEntry> Recipes { get; set; } = new List<RecipeCatalogEntry>();
 
+    // Null is an older/unavailable reader, not evidence of an empty catalog.
+    public NativePrototypeCoverage? NativeItemCoverage { get; set; }
+    public NativePrototypeCoverage? NativeRecipeCoverage { get; set; }
+
     public RuntimeDependencyGraph FirstRedMatrixDependencies { get; set; } = new RuntimeDependencyGraph();
+}
+
+public sealed class NativePrototypeCoverage
+{
+    public int DeclaredPrototypeCount { get; set; }
+    public int CapturedEntryCount { get; set; }
+    public bool CoverageComplete { get; set; }
+    public List<string> CoverageIssues { get; set; } = new List<string>();
 }
 
 public sealed class ItemCatalogEntry
