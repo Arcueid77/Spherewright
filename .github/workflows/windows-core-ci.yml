@@ -67,3 +67,20 @@ jobs:
       - name: Verify complete bilingual documentation and links
         shell: pwsh
         run: ./scripts/verify-documentation.ps1
+
+  install-fixtures:
+    name: Installer transaction and recovery
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Test install transaction failures and rollback
+        shell: pwsh
+        run: ./scripts/test-install-transaction.ps1
+
+      - name: Test interrupted transaction recovery
+        shell: pwsh
+        run: ./scripts/test-install-recovery.ps1
