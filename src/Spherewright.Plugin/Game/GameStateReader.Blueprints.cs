@@ -54,9 +54,9 @@ internal sealed partial class GameStateReader
                     $"blueprint_type_unsupported; objectId={entity.ObjectId}; itemId={entity.ItemId}; field=building_type");
                 // Bound native FromFactoryObject before it allocates/copies storage parameters.
                 if (entity.ItemId == 2101 && entity.StorageConfiguration is null)
-                    return BlueprintRejected("blueprint_storage_configuration_unavailable");
+                    return BlueprintRejected($"blueprint_storage_configuration_unavailable; objectId={entity.ObjectId}; itemId={entity.ItemId}; field=storage_configuration");
                 if (entity.ItemId == 2101 && entity.Connections.Any(c => c.Slot >= 12))
-                    return BlueprintRejected("blueprint_storage_stacking_unsupported");
+                    return BlueprintRejected($"blueprint_storage_stacking_unsupported; objectId={entity.ObjectId}; itemId={entity.ItemId}; field=storage_stacking");
                 if (snapshots.Count > 0 && Vector3.Distance(ToBlueprintVector(snapshots[0].Position), ToBlueprintVector(entity.Position)) > 64f)
                     return BlueprintRejected("blueprint_selection_span_limit");
                 snapshots.Add(entity);
@@ -128,20 +128,20 @@ internal sealed partial class GameStateReader
         {
             var item = LDB.items.Select(obj.ItemId);
             if (item?.prefabDesc is null || !item.CanBuild || item.ModelIndex != obj.ModelIndex)
-                throw new BlueprintReadException("blueprint_native_model_unsupported");
+                throw new BlueprintReadException("blueprint_native_model_unsupported", obj.Index, obj.ItemId, "native_model");
             obj.Role = GetPrefabComponentKind(item.prefabDesc);
             obj.BuildingUnlocked = GameMain.history.ItemUnlocked(item.ID);
             if (obj.RecipeId > 0)
             {
                 var recipe = LDB.recipes.Select(obj.RecipeId);
                 if (recipe is null || !item.prefabDesc.isAssembler || recipe.Type != item.prefabDesc.assemblerRecipeType)
-                    throw new BlueprintReadException("blueprint_native_recipe_unsupported");
+                    throw new BlueprintReadException("blueprint_native_recipe_unsupported", obj.Index, obj.ItemId, "native_recipe");
             }
             obj.RecipeUnlocked = obj.RecipeId == 0 || GameMain.history.RecipeUnlocked(obj.RecipeId);
             if (obj.FilterItemId > 0 && LDB.items.Select(obj.FilterItemId) is null)
-                throw new BlueprintReadException("blueprint_native_filter_invalid");
+                throw new BlueprintReadException("blueprint_native_filter_invalid", obj.Index, obj.ItemId, "native_filter");
             if (obj.ItemId == 2101 && !BlueprintStorageParametersMatchNative(obj.ItemId, obj.Parameters))
-                throw new BlueprintReadException("blueprint_native_storage_configuration_invalid");
+                throw new BlueprintReadException("blueprint_native_storage_configuration_invalid", obj.Index, obj.ItemId, "native_storage_configuration");
         }
         var player = GameMain.mainPlayer;
         foreach (var group in result.Objects.GroupBy(o => o.ItemId).OrderBy(g => g.Key))
