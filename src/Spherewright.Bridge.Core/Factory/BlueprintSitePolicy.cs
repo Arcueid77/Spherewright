@@ -136,14 +136,8 @@ public static class BlueprintSitePolicy
 
     public static List<int> ExecutionOrder(BlueprintInspection inspection)
     {
-        var result = new List<int>();
-        var pending = new HashSet<int>(Enumerable.Range(0, inspection.Objects.Count));
-        while (pending.Count > 0)
-        {
-            var ready = pending.OrderBy(i => i).Where(i => Dependencies(inspection, i).All(result.Contains)).ToArray();
-            if (ready.Length == 0) throw new BlueprintReadException("blueprint_site_dependency_cycle_unsupported");
-            foreach (var i in ready) { pending.Remove(i); result.Add(i); }
-        }
+        if (!BlueprintDependencyOrder.TryOrder(inspection.Objects.Count, i => Dependencies(inspection, i), out var result))
+            throw new BlueprintReadException("blueprint_site_dependency_cycle_unsupported");
         return result;
     }
 

@@ -173,6 +173,50 @@ public sealed class BlueprintSitePolicyTests
     }
 
     [Fact]
+    public void DependencyWavesKeepStableAscendingOrderAcrossLongChains()
+    {
+        // Pure ordering only: the public reader and live technology limits are unchanged.
+        const int length = 5000;
+        var module = new BlueprintInspection
+        {
+            Objects = Enumerable.Range(0, length).Select(i => Belt(i, i == length - 1 ? -1 : i + 1)).ToList(),
+        };
+        module.Objects.Add(Belt(length, -1));
+        var order = BlueprintSitePolicy.ExecutionOrder(module);
+        Assert.Equal(length + 1, order.Count);
+        Assert.Equal(new[] { length - 1, length, length - 2, length - 3 }, order.Take(4));
+        Assert.Equal(Enumerable.Range(0, length - 1).Reverse(), order.Skip(2));
+        module.Objects[length - 1].OutputObjectIndex = 0;
+        Assert.Equal("blueprint_site_dependency_cycle_unsupported",
+            Assert.Throws<BlueprintReadException>(() => BlueprintSitePolicy.ExecutionOrder(module)).Reason);
+    }
+
+    [Fact]
+    public void DependencyOrderMatchesOriginalWaveSemanticsForMixedGraphs()
+    {
+        var random = new Random(7031);
+        for (var trial = 0; trial < 80; trial++)
+        {
+            const int belts = 40;
+            var module = new BlueprintInspection();
+            for (var i = 0; i < belts; i++)
+                module.Objects.Add(Belt(i, i == belts - 1 || random.Next(3) == 0 ? -1 : random.Next(i + 1, belts)));
+            for (var i = belts; i < belts + 20; i++)
+                module.Objects.Add(Sorter(i, random.Next(belts), random.Next(belts), 0));
+            var pending = new HashSet<int>(Enumerable.Range(0, module.Objects.Count));
+            var reference = new List<int>();
+            while (pending.Count != 0)
+            {
+                var wave = pending.OrderBy(i => i)
+                    .Where(i => BlueprintSitePolicy.Dependencies(module, i).All(reference.Contains)).ToArray();
+                Assert.NotEmpty(wave);
+                foreach (var i in wave) { pending.Remove(i); reference.Add(i); }
+            }
+            Assert.Equal(reference, BlueprintSitePolicy.ExecutionOrder(module));
+        }
+    }
+
+    [Fact]
     public void RejectsUnsupportedTypesAndOversizedPlacementObjects()
     {
         var module = Module(); module.Objects[1].ItemId = 2103;

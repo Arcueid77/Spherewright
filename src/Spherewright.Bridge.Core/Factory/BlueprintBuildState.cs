@@ -107,13 +107,8 @@ public sealed class BlueprintBuildState
         else if (ConstructionControl is not null || PreviousConstructionWindows is null || PreviousConstructionWindows.Count != 0
             || SavedPaidStops is null || SavedPaidStops.Count != 0)
             throw new InvalidDataException("A generic blueprint cannot inherit structured control authority.");
-        var visited = new HashSet<int>();
-        while (visited.Count < Objects.Count)
-        {
-            var ready = Site.Objects.Where(o => !visited.Contains(o.Index) && o.Dependencies.All(visited.Contains)).ToArray();
-            if (ready.Length == 0) throw new InvalidDataException("Cyclic construction dependencies cannot resume.");
-            foreach (var item in ready) visited.Add(item.Index);
-        }
+        if (!BlueprintDependencyOrder.TryOrder(Objects.Count, i => Site.Objects[i].Dependencies, out _))
+            throw new InvalidDataException("Cyclic construction dependencies cannot resume.");
         if ((StructuredConstruction is null && Objects.Count(o => o.State == BlueprintObjectStates.PendingConstruction || o.State == BlueprintObjectStates.Submitting) > 1)
             || Objects.Where(o => o.EntityId.HasValue).Select(o => o.EntityId).Distinct().Count() != Objects.Count(o => o.EntityId.HasValue)
             || (Phase == "completed" && Objects.Any(o => o.State != BlueprintObjectStates.Completed)))
