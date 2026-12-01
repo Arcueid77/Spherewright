@@ -3485,11 +3485,20 @@ public sealed partial class SpherewrightToolsTests
     [Fact]
     public async Task OptionalBlueprintSiteIsDiscoverableBoundedAndStillReadOnly()
     {
-        var client = new FakeBridgeClient(SuccessResult());
+        var client = new FakeBridgeClient(SuccessResult()) { BlueprintInspectionOverride = new BlueprintInspection
+        {
+            Site = new BlueprintSiteSnapshot { Timing = new BlueprintSiteTiming
+                { StartGameTick = 77, EndGameTick = 77, ObjectCount = 150, SiteAssessmentMilliseconds = 12.5,
+                    InspectIncludingDecodeMilliseconds = 15.25 } },
+        } };
         var site = new BlueprintSiteRequest { Position = new Vector3Snapshot { X = 100, Z = 170 },
             QuarterTurns = 1, ExpectedPlayerStateHash = "fresh-player" };
         var result = await SpherewrightTools.InspectBlueprintAsync(client, "session", 104, "explicit-code", site);
         Assert.False(result.IsError);
+        var timing = result.StructuredContent!.Value.GetProperty("result").GetProperty("site").GetProperty("timing");
+        Assert.Equal(150, timing.GetProperty("objectCount").GetInt32());
+        Assert.Equal(12.5, timing.GetProperty("siteAssessmentMilliseconds").GetDouble());
+        Assert.True(timing.GetProperty("sameGameTick").GetBoolean());
         Assert.Same(site, client.LastBlueprintRequest!.Site);
         var services = new ServiceCollection();
         services.AddSingleton<IBridgeClient>(client);
@@ -3804,11 +3813,12 @@ public sealed partial class SpherewrightToolsTests
             Committed(sessionId, request, NormalActionKinds.CancelBlueprintBuild);
         public InspectBlueprintRequest? LastBlueprintRequest { get; private set; }
         public ExportBlueprintRequest? LastExportRequest { get; private set; }
+        public BlueprintInspection? BlueprintInspectionOverride { get; set; }
         public Task<BridgeCallResult<BlueprintInspection>> InspectBlueprintAsync(string sessionId,
             InspectBlueprintRequest request, CancellationToken cancellationToken)
         {
             LastBlueprintRequest = request;
-            return Task.FromResult(BridgeCallResult<BlueprintInspection>.Succeeded(new BlueprintInspection { SessionId = sessionId }));
+            return Task.FromResult(BridgeCallResult<BlueprintInspection>.Succeeded(BlueprintInspectionOverride ?? new BlueprintInspection { SessionId = sessionId }));
         }
         public Task<BridgeCallResult<BlueprintInspection>> ExportBlueprintAsync(string sessionId,
             ExportBlueprintRequest request, CancellationToken cancellationToken)

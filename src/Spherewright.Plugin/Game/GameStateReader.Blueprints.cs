@@ -2,6 +2,7 @@ using Spherewright.Bridge.Core.Factory;
 using Spherewright.Contracts.Errors;
 using Spherewright.Contracts.Factory;
 using Spherewright.Contracts.Sessions;
+using System.Diagnostics;
 using UnityEngine;
 
 namespace Spherewright.Plugin.Game;
@@ -10,15 +11,21 @@ internal sealed partial class GameStateReader
 {
     public GameCallResult<BlueprintInspection> InspectBlueprintOnMainThread(string? sessionId, InspectBlueprintRequest request)
     {
+        var inspectStart = Stopwatch.GetTimestamp();
         var error = ValidateOwnedPlanetOnMainThread(sessionId, request.PlanetId, out _);
         if (error is not null) return GameCallResult<BlueprintInspection>.Failed(error);
         try
         {
+            var startGameTick = GameMain.gameTick;
             var result = ReadBlueprint(sessionId!, request.PlanetId, request.BlueprintCode, out var native);
             if (request.Site is not null)
             {
+                var siteStart = Stopwatch.GetTimestamp();
                 var site = InspectBlueprintSiteOnMainThread(sessionId!, request.PlanetId, request.Site, result, native);
                 if (!site.Success) return GameCallResult<BlueprintInspection>.Failed(site.Error!);
+                var end = Stopwatch.GetTimestamp();
+                site.Value!.Timing = BlueprintSiteTimingPolicy.Create(inspectStart, siteStart, end, Stopwatch.Frequency,
+                    startGameTick, GameMain.gameTick, result.Objects.Count);
                 result.Site = site.Value;
             }
             return GameCallResult<BlueprintInspection>.Succeeded(result);

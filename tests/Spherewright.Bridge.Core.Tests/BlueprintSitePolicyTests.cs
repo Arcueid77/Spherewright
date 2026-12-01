@@ -9,6 +9,23 @@ public sealed class BlueprintSitePolicyTests
     private static readonly Dictionary<int, int> Slots = new() { [2302] = 12, [2303] = 12, [2101] = 12 };
 
     [Fact]
+    public void MainThreadTimingIsBoundedDiagnosticAndDoesNotStaleAnAssessment()
+    {
+        var timing = BlueprintSiteTimingPolicy.Create(1000, 1100, 1400, 100000, 77, 77, 150);
+        Assert.Equal(3, timing.SiteAssessmentMilliseconds, 8);
+        Assert.Equal(4, timing.InspectIncludingDecodeMilliseconds, 8);
+        Assert.Equal(150, timing.ObjectCount);
+        Assert.True(timing.SameGameTick);
+        Assert.False(BlueprintSiteTimingPolicy.Create(1, 2, 3, 1000, 77, 78, 1).SameGameTick);
+        Assert.Throws<ArgumentOutOfRangeException>(() => BlueprintSiteTimingPolicy.Create(10, 9, 11, 1000, 1, 1, 150));
+        Assert.Throws<ArgumentOutOfRangeException>(() => BlueprintSiteTimingPolicy.Create(1, 2, 3, 0, 1, 1, 150));
+        var site = new BlueprintSiteSnapshot { SessionId = "owned", PlanetId = 104, BlueprintHash = "bounded" };
+        var hash = BlueprintSitePolicy.AssessmentHash(site, "fresh-player");
+        site.Timing = timing;
+        Assert.Equal(hash, BlueprintSitePolicy.AssessmentHash(site, "fresh-player"));
+    }
+
+    [Fact]
     public void TropicAdjustedNativePoseRequiresNewApprovalEvenWhenRequestedAnchorIsUnchanged()
     {
         var site = new BlueprintSiteSnapshot

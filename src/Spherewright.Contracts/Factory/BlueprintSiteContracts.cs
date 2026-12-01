@@ -31,6 +31,9 @@ public sealed class BlueprintSiteSnapshot
     public List<BlueprintPlanConnection> Connections { get; set; } = new List<BlueprintPlanConnection>();
     public List<string> Blockers { get; set; } = new List<string>();
     public FoundryPowerAssessment? Power { get; set; }
+    // Optional diagnostic, excluded from the construction assessment hash.
+    public BlueprintSiteTiming? Timing { get; set; }
+    public bool ShouldSerializeTiming() => Timing is not null;
     public List<string> Limitations { get; set; } = new List<string>
     {
         "Only new objects: no covering, upgrading, dismantling or reconfiguring existing objects.",
@@ -38,6 +41,17 @@ public sealed class BlueprintSiteSnapshot
         "Normal blueprint technology, whole item budget, native terrain/tropic/collision checks and fresh prepare/commit remain required.",
         "Construction feasibility is not proof of power, ongoing external input, output capacity or sustained production.",
     };
+}
+
+public sealed class BlueprintSiteTiming
+{
+    public long StartGameTick { get; set; }
+    public long EndGameTick { get; set; }
+    public bool SameGameTick => StartGameTick == EndGameTick;
+    public int ObjectCount { get; set; }
+    public double SiteAssessmentMilliseconds { get; set; }
+    public double InspectIncludingDecodeMilliseconds { get; set; }
+    public string Clock => "stopwatch_monotonic_main_thread_elapsed";
 }
 
 public sealed class BlueprintSiteObject
