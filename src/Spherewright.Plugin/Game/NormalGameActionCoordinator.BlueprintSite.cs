@@ -12,6 +12,17 @@ internal sealed partial class NormalGameActionCoordinator
         if (!BuildUiIsIdle(GameMain.mainPlayer)) { result.Blockers.Add("manual_build_ui_active"); return; }
         var previews = tool.bpPool.Take(tool.bpCursor).ToArray();
         var volumes = previews.Select(BlueprintPreviewColliders).ToArray();
+        var areaOrigin = new Vector3(result.Position.X, result.Position.Y, result.Position.Z);
+        var areaRadius = 0f;
+        for (var i = 0; i < previews.Length; i++)
+        {
+            // Cover the separate one-metre Native centre/cover check as well as
+            // every existing detailed preview collider, including long sorters.
+            areaRadius = Math.Max(areaRadius, Vector3.Distance(areaOrigin, previews[i].lpos) + 1f);
+            foreach (var volume in volumes[i])
+                areaRadius = Math.Max(areaRadius, Vector3.Distance(areaOrigin, volume.Center) + volume.Extents.magnitude + 0.001f);
+        }
+        var prototypeRadii = new Dictionary<int, float>();
         for (var i = 0; i < previews.Length; i++)
         {
             var preview = previews[i];
@@ -60,6 +71,27 @@ internal sealed partial class NormalGameActionCoordinator
                 if (!result.Blockers.Contains("existing_object_prototype_unavailable"))
                     result.Blockers.Add("existing_object_prototype_unavailable");
                 return;
+            }
+            // The original detailed loop is expensive on a mature planet: it
+            // constructs colliders for every existing entity for each site.
+            // Reject only a provably disjoint conservative sphere; unknown or
+            // abnormal rotations still take the original detailed path.
+            var rotationNorm = Quaternion.Dot(rot, rot);
+            if (!float.IsNaN(rotationNorm) && !float.IsInfinity(rotationNorm)
+                && rotationNorm >= 0.99f && rotationNorm <= 1.01f)
+            {
+                if (!prototypeRadii.TryGetValue(itemId, out var reach))
+                {
+                    reach = 1f;
+                    foreach (var collider in CreateWorldBuildColliders(desc, Vector3.zero, Quaternion.identity))
+                        reach = Math.Max(reach, collider.Center.magnitude + collider.Extents.magnitude);
+                    // Even slightly non-unit Native rotations must not tighten
+                    // the identity-derived bound. Keep a generous 2x margin.
+                    reach = reach * 2f + 1f;
+                    prototypeRadii.Add(itemId, reach);
+                }
+                if (!BlueprintSiteBroadPhase.MayOverlap((pos - areaOrigin).sqrMagnitude, areaRadius, reach))
+                    return;
             }
             // Native covering can use centres rather than full colliders (notably belts).
             var existing = CreateWorldBuildColliders(desc, pos, rot);
