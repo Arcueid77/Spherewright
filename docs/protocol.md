@@ -533,6 +533,10 @@ Use `prepare_configure_building` with `mode=enable-mecha-warper-auto-supply`, en
 
 This setting path was checked against DSP0.10.35.29151: `UIMechaWindow.OnAutoReplenishButtonClick` case4 toggles the native flag; normal sail movement attempts chamber consumption before the automatic empty-chamber fallback. The flag is included in normal native export/import. Source/build tests do not establish installed or live acceptance.
 
+## Native orbital collector placement
+
+For item `2105`, `spherewright_prepare_build` takes one explicit equatorial point in the currently loaded gas planet's local coordinates and a fresh player state hash. The player must already be in Native `Fly` within that atmosphere with at least 120 MJ of core energy, the Native threshold for full hover thrust. Preparation snaps the cursor to the Native equatorial grid and adds the Click tool's 2.5% radius offset. Prepare and commit supply the same cursor to Native `CheckBuildConditions` for the gas recipe, reach, spacing and equator checks. The ordinary build receipt and construction drones retain the item debit and created object. The existing interplanetary and Voyager routes qualify solid-planet destinations. Atmospheric approach and return need a separately qualified route.
+
 ## Native vertical stacking
 
 The `player-to-belt-cargo` transfer subset accepts one owned zero-inc item with an empty independent path of at most4096 cells/64 belts. Additive `beltCargoInsertion` binds the exact path, selected belt, item and single count to Native `CargoTraffic.PutItemOnBelt`. MCP verifies this echo before exposing a token. Commit revalidates the Native instances, topology, empty cargo and full package, then proves the exact same-tick package debit and path increase. Native refusal permits returning the item only after proving unchanged empty cargo and complete package conservation.

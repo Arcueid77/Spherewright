@@ -60,6 +60,10 @@ internal sealed partial class NormalGameActionCoordinator
             return NotReadyPlan("The local player build system or factory is not ready.");
         }
 
+        var onGasPlanet = factory.planet.type == EPlanetType.Gas;
+        if (item.BuildInGas != onGasPlanet || onGasPlanet && item.ID != OrbitalCollectorItemId)
+            return InvalidPlan("Ordinary gas-planet construction currently accepts only the Native orbital collector on its gas planet.");
+
         if (!GameMain.history.ItemUnlocked(item.ID))
         {
             return GameCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
@@ -259,6 +263,9 @@ internal sealed partial class NormalGameActionCoordinator
         var modelIndex = request.PreferredModelIndex ?? 0;
         if (NativeBuildModel(item, modelIndex) is null)
             return BuildPreparation.Failed(BridgeErrorCodes.InvalidRequest, "The preferred model does not belong to this building.");
+        if (item.ID == OrbitalCollectorItemId)
+            return TryPrepareOrbitalCollectorBuild(factory, player, item, request, modelIndex);
+
         var candidates = new List<BuildStepPlan>();
         if (request.PreferredPosition is not null)
         {
@@ -867,6 +874,10 @@ internal sealed partial class NormalGameActionCoordinator
     {
         accepted = candidate;
         rejection = string.Empty;
+        var orbitalCursor = Vector3.zero;
+        if (item.ID == OrbitalCollectorItemId
+            && !TryBindOrbitalCollectorCursor(factory, player, item, candidate.Position, out orbitalCursor, out rejection))
+            return false;
         if (BuildStepDescription(candidate, item).isSpraycoster || BuildStepDescription(candidate, item).isDispenser)
             return TryValidateNativeAddonBuild(factory, player, item, candidate, out accepted, out rejection);
         if (!BuildUiIsIdle(player))
@@ -905,6 +916,7 @@ internal sealed partial class NormalGameActionCoordinator
             tool.multiLevelCovering = candidate.StackConstruction is not null;
             tool.castObjectId = candidate.StackConstruction?.AnchorObjectId ?? 0;
             tool.yaw = candidate.Yaw;
+            if (item.ID == OrbitalCollectorItemId) tool.cursorTarget = orbitalCursor;
             tool.SnapshotPlayerInventory();
             var preview = CreatePreview(candidate, item);
             preview.parameters = null;
@@ -1631,6 +1643,11 @@ internal sealed partial class NormalGameActionCoordinator
         }
         else
         {
+            var orbitalCursor = Vector3.zero;
+            if (item.ID == OrbitalCollectorItemId
+                && !TryBindOrbitalCollectorCursor(factory, player, item, action.Plan.BuildSteps[0].Position,
+                    out orbitalCursor, out var rejection))
+                throw new InvalidOperationException(rejection);
             var tool = new SpherewrightClickBuildTool();
             tool._Init(GameMain.data!);
             tool.SetFactoryReferences();
@@ -1639,6 +1656,7 @@ internal sealed partial class NormalGameActionCoordinator
             tool.multiLevelCovering = action.Plan.BuildSteps[0].StackConstruction is not null;
             tool.castObjectId = action.Plan.BuildSteps[0].StackConstruction?.AnchorObjectId ?? 0;
             tool.yaw = action.Plan.BuildSteps[0].Yaw;
+            if (item.ID == OrbitalCollectorItemId) tool.cursorTarget = orbitalCursor;
             tool.SnapshotPlayerInventory();
             previews = CreateLinkedPreviews(action.Plan.BuildSteps, item);
             tool.buildPreviews.AddRange(previews);
