@@ -228,6 +228,7 @@ internal sealed partial class NormalGameActionCoordinator
     {
         var ids = build.Objects.Select(o => o.State == BlueprintObjectStates.Completed ? o.EntityId.GetValueOrDefault()
             : o.State == BlueprintObjectStates.PendingConstruction ? -o.PrebuildId.GetValueOrDefault() : 0).ToArray();
+        var blueprintIds = new HashSet<int>(ids.Where(id => id != 0));
         for (var index = 0; index < ids.Length; index++)
         {
             if (ids[index] == 0) continue;
@@ -242,9 +243,20 @@ internal sealed partial class NormalGameActionCoordinator
                     (output ? c.FromIndex == index && ids[c.ToIndex] == other : c.ToIndex == index && ids[c.FromIndex] == other)
                     && BlueprintSlotMatches(output ? c.FromSlot : c.ToSlot, slot)
                     && BlueprintSlotMatches(output ? c.ToSlot : c.FromSlot, otherSlot));
-                if (edge is null || !found.Add(edge)) return false;
+                var built = other > 0 && other < factory.entityCursor && other < factory.entityPool.Length
+                    && factory.entityPool[other].id == other;
+                var prebuild = other < 0 && other != int.MinValue && -other < factory.prebuildCursor
+                    && -other < factory.prebuildPool.Length && factory.prebuildPool[-other].id == -other;
+                if (otherSlot < 0 || otherSlot >= 16 || (!built && !prebuild)) return false;
                 factory.ReadObjectConn(other, otherSlot, out var reverse, out var back, out var backSlot);
-                if (reverse == output || back != ids[index] || backSlot != slot) return false;
+                var reciprocal = reverse != output && back == ids[index] && backSlot == slot;
+                if (edge is null)
+                {
+                    if (!BlueprintExternalConnectionPolicy.MayAccept(build.Phase, build.Site.Objects[index].ItemId,
+                            other, built, blueprintIds.Contains(other), reciprocal)) return false;
+                    continue;
+                }
+                if (!reciprocal || !found.Add(edge)) return false;
             }
             if (found.Count != expected.Length) return false;
             if (ids[index] > 0 && LDB.items.Select(build.Site.Objects[index].ItemId).prefabDesc.isInserter)

@@ -249,6 +249,8 @@ Foundry 或蓝图预检返回 `site.power` 时，读取覆盖、分量预算及�
 
 `get_blueprint_builds` 不给 buildId 时仅返回简短汇总。续建前指定一个精确 buildId，取得新世界对账与 stateHash。普通保存/重启丢失旧 plan token；使用 `prepare_blueprint_build(resumeBuildId=...)` 和新进度/玩家哈希，不替换代码或选址。完成对象绝不重提；实体、连接、回执变化或缺失，游戏 tick 过旧或提交结果未知均阻塞续建。不能重放整张蓝图，也不能从外观相似推断安全。
 
+蓝图全部对象完成后，鲜读进度允许机器、仓库及传送带新增指向独立已建外部实体的双向连接，同时仍要求原内部连接全部保留。蓝图对象之间的意外新连接、原连接变化或缺失、未建成外部端点及蓝图闭合分拣器上的新增连接仍会阻塞。外接连接本身不证明物料流转或成品送达，须另行观察。
+
 分页读取精确 buildId 时，先传 `page={offset:0,limit:100}` 并保留返回的 `stateHash`；后续每页使用 `nextOffset` 和同一 `expectedStateHash`。状态变化会返回 stale，须从第一页重新读取。对象和场地行保留原索引；每条连接只出现在包含其 `fromIndex` 的页。材料和供电汇总保留，可选完整 Foundry 计划在分页中省略。分页不扩大当前 256 对象蓝图上限，也不授权施工。
 
 蓝图检查、导出仅为数据，`executable=false`。导出最多 256 个、64 m 内明确完成对象；检查限代码 256 KiB、压缩 128 KiB、负载 1 MiB、256 对象、8 区域。蓝图施工默认整张已检查图纸，同时遵守 256 对象界限和存档原生科技。未知内容、设置拒绝，元数据不可信。不支持的对象类型、内容、配置和已支持形态的连接问题在错误消息中给出 `objectIndex`、`itemId` 和 `field`；选区导出遇到不支持的对象时给出 `objectId` 和 `itemId`。整文件结构或大小错误不一定指向单个对象。复制 storageConfiguration，不复制货物。检查 `inputEndpointFacingDot/outputEndpointFacingDot`，负值表示背向，不允许绕过 `TooSkew`。
