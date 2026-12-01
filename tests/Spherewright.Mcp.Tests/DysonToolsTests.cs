@@ -73,4 +73,40 @@ public sealed partial class SpherewrightToolsTests
         var wrong = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1, layerPage: request);
         Assert.True(wrong.IsError);
     }
+
+    [Fact]
+    public async Task ExplicitStarRejectsLocalFallbackAndAlternateStarPages()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult()) { DysonObservedStarId = 1 };
+        var fallback = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1, observedStarId: 4);
+        Assert.True(fallback.IsError);
+        Assert.Equal(4, bridge.LastDysonRequest!.ObservedStarId);
+
+        bridge.DysonObservedStarId = 4;
+        var selected = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1, observedStarId: 4);
+        Assert.False(selected.IsError);
+        Assert.Equal(4, selected.StructuredContent!.Value.GetProperty("result").GetProperty("starId").GetInt32());
+
+        var request = new Spherewright.Contracts.Celestial.DysonLayerPageRequest { Limit = 1 };
+        bridge.DysonLayerPage = new() { SessionId = "synthetic", PlanetId = 104, LayerId = 1, StarId = 1,
+            CompleteNativeCapture = true, SnapshotId = "snapshot", DesignStateHash = "sha256:" + new string('a', 64),
+            OrbitRadius = 8000, PageCount = 1 };
+        var badPage = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1,
+            layerPage: request, observedStarId: 4);
+        Assert.True(badPage.IsError);
+        bridge.DysonLayerPage.StarId = 4;
+        var goodPage = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1,
+            layerPage: request, observedStarId: 4);
+        Assert.False(goodPage.IsError);
+    }
+
+    [Fact]
+    public async Task ExplicitStarRejectsDesignPreviewBeforeDispatch()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var result = await SpherewrightTools.GetDysonStateAsync(bridge, "synthetic", 104, layerId: 1,
+            designPreview: new Spherewright.Contracts.Celestial.DysonDesignPreviewRequest(), observedStarId: 4);
+        Assert.True(result.IsError);
+        Assert.Null(bridge.LastDysonRequest);
+    }
 }

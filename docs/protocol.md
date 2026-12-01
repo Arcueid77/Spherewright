@@ -565,6 +565,8 @@ Detail inspection adds nullable `modelIndex` and `stack`; the build catalog adds
 
 ## Ascension structure and receiver observations
 
+`spherewright_get_dyson_state` accepts an optional positive `observedStarId` to read an existing Native Dyson sphere in the owned world from another planet. The request's `planetId` still binds the caller's actual local planet. The selected Native star must have a previously created, identity-bound factory. State, rocket and receiver observations and layer pages use the selected star ID. Continue each page sequence with that same star ID. An explicit selection offers tokenless observations. Keep `observedStarId=0` for the current local design preview.
+
 Use `spherewright_get_dyson_state(sessionId, planetId, layerId=0)` for the owned current local star. A positive layer ID1..10 narrows the structural scope. Read `structureCoverageComplete`, `receiverCoverageComplete` and `coverageIssues` before using totals. Partial coverage keeps totals nullable and the complete design hash empty. Pool scans and returned topology have explicit limits.
 
 Nodes contribute their delivered `structurePoints`; frames contribute both ends once; shells contribute delivered `cellPoints` once. `orderedStructurePoints` records in-flight commitments. `designStateHash` binds the session/star/scope and static topology, while construction progress and sampled generation can change during normal running.

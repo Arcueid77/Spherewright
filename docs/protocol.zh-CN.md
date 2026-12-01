@@ -583,6 +583,8 @@ Move 地表预览是观察，不是寻路，180/600 tick 失败指导禁止重�
 
 ## Ascension结构与接收器观察
 
+`spherewright_get_dyson_state` 可用正数 `observedStarId` 读取同一自有世界的既有原生戴森球。请求的 `planetId` 仍绑定角色实际所在的行星。所选恒星须有已创建且身份绑定通过的工厂。球层、飞行火箭、接收站和分页均使用所选恒星 ID，继续分页时保留同一个 `observedStarId`。显式恒星选择为无令牌观察，需要当前恒星的设计预检时使用 `observedStarId=0`。
+
 对当前owned本地恒星使用 `spherewright_get_dyson_state(sessionId, planetId, layerId=0)`，正层ID1..10可缩小结构范围。使用汇总值前先核对 `structureCoverageComplete`、`receiverCoverageComplete` 和 `coverageIssues`。覆盖不完整时汇总保持可空、完整设计hash为空，池扫描与返回拓扑均有明确上限。
 
 节点贡献已交付 `structurePoints`，框架两端合计一次，壳层已交付 `cellPoints`各计一次。`orderedStructurePoints`记录在途订单。`designStateHash`绑定会话/恒星/所选范围及静态拓扑，施工进度与发电采样值随正常运行更新。

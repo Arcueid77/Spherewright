@@ -4099,6 +4099,7 @@ public sealed partial class SpherewrightToolsTests
 
         public GetDysonStateRequest? LastDysonRequest { get; private set; }
         public DysonLayerPageSnapshot? DysonLayerPage { get; set; }
+        public int DysonObservedStarId { get; set; }
 
         public Task<BridgeCallResult<DysonStateSnapshot>> GetDysonStateAsync(
             string sessionId, GetDysonStateRequest request, CancellationToken cancellationToken)
@@ -4108,6 +4109,8 @@ public sealed partial class SpherewrightToolsTests
             return Task.FromResult(BridgeCallResult<DysonStateSnapshot>.Succeeded(new DysonStateSnapshot
             {
                 SessionId = sessionId, PlanetId = request.PlanetId, SelectedLayerId = request.LayerId,
+                StarId = DysonObservedStarId, SphereAvailable = DysonObservedStarId > 0,
+                NativeBindingVerified = DysonObservedStarId > 0,
                 LayerPage = DysonLayerPage,
             }));
         }

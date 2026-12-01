@@ -7,6 +7,8 @@ public sealed class GetDysonStateRequest
     public DysonDesignPreviewRequest? DesignPreview { get; set; }
     public DysonLayerPageRequest? LayerPage { get; set; }
     public int PlanetId { get; set; }
+    public int ObservedStarId { get; set; }
+    public bool ShouldSerializeObservedStarId() => ObservedStarId != 0;
     public int LayerId { get; set; }
     public int StateHashVersion { get; set; } = 1;
 }

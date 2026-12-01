@@ -20,6 +20,10 @@ internal sealed partial class GameStateReader
             return GameCallResult<DysonStateSnapshot>.Failed(InvalidRequest(
                 "Dyson observations require state-hash version 1 and layerId 0 through 10.",
                 "Use 0 for all existing layers or one exact Native layer ID."));
+        if (request.ObservedStarId < 0 || request.ObservedStarId != 0 && request.DesignPreview is not null)
+            return GameCallResult<DysonStateSnapshot>.Failed(InvalidRequest(
+                "An explicitly selected star supports only state and layer page observations.",
+                "Use observedStarId=0 for a local design preview."));
         if (request.DesignPreview is not null
             && DysonDesignPreviewPolicy.ValidateRequest(request.LayerId, request.DesignPreview) is { } previewError)
             return GameCallResult<DysonStateSnapshot>.Failed(InvalidRequest(previewError,
@@ -33,11 +37,22 @@ internal sealed partial class GameStateReader
                 "Use the same layer, limit and opaque cursor until all pages are read."));
 
         var data = GameMain.data;
-        var star = factory?.planet?.star;
-        if (data is null || star is null || !ReferenceEquals(GameMain.localStar, star)
-            || data.galaxy?.stars is null || star.index < 0 || star.index >= data.galaxy.stars.Length
-            || !ReferenceEquals(data.galaxy.stars[star.index], star))
+        var localStar = factory?.planet?.star;
+        if (data?.galaxy?.stars is not { } stars || localStar is null || !ReferenceEquals(GameMain.localStar, localStar)
+            || localStar.index < 0 || localStar.index >= stars.Length || !ReferenceEquals(stars[localStar.index], localStar))
             return GameCallResult<DysonStateSnapshot>.Failed(NotReady("The current local star binding is unavailable."));
+        var star = localStar;
+        if (request.ObservedStarId != 0 && request.ObservedStarId != localStar.id)
+        {
+            var selected = data.galaxy.StarById(request.ObservedStarId);
+            if (selected is null || selected.id != request.ObservedStarId || selected.index < 0 || selected.index >= stars.Length
+                || !ReferenceEquals(stars[selected.index], selected)
+                || selected.planets is not { Length: > 0 and <= 32 } planets
+                || !planets.Any(planet => planet is not null && ReferenceEquals(planet.star, selected)
+                    && GetResidentDysonFactory(data, planet) is not null))
+                return GameCallResult<DysonStateSnapshot>.Failed(NotReady("The selected star has no bound existing factory in this owned world."));
+            star = selected;
+        }
 
         var result = new DysonStateSnapshot
         {
@@ -74,6 +89,8 @@ internal sealed partial class GameStateReader
         }
         else
         {
+            if (request.ObservedStarId != 0)
+                return GameCallResult<DysonStateSnapshot>.Failed(NotReady("The selected star has no bound existing Native Dyson sphere."));
             result.CoverageIssues.Add("native_dyson_sphere_unavailable");
         }
 
@@ -95,14 +112,14 @@ internal sealed partial class GameStateReader
     private GameCallResult<DysonLayerPageSnapshot> CaptureDysonLayerPage(
         DysonSphere? sphere, DysonStateSnapshot current, DysonLayerPageRequest request)
     {
-        var filter = ComputeFilterHash($"dyson-layer={current.SelectedLayerId}|limit={request.Limit}");
+        var filter = ComputeFilterHash($"dyson-star={current.StarId}|layer={current.SelectedLayerId}|limit={request.Limit}");
         SnapshotPage<DysonLayerPageSnapshot>? page;
         if (!string.IsNullOrWhiteSpace(request.Cursor))
         {
             var status = _dysonLayerPages.TryGetPage(request.Cursor, current.SessionId, current.PlanetId, filter, 1, out page);
             if (status != SnapshotCursorStatus.Success || page is null)
                 return GameCallResult<DysonLayerPageSnapshot>.Failed(StaleCursor(
-                    "The layer cursor expired or is bound to a different session, planet, layer, or page size."));
+                    "The layer cursor expired or is bound to a different session, planet, star, layer, or page size."));
         }
         else
         {
@@ -301,6 +318,15 @@ internal sealed partial class GameStateReader
         result.InFlightSailCount = swarm.bulletCursor - swarm.bulletRecycleCursor - 1;
     }
 
+    private static PlanetFactory? GetResidentDysonFactory(GameData data, PlanetData planet)
+    {
+        var index = planet.factoryIndex;
+        if (index < 0 || data.factories is null || index >= data.factoryCount || index >= data.factories.Length
+            || data.factories[index] is not { } factory || factory.planetId != planet.id
+            || !ReferenceEquals(factory.planet, planet)) return null;
+        return factory;
+    }
+
     private static void CaptureStarRayReceivers(GameData data, StarData star, DysonStateSnapshot result)
     {
         var slots = 0;
@@ -314,10 +340,8 @@ internal sealed partial class GameStateReader
                 continue;
             }
             if (planet.factoryIndex < 0) continue;
-            var index = planet.factoryIndex;
-            if (data.factories is null || index >= data.factoryCount || index >= data.factories.Length
-                || data.factories[index] is not { } factory || factory.planetId != planet.id
-                || !ReferenceEquals(factory.planet, planet) || factory.powerSystem?.genPool is null
+            var factory = GetResidentDysonFactory(data, planet);
+            if (factory?.powerSystem?.genPool is null
                 || factory.powerSystem.genCursor < 1 || factory.powerSystem.genCursor > factory.powerSystem.genPool.Length)
             {
                 complete = false;
