@@ -13,13 +13,14 @@ function Hash([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorith
 function Write-Json([string]$Path, $Value) {
     [IO.File]::WriteAllText($Path, ($Value | ConvertTo-Json -Depth 50), [Text.UTF8Encoding]::new($false))
 }
-function New-Contract([string]$Name, [int]$Default, [string]$Version, [string]$SourceSha, [string]$JsonName = 'count') {
+function New-Contract([string]$Name, [int]$Default, [string]$Version, [string]$SourceSha, [string]$JsonName = 'count',
+    [string]$ProductVersion = $Version, [string]$ErrorCode = 'BAD') {
     $directory = Join-Path $taskRoot $Name
     [IO.Directory]::CreateDirectory($directory) | Out-Null
     $project = Join-Path $directory 'fixture.csproj'
     [IO.File]::WriteAllText($project, "<Project Sdk=`"Microsoft.NET.Sdk`"><PropertyGroup><TargetFramework>net8.0</TargetFramework><AssemblyName>Spherewright.Contracts</AssemblyName><Version>$Version</Version><InformationalVersion>$Version+$SourceSha</InformationalVersion><IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion></PropertyGroup></Project>")
     [IO.File]::WriteAllText((Join-Path $directory 'Payload.cs'),
-        "using System.Text.Json.Serialization; namespace Example { public sealed class Payload { [JsonPropertyName(`"$JsonName`")] public int Count { get; set; } = $Default; } public static class Errors { public const string Bad = `"BAD`"; } }")
+        "using System.Text.Json.Serialization; namespace Example { public sealed class Payload { [JsonPropertyName(`"$JsonName`")] public int Count { get; set; } = $Default; } public static class Errors { public const string Bad = `"$ErrorCode`"; } } namespace Spherewright.Contracts.Versioning { public static class SpherewrightProduct { public const string CurrentVersion = `"$ProductVersion`"; } }")
     & $dotnet build $project -c Release --nologo --verbosity quiet | Out-Null
     Require ($LASTEXITCODE -eq 0) 'Synthetic contract fixture did not build.'
     return (Join-Path $directory 'bin/Release/net8.0/Spherewright.Contracts.dll')
@@ -54,10 +55,17 @@ $contractA = New-Contract 'a' 1 '0.7.9' ('a' * 40)
 $contractB = New-Contract 'b' 1 '1.0.0' ('b' * 40)
 $contractC = New-Contract 'c' 2 '1.0.0' ('b' * 40)
 $contractD = New-Contract 'd' 1 '1.0.0' ('b' * 40) 'renamed'
+$wrongProductVersion = New-Contract 'wrong-product-version' 1 '1.0.0' ('b' * 40) -ProductVersion '0.7.9'
+$changedErrorConstant = New-Contract 'changed-error-constant' 1 '1.0.0' ('b' * 40) -ErrorCode 'CHANGED'
 $left = Join-Path $taskRoot 'baseline.json'; $right = Join-Path $taskRoot 'candidate.json'
 Write-Json $left (Metadata '0.7.9.0'); Write-Json $right (Metadata '1.0.0.0')
 $same = Invoke-FixtureComparison 'same' $left $contractA $right $contractB
 Require ($same.code -eq 0 -and $same.report.passed -and $same.report.differences.Count -eq 0) 'Expected version-only comparison to pass.'
+$bad = Invoke-FixtureComparison 'mismatched-product-constant' $left $contractA $right $wrongProductVersion
+Require ($bad.code -ne 0 -and $null -eq $bad.report) 'A wrong product version constant was accepted.'
+$changed = Invoke-FixtureComparison 'error-constant-changed' $left $contractA $right $changedErrorConstant
+Require ($changed.code -ne 0 -and @($changed.report.differences | Where-Object {
+    $_.kind -ceq 'contract-type-changed' -and $_.name -ceq 'Example.Errors' }).Count -eq 1) 'A changed error constant was not detected.'
 $changed = Invoke-FixtureComparison 'default-changed' $left $contractA $right $contractC
 Require ($changed.code -ne 0 -and -not $changed.report.passed -and
     @($changed.report.differences | Where-Object { $_.kind -ceq 'contract-type-changed' -and $_.name -ceq 'Example.Payload' }).Count -eq 1) 'A changed DTO default was not detected.'

@@ -26,13 +26,17 @@ function Assert-ExactFile([string]$Path, [string]$Expected) {
     return [IO.Path]::GetFullPath($Path)
 }
 
-function Assert-SourceStamp([string]$Path, [string]$ServerVersion, [string]$SourceSha) {
-    if ($SourceSha -notmatch '^[0-9a-f]{40}$') { throw 'An exact lowercase source SHA is required.' }
+function Get-ProductVersionCore([string]$ServerVersion) {
     $version = $null
     if (-not [version]::TryParse($ServerVersion, [ref]$version) -or $version.Build -lt 0) {
         throw 'The expected MCP server version is invalid.'
     }
-    $expected = "$($version.Major).$($version.Minor).$($version.Build)+$SourceSha"
+    return "$($version.Major).$($version.Minor).$($version.Build)"
+}
+
+function Assert-SourceStamp([string]$Path, [string]$ServerVersion, [string]$SourceSha) {
+    if ($SourceSha -notmatch '^[0-9a-f]{40}$') { throw 'An exact lowercase source SHA is required.' }
+    $expected = "$(Get-ProductVersionCore $ServerVersion)+$SourceSha"
     if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Path).ProductVersion -cne $expected) {
         throw 'Contracts assembly source/version stamp differs from the declared artifact.'
     }
@@ -158,7 +162,7 @@ function Get-DefaultShape($Value, [int]$Depth = 0) {
     return [ordered]@{ kind = 'object'; type = Get-TypeName $type }
 }
 
-function Get-ContractTypes([string]$Path) {
+function Get-ContractTypes([string]$Path, [string]$ServerVersion) {
     $context = [System.Runtime.Loader.AssemblyLoadContext]::new(('surface-' + [guid]::NewGuid()), $true)
     try {
         $assembly = $context.LoadFromAssemblyPath($Path)
@@ -166,6 +170,13 @@ function Get-ContractTypes([string]$Path) {
         $nullability = [System.Reflection.NullabilityInfoContext]::new()
         $flags = [Reflection.BindingFlags]::Public -bor [Reflection.BindingFlags]::Instance -bor
                  [Reflection.BindingFlags]::Static -bor [Reflection.BindingFlags]::DeclaredOnly
+        $productType = $assembly.GetType('Spherewright.Contracts.Versioning.SpherewrightProduct', $true)
+        $versionField = $productType.GetField('CurrentVersion', $flags)
+        if ($null -eq $versionField -or -not $versionField.IsStatic -or -not $versionField.IsLiteral -or
+            $versionField.FieldType -ne [string] -or
+            $versionField.GetRawConstantValue() -cne (Get-ProductVersionCore $ServerVersion)) {
+            throw 'The public product version constant differs from the observed MCP server version.'
+        }
         $result = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
         foreach ($type in $assembly.GetExportedTypes()) {
             $instance = $null; $defaultConstructible = $false
@@ -187,7 +198,8 @@ function Get-ContractTypes([string]$Path) {
             $fields = @($type.GetFields($flags) | Sort-Object Name -CaseSensitive | ForEach-Object {
                 [ordered]@{ name = $_.Name; type = Get-TypeName $_.FieldType; static = $_.IsStatic
                     readonly = $_.IsInitOnly; literal = $_.IsLiteral
-                    value = if ($_.IsLiteral) { $_.GetRawConstantValue() } else { $null }
+                    value = if ($type -eq $productType -and $_.Name -ceq $versionField.Name) { '<verified product version>' }
+                            elseif ($_.IsLiteral) { $_.GetRawConstantValue() } else { $null }
                     default = if ($defaultConstructible -and -not $_.IsStatic) { Get-DefaultShape ($_.GetValue($instance)) } else { $null }
                     nullability = Get-Nullability ($nullability.Create($_)); attributes = @(Get-Attributes $_) }
             })
@@ -283,7 +295,7 @@ if ($left.version -cne $ExpectedBaselineServerVersion -or $right.version -cne $E
 }
 Assert-SourceStamp $bc $left.version $ExpectedBaselineSourceSha
 Assert-SourceStamp $cc $right.version $ExpectedCandidateSourceSha
-$leftTypes = Get-ContractTypes $bc; $rightTypes = Get-ContractTypes $cc
+$leftTypes = Get-ContractTypes $bc $left.version; $rightTypes = Get-ContractTypes $cc $right.version
 $differences = [Collections.Generic.List[object]]::new()
 if ((Canonical-Json $left.initialization) -cne (Canonical-Json $right.initialization)) {
     $differences.Add([ordered]@{ kind = 'initialization-changed'; name = 'protocol/capabilities/server identity' })
@@ -299,6 +311,7 @@ if ((Canonical-Json $left.resourceContents) -cne (Canonical-Json $right.resource
 Compare-Named 'contract-type' $leftTypes $rightTypes $differences
 $report = [ordered]@{ passed = ($differences.Count -eq 0); baselineServerVersion = $left.version
     candidateServerVersion = $right.version; intentionallyExcludedField = 'initialize.serverInfo.version'
+    normalizedConstantValue = 'Spherewright.Contracts.Versioning.SpherewrightProduct.CurrentVersion'
     baselineSourceSha = $ExpectedBaselineSourceSha; candidateSourceSha = $ExpectedCandidateSourceSha
     baselineMetadataSha256 = $BaselineMetadataSha256.ToUpperInvariant(); candidateMetadataSha256 = $CandidateMetadataSha256.ToUpperInvariant()
     baselineContractsSha256 = $BaselineContractsSha256.ToUpperInvariant(); candidateContractsSha256 = $CandidateContractsSha256.ToUpperInvariant()
