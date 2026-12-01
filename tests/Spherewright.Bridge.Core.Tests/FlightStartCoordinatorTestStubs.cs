@@ -113,6 +113,7 @@ internal sealed partial class NormalGameActionCoordinator
         internal double EstimatedDistance = 1_000_000d;
         internal string PlayerStateHash = "synthetic-player";
         internal string StarSystemStateHash = "synthetic-catalogue";
+        internal string? GasAtmosphereMode;
         internal VoyagerRouteBudgetSnapshot? VoyagerBudget;
         internal PreviewVoyagerRouteRequest? VoyagerRequest;
         internal string? VoyagerJourneyId;

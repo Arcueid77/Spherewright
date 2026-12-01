@@ -92,14 +92,21 @@ public sealed class FlightStartCoordinatorIntegrationTests
         }
     }
 
-    [Fact]
-    public void FreshSameStarStartStillEnsuresOneCheckpoint()
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(InterplanetaryGasFlightModes.Arrival, 1)]
+    [InlineData(InterplanetaryGasFlightModes.Departure, 0)]
+    public void FreshSameStarStartUsesOneCheckpointAndRetainsGasFlyOnDeparture(string? gasMode, int nativeEntries)
     {
         using var f = new Fixture(sameStar: true);
+        f.Action.Plan.GasAtmosphereMode = gasMode;
+
         f.Coordinator.StartSameStarForTest(f.Action);
+
         Assert.Equal(1, GameSave.FlightStartSaveCalls);
-        Assert.Equal(1, f.Coordinator.NativeFlightEntries);
+        Assert.Equal(nativeEntries, f.Coordinator.NativeFlightEntries);
         Assert.Null(f.Store.VoyagerJourney);
+        Assert.Equal(NormalActionStates.WaitingForGame, f.Action.State);
         Assert.Equal(f.Action.FlightCheckpointId, f.Store.CurrentTicket!.CheckpointId);
         Assert.Equal(f.Action.ActionId, f.Store.CurrentTicket.LastAttemptActionId);
     }

@@ -127,10 +127,13 @@ internal sealed partial class NormalGameActionCoordinator
             }
             action.VoyagerNativeLaunchStarted = true;
         }
-        if (action.Plan.GasAtmosphereMode != InterplanetaryGasFlightModes.Departure)
+        var departingFromGas = action.Plan.GasAtmosphereMode == InterplanetaryGasFlightModes.Departure;
+        if (!departingFromGas)
             EnterNativeFlight(player);
         action.State = NormalActionStates.WaitingForGame;
-        action.Message = $"A separate pre-flight checkpoint was confirmed at tick {action.FlightCheckpointGameTick}; DSP then accepted native launch toward planet {action.Plan.DestinationPlanetId}.";
+        action.Message = departingFromGas
+            ? $"The pre-flight checkpoint was confirmed at tick {action.FlightCheckpointGameTick}. Native Fly is ready to ascend toward Sail."
+            : $"A separate pre-flight checkpoint was confirmed at tick {action.FlightCheckpointGameTick}; DSP then accepted native launch toward planet {action.Plan.DestinationPlanetId}.";
     }
 
     private bool EnsureFlightCheckpointOnMainThread(ActionRecord action)
