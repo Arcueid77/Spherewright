@@ -18,8 +18,10 @@ internal sealed partial class NormalGameActionCoordinator
         if (binding is null) return NotReadyPlan("The exact local distributor and its reachable storage attachment are unavailable.");
         if (binding.Stack.StateHash != request.ExpectedFactoryStateHash)
             return StalePlan("The distributor stack changed after inspection.");
+        if (!DistributorStorageModePolicy.CanSetStorageOnly(binding.State.PlayerMode, binding.State.StorageMode, binding.State.FilterItemId))
+            return InvalidPlan("Use a storage-only distributor or an unconfigured distributor with an empty filter and storage role.");
         if (!CanConfigureDistributorStorage(binding, target, request.FilterItemId))
-            return StalePlan("The distributor requires a changed storage-only mode, an unlocked filter and no affected courier orders.");
+            return StalePlan("The distributor requires a changed setting, an unlocked filter and no affected courier orders.");
 
         var expected = DistributorStorageModeFingerprint(binding, target, request.FilterItemId);
         var payload = NormalActionPlanPayload.Configure(sessionId!, request.PlanetId, expected, binding.Stack.StateHash,
@@ -34,6 +36,7 @@ internal sealed partial class NormalGameActionCoordinator
             {
                 EvidenceVersion = DistributorStorageModePolicy.EvidenceVersion, EntityId = request.EntityId,
                 ComponentId = binding.State.ComponentId, StorageMode = target, FilterItemId = request.FilterItemId,
+                PlayerModeBefore = binding.State.PlayerMode, PlayerModeAfter = (int)EPlayerDeliveryMode.None,
                 StackStateHash = binding.Stack.StateHash,
             };
         }
@@ -45,11 +48,12 @@ internal sealed partial class NormalGameActionCoordinator
         var state = binding.State;
         var distributor = binding.Distributor;
         if ((_flightCheckpoints.VoyagerJourney is { } journey && !IsVoyagerJourneyClosed(journey))
-            || state.PlayerMode != (int)EPlayerDeliveryMode.None || state.StorageMode is < 0 or > 2
+            || state.StorageMode is < 0 or > 2
+            || !DistributorStorageModePolicy.CanSetStorageOnly(state.PlayerMode, state.StorageMode, state.FilterItemId)
             || state.IdleCouriers < 0 || state.IdleCouriers > state.CourierCapacity || state.WorkingCouriers != 0
             || state.HeldItemCount != 0 || state.HeldCargo.Any(cargo => cargo.Count != 0 || cargo.Inc != 0)
             || distributor.playerOrdered != 0 || distributor.storageOrdered != 0
-            || target == state.StorageMode && filterItemId == state.FilterItemId
+            || state.PlayerMode == (int)EPlayerDeliveryMode.None && target == state.StorageMode && filterItemId == state.FilterItemId
             || (target == (int)EStorageDeliveryMode.None ? filterItemId != 0
                 : filterItemId <= 0 || filterItemId == 1099 || LDB.items.Select(filterItemId) is null
                   || !GameMain.history.ItemUnlocked(filterItemId)))
@@ -97,13 +101,16 @@ internal sealed partial class NormalGameActionCoordinator
         var package = CapturePlayerPackageState(before.Player);
 
         var transport = before.Factory.transport;
+        // A new Native distributor starts in Both with no filter or storage pairing.
+        // Close that empty player mode before assigning the storage item and role.
+        transport.SetDispenserPlayerDeliveryMode(before.State.ComponentId, EPlayerDeliveryMode.None);
         transport.SetDispenserFilter(before.State.ComponentId, plan.ConfigureFilterItemId);
         transport.SetDispenserStorageDeliveryMode(before.State.ComponentId, (EStorageDeliveryMode)target);
 
         var after = ReadDistributorCourierBinding(plan.SessionId, plan.PlanetId, plan.EntityId);
         if (after is null || !SameNativeDistributor(before, after) || before.Stack.TopObjectId != after.Stack.TopObjectId
             || before.State.StorageId != after.State.StorageId || after.State.FilterItemId != plan.ConfigureFilterItemId
-            || after.State.StorageMode != target || before.State.PlayerMode != after.State.PlayerMode
+            || after.State.StorageMode != target || after.State.PlayerMode != (int)EPlayerDeliveryMode.None
             || before.State.IdleCouriers != after.State.IdleCouriers || before.State.WorkingCouriers != after.State.WorkingCouriers
             || before.State.CourierCapacity != after.State.CourierCapacity || before.State.Energy != after.State.Energy
             || before.State.AutoReplenishCouriers != after.State.AutoReplenishCouriers

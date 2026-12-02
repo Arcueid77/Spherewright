@@ -436,7 +436,7 @@ Sorter-filter 绑定根配置及手持货物，支持无货 Returning 或普通 
 
 `player-to-distributor-couriers` 接受物品 5003，数量是施工可达范围内一台已附着 2107 的准确原生补入量。`storageEntityId` 指配送器实体，`expectedStorageStateHash` 使用完整 `stack.stateHash`。版本 1 的 `distributorCourierSupply` 方案绑定堆叠、空闲与运行数量、容量和扣减量。提交调用一次原生 `PlanetFactory.EntityAutoReplenishIfNeeded`，并恢复原自动补充设置。`beforeTargetAmount` 和 `afterTargetAmount` 为前后空闲运输机数量，`itemDeltas` 记录等量背包扣减。提交同 tick 保全仓库存货、运行中的运输机和货物。
 
-`logistics-distributor-storage-supply`、`logistics-distributor-storage-demand` 和 `logistics-distributor-storage-off` 绑定可达配送器的堆叠、原生仓间模式和准确筛选物品。供需模式要求已解锁的正数 `filterItemId`，关闭模式使用零。使用 `recipeId=0`、以 `stack.stateHash` 为 `expectedFactoryStateHash`，其他参数保持默认。提交前核对版本 1 的 `plannedDistributorStorageMode`。同 tick 的 `beforeTargetAmount` 和 `afterTargetAmount` 为原生仓间模式，货物、库存和运输机保全。有玩家配送或受影响的未结配送订单时拒绝该动作。
+`logistics-distributor-storage-supply`、`logistics-distributor-storage-demand` 和 `logistics-distributor-storage-off` 绑定可达配送器的堆叠、原生仓间模式和准确筛选物品。供需模式要求已解锁的正数 `filterItemId`，关闭模式使用零。使用 `recipeId=0`、以 `stack.stateHash` 为 `expectedFactoryStateHash`，其他参数保持默认。版本 1 的 `plannedDistributorStorageMode` 含 `playerModeBefore` 和 `playerModeAfter`。原生默认配送器的筛选及仓间角色为空时，先切玩家模式到 `None` 再设仓间线路。已有玩家货物分配或受影响的未结订单时拒绝准备。同 tick 的 `beforeTargetAmount` 和 `afterTargetAmount` 为原生仓间模式，货物、库存和运输机保全。
 
 现有机队转移支持无人机5001、运输船5002和原生站点翘曲器1210，数量1–100。翘曲器要求普通 ILS、原生运输船曲速科技、真实 `warperCount`/`warperCapacity`、存入零增产点物品及精确玩家/机队哈希；采集站、PLS、未知或已满容量均拒绝。同一原 action 证明背包/计数器双边变化及其他机队/存储/能量保留；不扩大远端写范围、不创造翘曲器，未知转移不得换键重放。
 

@@ -14,6 +14,9 @@ public static class DistributorStorageModePolicy
         _ => null,
     };
 
+    public static bool CanSetStorageOnly(int playerMode, int storageMode, int filterItemId)
+        => playerMode == 0 || playerMode is >= 1 and <= 3 && storageMode == 0 && filterItemId == 0;
+
     public static bool HasExclusiveParameters(PrepareConfigureBuildingRequest request)
         => TargetMode(request.Mode) is { } target && request.RecipeId == 0 && request.TechId == 0
            && (target == 0 ? request.FilterItemId == 0 : request.FilterItemId > 0 && request.FilterItemId != 1099)
@@ -31,5 +34,6 @@ public static class DistributorStorageModePolicy
            && !string.IsNullOrWhiteSpace(result.PlanToken)
            && result.PlannedDistributorStorageMode is { EvidenceVersion: EvidenceVersion, ComponentId: > 0 } plan
            && plan.EntityId == request.EntityId && plan.StorageMode == target && plan.FilterItemId == request.FilterItemId
+           && plan.PlayerModeBefore is >= 0 and <= 3 && plan.PlayerModeAfter == 0
            && !string.IsNullOrWhiteSpace(plan.StackStateHash) && plan.StackStateHash == request.ExpectedFactoryStateHash;
 }

@@ -567,6 +567,8 @@ public sealed class DistributorStorageModePlan
     public int EvidenceVersion { get; set; }
     public int EntityId { get; set; }
     public int ComponentId { get; set; }
+    public int PlayerModeBefore { get; set; }
+    public int PlayerModeAfter { get; set; }
     public int StorageMode { get; set; }
     public int FilterItemId { get; set; }
     public string StackStateHash { get; set; } = string.Empty;
