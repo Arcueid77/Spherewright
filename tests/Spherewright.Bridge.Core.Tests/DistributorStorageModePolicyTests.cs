@@ -51,10 +51,30 @@ public sealed class DistributorStorageModePolicyTests
         host.Buffers.Add(new() { ItemId = 1210, Count = 1 });
         Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
         host.Buffers.Clear();
-        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
         host.Buffers.Add(new() { ItemId = 1303, Count = 13 });
         stack.Complete = false;
         Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+    }
+
+    [Fact]
+    public void AnEmptyUnstaffedNativeDefaultCanReplaceItsPreselectedFilter()
+    {
+        var state = new NativeDispenserSnapshot { PlayerMode = 2, FilterItemId = 1305 };
+        var host = new NativeStackLayerSnapshot { ObjectId = 7019, ItemId = 2101 };
+        var stack = new NativeStackSnapshot { Complete = true, State = "observed", TopObjectId = 7019, Layers = { host } };
+
+        Assert.True(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 2, 1209));
+        Assert.True(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1209));
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 0, 0));
+
+        state.IdleCouriers = 1;
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 2, 1209));
+        state.IdleCouriers = 0;
+        host.Buffers.Add(new() { ItemId = 1305, Count = 1 });
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 2, 1209));
+        host.Buffers.Clear();
+        stack.Complete = false;
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 2, 1209));
     }
 
     [Theory]

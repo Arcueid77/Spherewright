@@ -19,7 +19,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (binding.Stack.StateHash != request.ExpectedFactoryStateHash)
             return StalePlan("The distributor stack changed after inspection.");
         if (!DistributorStorageModePolicy.CanSetStorageOnly(binding.State, binding.Stack, target, request.FilterItemId))
-            return InvalidPlan("Use a storage-only distributor, an empty default, or an unequipped default supplying its existing single-item warehouse stock.");
+            return InvalidPlan("Use a storage-only distributor, an eligible empty default, or an unequipped default supplying its existing single-item warehouse stock.");
         if (!CanConfigureDistributorStorage(binding, target, request.FilterItemId))
             return StalePlan("The distributor requires a changed setting, an unlocked filter and no affected courier orders.");
 

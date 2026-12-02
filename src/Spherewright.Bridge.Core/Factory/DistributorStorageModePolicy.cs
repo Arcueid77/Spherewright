@@ -9,12 +9,13 @@ public static class DistributorStorageModePolicy
 
     private const int PlayerDeliveryBoth = 2;
     private const int StorageDeliverySupply = 1;
+    private const int StorageDeliveryDemand = 2;
 
     public static int? TargetMode(string mode) => mode switch
     {
         BuildingConfigurationModes.DistributorStorageOff => 0,
         BuildingConfigurationModes.DistributorStorageSupply => StorageDeliverySupply,
-        BuildingConfigurationModes.DistributorStorageDemand => 2,
+        BuildingConfigurationModes.DistributorStorageDemand => StorageDeliveryDemand,
         _ => null,
     };
 
@@ -24,16 +25,23 @@ public static class DistributorStorageModePolicy
     public static bool CanSetStorageOnly(NativeDispenserSnapshot state, NativeStackSnapshot stack, int target, int filterItemId)
     {
         if (CanSetStorageOnly(state.PlayerMode, state.StorageMode, state.FilterItemId)) return true;
-        if (state.PlayerMode != PlayerDeliveryBoth || state.StorageMode != 0 || target != StorageDeliverySupply
-            || filterItemId <= 0 || state.FilterItemId != filterItemId || state.IdleCouriers != 0
+        if (state.PlayerMode != PlayerDeliveryBoth || state.StorageMode != 0
+            || target is not (StorageDeliverySupply or StorageDeliveryDemand)
+            || filterItemId <= 0 || state.IdleCouriers != 0
             || state.WorkingCouriers != 0 || state.AutoReplenishCouriers || !stack.Complete || stack.State != "observed")
             return false;
 
         var host = stack.Layers.SingleOrDefault(layer => layer.ObjectId == stack.TopObjectId);
-        return host is { ItemId: 2101 or 2102 }
+        if (host is not { ItemId: 2101 or 2102 }
+            || host.Buffers.Any(buffer => buffer.CountUnit != "items" || buffer.UnitsPerItem != 1 || buffer.Count < 0))
+            return false;
+
+        if (host.Buffers.All(buffer => buffer.Count == 0 && buffer.Inc == 0))
+            return true;
+
+        return target == StorageDeliverySupply && state.FilterItemId == filterItemId
             && host.Buffers.Any(buffer => buffer.Count > 0)
-            && host.Buffers.All(buffer => buffer.CountUnit == "items" && buffer.UnitsPerItem == 1
-                && (buffer.Count == 0 || buffer.Count > 0 && buffer.ItemId == filterItemId));
+            && host.Buffers.All(buffer => buffer.Count == 0 || buffer.ItemId == filterItemId);
     }
 
     public static bool HasExclusiveParameters(PrepareConfigureBuildingRequest request)
