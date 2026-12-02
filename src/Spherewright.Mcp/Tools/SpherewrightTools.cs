@@ -186,7 +186,7 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Lists an immutable bounded snapshot of local veins and hand-harvestable vegetation. The opaque cursor is bound to session, planet, filters, page size, and expiry.")]
+    [Description("Lists an immutable bounded snapshot of local veins and hand-harvestable vegetation. Vegetation yield counts use the live plant and runtime prototype and describe each successful roll. The opaque cursor is bound to session, planet, filters, page size, and expiry.")]
     public static async Task<CallToolResult> ListResourceNodesAsync(
         [Description("Injected authenticated bridge client.")] IBridgeClient bridgeClient,
         [Description("Current session ID returned by spherewright_get_session_state.")] string sessionId,

@@ -3139,12 +3139,19 @@ internal sealed partial class GameStateReader
             Math.Min(miningCounts.Length, miningChances.Length));
         for (var index = 0; index < yieldCount; index++)
         {
+            var count = VegetationYieldPolicy.ItemCount(vegetation.original, vegetation.scl.y, miningCounts[index], index);
+            var chance = miningChances[index];
+            if (count <= 0 || !(chance > 0f)) continue;
+
+            var item = LDB.items.Select(miningItems[index]);
+            if (item is null) continue;
+
             snapshot.Yields.Add(new ResourceYieldSnapshot
             {
-                ItemId = miningItems[index],
-                Name = GetItemName(miningItems[index]),
-                Count = miningCounts[index],
-                Chance = miningChances[index],
+                ItemId = item.ID,
+                Name = item.name ?? string.Empty,
+                Count = count,
+                Chance = chance,
             });
         }
 
