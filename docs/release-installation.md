@@ -4,6 +4,8 @@
 
 ## Choose a version and layout
 
+If you opened this guide inside an extracted Windows manual package, use the version, source commit and compatibility fields in that package's `manifest.json`. Verify the ZIP against its matching SHA-256 record and run the included `install.ps1`.
+
 For a direct Windows x64 installation, use [Spherewright v0.6.0 (Ascension)](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0). It supports DSP `0.10.35.29151` and BepInEx `5.4.17`.
 
 - [Download the v0.6.0 Windows x64 manual ZIP](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.0/Spherewright-0.6.0-win-x64.zip), then follow the manual package steps below.
@@ -40,11 +42,21 @@ Reinstalling the same MCP version requires `-Force`; this does not bypass integr
 
 Copy the `mcpExecutable` path from the installer output. Use it in the connection check below.
 
+## Upgrade and uninstall
+
+1. Save normally, exit DSP and stop the MCP host. Keep a backup of the owned save, its protected ticket replicas and Journal, and the active Plugin and MCP paths from the previous installer result.
+2. For an upgrade, verify and extract the intended ZIP, then run its installer. Use the newly reported `mcpExecutable` in the MCP host and perform the connection check below. Keep the previous backup until the new version and save recovery have been verified.
+3. If the installer reports a pending operation, use its recorded targets and operation ID with the recovery preview. [Manual installation recovery](installation-recovery.md)
+
+To uninstall a manual installation, use the `pluginInstalledTo` and `mcpInstalledTo` paths from its installer result. With DSP and MCP stopped, move those two Spherewright payload directories into a backup location outside the BepInEx plug-in tree. Keep the moved `runtime-handoff` directory with the save and Journal backup so it can be restored to the original installation path if required. Keep DSP, BepInEx and the other plug-ins in place. Remove or disable the corresponding MCP registration in the host. In Codex CLI, use `codex mcp remove spherewright` if that was the registered name.
+
+For a managed installation, select the same Dyson Sphere Program profile and use the manager's update or uninstall action for `Arcueid_77-Spherewright`. Keep the save and protected state backup, and update or remove the MCP registration for that profile.
+
 ## Thunderstore layout
 
 Use the standard Thunderstore layout with the Plugin and matching single-file MCP together. The cited local standard-layout checks do not certify a separate Mod Manager/r2modman profile; verify the selected profile's actual components and MCP path.
 
-In your Dyson Sphere Program profile, install version `0.6.0` with its declared `xiaoye97-BepInEx-5.4.17` dependency. Locate the matching executable inside that profile.
+In your Dyson Sphere Program profile, install the selected package version with its declared `xiaoye97-BepInEx-5.4.17` dependency. Locate the matching executable inside that profile.
 
 ```text
 BepInEx/plugins/Arcueid_77-Spherewright/Spherewright.Mcp.exe
@@ -65,7 +77,7 @@ codex mcp list
 Other MCP hosts can use the same executable as a local stdio server with no arguments. Keep the runtime descriptor, tokens and save identity out of the command line.
 
 1. Open a Codex session with the server enabled. Read `spherewright://agent/playbooks/opening-movement-v1`. The MCP serves this guide even when DSP is closed.
-2. Start modded DSP and wait for the main menu. Ask Codex to call `spherewright_get_status`. A successful reply reports the connected Plugin and game versions. Check for Spherewright `0.6.0` and DSP `0.10.35.29151`. This check works with the default read-only settings.
+2. Start modded DSP and wait for the main menu. Ask Codex to call `spherewright_get_status`. Compare the reported Plugin and game versions with the selected package's manifest. This check works with the default read-only settings.
 3. If the guide opens but the status call fails, compare the executable path with the installation or manager profile that launched DSP. Use the error code and recovery message from that call.
 
 ## Begin a session

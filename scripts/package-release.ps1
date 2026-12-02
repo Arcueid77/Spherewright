@@ -175,6 +175,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $packageRoot $guide.target), $packagedText, [Text.UTF8Encoding]::new($false))
     }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\agent-playbook.md') -Destination (Join-Path $packageRoot 'AGENT-PLAYBOOK.md')
+    Copy-Item -LiteralPath (Join-Path $repoRoot "packaging\thunderstore\changelog\$Version.md") -Destination (Join-Path $packageRoot 'CHANGELOG.md')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $packageRoot 'LICENSE')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE.zh-CN.md') -Destination (Join-Path $packageRoot 'LICENSE.zh-CN.md')
 

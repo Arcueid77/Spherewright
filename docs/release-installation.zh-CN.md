@@ -4,6 +4,8 @@
 
 ## 选择版本与包布局
 
+若本指南来自已解压的 Windows 手动包，以同目录 `manifest.json` 记载的版本、源码提交和兼容信息为准。用对应的 SHA-256 核对 ZIP，再运行包内 `install.ps1`。
+
 Windows x64 直接安装推荐 [Spherewright v0.6.0（Ascension）](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0)，支持 DSP `0.10.35.29151` 和 BepInEx `5.4.17`。
 
 - [下载 v0.6.0 Windows x64 手动安装包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.0/Spherewright-0.6.0-win-x64.zip)，然后按下方「手动包」安装。
@@ -40,11 +42,21 @@ $dspDir = Read-Host 'Exact DSP installation directory'
 
 复制安装器输出的 `mcpExecutable` 完整路径，在下方连接检查中使用。
 
+## 升级与卸载
+
+1. 正常保存并退出 DSP，停止 MCP 宿主。备份自有存档、受保护的票据副本和 Journal，保留上次安装结果中的 Plugin 与 MCP 路径。
+2. 升级时核验目标 ZIP 并完整解压，运行其中的安装器。在 MCP 宿主改用新结果中的 `mcpExecutable`，再按下文核对连接。验证新版本及存档恢复后，再处理旧备份。
+3. 若安装器报告待恢复操作，使用其记录的目标路径和操作 ID 运行恢复预览。[手动安装恢复](installation-recovery.zh-CN.md)
+
+卸载手动包时，以安装结果的 `pluginInstalledTo` 和 `mcpInstalledTo` 为准。停止 DSP 与 MCP 后，将这两处 Spherewright 程序目录移到 BepInEx 插件树外的备份位置。把随目录移动的 `runtime-handoff` 与存档及 Journal 备份一起保存，便于需要时恢复到原安装路径。保留 DSP、BepInEx 和其他插件。删除或停用宿主中对应的 MCP 注册。若 Codex CLI 中登记的名称是 `spherewright`，可运行 `codex mcp remove spherewright`。
+
+由 Mod 管理器安装时，选择同一《戴森球计划》profile，并由管理器更新或卸载 `Arcueid_77-Spherewright`。保留存档和受保护状态的备份，同步更新或移除该 profile 的 MCP 注册。
+
 ## Thunderstore 布局
 
 使用标准 Thunderstore 布局，Plugin 与配套单文件 MCP 一同安装。引用的本机标准布局检查不证明独立 Mod Manager/r2modman profile；应核对选定 profile 的实际组件和 MCP 路径。
 
-在《戴森球计划》的目标 profile 中安装 `0.6.0` 和声明的依赖 `xiaoye97-BepInEx-5.4.17`，然后在这个 profile 中找到配套的可执行文件。
+在《戴森球计划》的目标 profile 中安装所选版本及其声明的依赖 `xiaoye97-BepInEx-5.4.17`，然后在这个 profile 中找到配套的可执行文件。
 
 ```text
 BepInEx/plugins/Arcueid_77-Spherewright/Spherewright.Mcp.exe
@@ -65,7 +77,7 @@ codex mcp list
 其他 MCP 客户端也可将该程序注册为本地 stdio 服务，参数留空。运行时描述文件、令牌和存档身份请保存在本机受保护的位置。
 
 1. 新开已启用该服务的 Codex 会话，读取 `spherewright://agent/playbooks/opening-movement-v1`。游戏关闭时，MCP 也能提供这份指南。
-2. 启动带 Mod 的 DSP 并等到主菜单，让 Codex 调用 `spherewright_get_status`。成功回执会列出已连接的 Plugin 和游戏版本，应分别为 Spherewright `0.6.0` 和 DSP `0.10.35.29151`。这一步使用默认只读设置即可。
+2. 启动带 Mod 的 DSP 并等到主菜单，让 Codex 调用 `spherewright_get_status`。将回执中的 Plugin 和游戏版本与所选包的清单核对。使用默认只读设置即可。
 3. 如果能读取指南但状态调用失败，核对 MCP 程序路径是否属于启动游戏的安装目录或管理器 profile，再查看该次调用返回的错误码和恢复提示。
 
 ## 开始会话
