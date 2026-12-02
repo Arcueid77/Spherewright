@@ -5,6 +5,17 @@ namespace Spherewright.Bridge.Core.Tests;
 
 public sealed class InterplanetaryFlightPathAvoidanceTests
 {
+    [Theory]
+    [InlineData(1000d, 1000d)]
+    [InlineData(-1000d, 0d)]
+    public void DepartureClearanceEndsAtTheSelectedAimPoint(double targetFromOrigin, double expectedClearance)
+    {
+        var player = new FlightPathPoint(2900d, 0d, 0d);
+        var target = new FlightPathPoint(targetFromOrigin, 0d, 0d);
+
+        Assert.Equal(expectedClearance, InterplanetaryFlightPathAvoidance.DistanceToSegment(default, player, target));
+    }
+
     [Fact]
     public void TryCreateDetour_ObservedBlockedMoonGeometry_AvoidsGasGiant()
     {

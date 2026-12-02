@@ -163,7 +163,7 @@ public static class InterplanetaryFlightPathAvoidance
             : new FlightPathPoint(0d, 1d, 0d);
     }
 
-    private static double DistanceToSegment(
+    public static double DistanceToSegment(
         FlightPathPoint point,
         FlightPathPoint segmentStart,
         FlightPathPoint segmentEnd)

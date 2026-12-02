@@ -1025,11 +1025,13 @@ internal sealed partial class NormalGameActionCoordinator
             ? (Vector3)(toNavigationTarget / toNavigationTarget.magnitude)
             : outward;
         var inwardProjection = Vector3.Dot(destinationDirection, outward);
-        var closestApproach = inwardProjection < 0f
-            ? centerDistance * Math.Sqrt(Math.Max(0d, 1d - inwardProjection * inwardProjection))
-            : double.MaxValue;
+        var targetFromOrigin = navigationTarget - origin.uPosition;
         var lineOfSightBlocked = inwardProjection < 0f
-                                 && closestApproach < origin.realRadius + 100d;
+                                 && InterplanetaryFlightPathAvoidance.DistanceToSegment(
+                                     default,
+                                     new FlightPathPoint(fromOrigin.x, fromOrigin.y, fromOrigin.z),
+                                     new FlightPathPoint(targetFromOrigin.x, targetFromOrigin.y, targetFromOrigin.z))
+                                 < origin.realRadius + 100d;
         if (surfaceDistance >= 500d && !lineOfSightBlocked)
         {
             relativeSpeed = 0d;
