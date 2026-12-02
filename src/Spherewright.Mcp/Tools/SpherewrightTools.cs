@@ -1401,7 +1401,7 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description("Binds an inspected vein or vegetation node plus current player state and budgets its runtime manual-mining yield without changing the world.")]
+    [Description("Binds an inspected vein or vegetation node and the current player state. The prepared approach uses the Native resource and player body radii and is returned in plannedPosition. Yield and movement still require the original terminal and Native readback.")]
     public static async Task<CallToolResult> PrepareHarvestAsync(
         IBridgeClient bridgeClient,
         string sessionId,

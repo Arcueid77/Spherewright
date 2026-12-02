@@ -6,6 +6,29 @@ namespace Spherewright.Bridge.Core.Tests;
 
 public sealed class HarvestApproachProgressWatchdogTests
 {
+    [Theory]
+    [InlineData(0.2f, 0.5f, 1.3f)]
+    [InlineData(1.75f, 0.5f, 2.85f)]
+    [InlineData(null, 0.5f, 1.6f)]
+    public void StandingDistanceMatchesNativeResourceAndBodyRadii(float? resourceRadius, float bodyRadius, float expected)
+    {
+        var result = HarvestApproachPolicy.StandingDistance(resourceRadius, bodyRadius);
+
+        Assert.NotNull(result);
+        Assert.Equal(expected, result.Value, precision: 5);
+    }
+
+    [Theory]
+    [InlineData(1.2f, null)]
+    [InlineData(-1f, 0.5f)]
+    [InlineData(float.NaN, 0.5f)]
+    [InlineData(1f, float.PositiveInfinity)]
+    [InlineData(float.MaxValue, float.MaxValue)]
+    public void InvalidNativeDimensionsDoNotProduceAnApproach(float? resourceRadius, float? bodyRadius)
+    {
+        Assert.Null(HarvestApproachPolicy.StandingDistance(resourceRadius, bodyRadius));
+    }
+
     [Fact]
     public void Observe_FlagsPositionStallAt180TicksWhenApproachDoesNotMove()
     {

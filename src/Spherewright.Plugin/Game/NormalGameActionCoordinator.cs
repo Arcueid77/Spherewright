@@ -221,6 +221,11 @@ internal sealed partial class NormalGameActionCoordinator
             return InvalidPlan("The selected runtime resource has no normal manual-harvest yield.");
         }
 
+        if (NativeHarvestStandingDistance(resource, GameMain.mainPlayer) is not { } standingDistance)
+        {
+            return NotReadyPlan("The Native mining radius or player control radius is unavailable.");
+        }
+
         var playerActionHash = CanonicalStateHash.PlayerAction(player);
         var expectedHash = CanonicalStateHash.Combine(
             NormalActionKinds.Harvest,
@@ -228,14 +233,16 @@ internal sealed partial class NormalGameActionCoordinator
             request.PlanetId,
             resource.StateHash,
             playerActionHash,
-            request.RequestedYieldCount);
+            request.RequestedYieldCount,
+            standingDistance);
         var payload = NormalActionPlanPayload.Harvest(
             _sessions.SessionId!,
             request.PlanetId,
             expectedHash,
             playerActionHash,
             resource,
-            request.RequestedYieldCount);
+            request.RequestedYieldCount,
+            standingDistance);
         var result = AddPreparedPlan(
             payload,
             common.Session!,
@@ -244,6 +251,8 @@ internal sealed partial class NormalGameActionCoordinator
         if (result.Success && result.Value is not null)
         {
             result.Value.EstimatedDistance = resource.DistanceFromPlayer;
+            result.Value.PlannedPosition = Snapshot(CalculateMiningApproach(
+                ToVector(player.Position), payload.TargetPosition, standingDistance));
             foreach (var yield in resource.Yields)
             {
                 result.Value.ItemBudget.Add(new ActionItemBudget
@@ -843,7 +852,7 @@ internal sealed partial class NormalGameActionCoordinator
                 var objectType = plan.ResourceKind == ResourceNodeKinds.Vein
                     ? EObjectType.Vein
                     : EObjectType.Vegetable;
-                var approach = CalculateMiningApproach(player.position, plan.TargetPosition);
+                var approach = CalculateMiningApproach(player.position, plan.TargetPosition, plan.HarvestStandingDistance);
                 action.HarvestApproach = approach;
                 action.HarvestApproachProgress = new HarvestApproachProgressWatchdog(
                     GameMain.gameTick,
@@ -1488,8 +1497,9 @@ internal sealed partial class NormalGameActionCoordinator
 
                 return string.Equals(resource.Value.StateHash, plan.ResourceStateHash, StringComparison.Ordinal)
                     && string.Equals(CanonicalStateHash.PlayerAction(harvestPlayer.Value), plan.PlayerStateHash, StringComparison.Ordinal)
+                    && NativeHarvestStandingDistance(resource.Value, GameMain.mainPlayer) == plan.HarvestStandingDistance
                     ? null
-                    : Stale("Player or bound resource state changed after prepare.");
+                    : Stale("Player, bound resource or Native mining radius changed after prepare.");
             case NormalActionKinds.SelectResearch:
                 var progression = _reader.GetProgressionStateOnMainThread(
                     plan.SessionId,
@@ -2528,15 +2538,18 @@ internal sealed partial class NormalGameActionCoordinator
         }
     }
 
-    private static Vector3 CalculateMiningApproach(Vector3 playerPosition, Vector3 objectPosition)
+    private static float? NativeHarvestStandingDistance(ResourceNodeSnapshot resource, Player? player)
     {
-        var offsetDirection = objectPosition - playerPosition;
-        if (offsetDirection.sqrMagnitude < 0.01f)
-        {
-            return objectPosition;
-        }
+        // RaycastLogic uses the runtime CircleRadius for both kinds of resource.
+        var resourceRadius = resource.Kind == ResourceNodeKinds.Vein
+            ? LDB.veins.Select(resource.ProtoId)?.CircleRadius
+            : LDB.veges.Select(resource.ProtoId)?.CircleRadius;
+        return HarvestApproachPolicy.StandingDistance(resourceRadius, player?.controller?.actionRts?.bodyRadius);
+    }
 
-        var target = objectPosition - offsetDirection.normalized * 1.2f;
+    private static Vector3 CalculateMiningApproach(Vector3 playerPosition, Vector3 objectPosition, float standingDistance)
+    {
+        var target = objectPosition - (objectPosition - playerPosition).normalized * standingDistance;
         return target.normalized * objectPosition.magnitude;
     }
 
@@ -2708,6 +2721,7 @@ internal sealed partial class NormalGameActionCoordinator
         public string ResourceKind { get; private set; } = string.Empty;
         public int ResourceNodeId { get; private set; }
         public int ResourceRemaining { get; private set; }
+        public float HarvestStandingDistance { get; private set; }
         public List<int> YieldItemIds { get; } = new List<int>();
         public int RecipeId { get; private set; }
         public int TechId { get; private set; }
@@ -2805,7 +2819,8 @@ internal sealed partial class NormalGameActionCoordinator
             string expectedStateHash,
             string playerStateHash,
             ResourceNodeSnapshot resource,
-            int count)
+            int count,
+            float standingDistance)
         {
             var result = new NormalActionPlanPayload
             {
@@ -2820,6 +2835,7 @@ internal sealed partial class NormalGameActionCoordinator
                 ResourceKind = resource.Kind,
                 ResourceNodeId = resource.NodeId,
                 ResourceRemaining = resource.RemainingAmount,
+                HarvestStandingDistance = standingDistance,
                 Count = count,
             };
             result.YieldItemIds.AddRange(resource.Yields.Select(yield => yield.ItemId));

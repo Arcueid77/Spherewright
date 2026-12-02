@@ -147,7 +147,7 @@ For an empty native warper chamber, use `spherewright_prepare_supply_mecha_warpe
 
 `prepare_move` validates a target, not clearance; `prepare_harvest` does not prove its approach corridor. Put an observed obstruction behind the player using a bounded tangent waypoint before harvest.
 
-A harvest approach uses the same bounded **180/600 game-tick** progress windows until native approach or yield/node reduction. Do not call ordinary stationary mining a stall; pause while starved, reset it after recovery, and retain a real terminal stall rather than replaying, teleporting, or pathfinding.
+Harvest preparation reports the Native standing point in `plannedPosition`. It uses the live resource radius and the RTS player body radius plus the Native spacing of 0.6 m. The approach uses the same bounded **180/600 game-tick** progress windows until Native arrival, yield, or node reduction. Do not call ordinary stationary mining a stall; pause while starved, reset it after recovery, and retain a real terminal stall rather than replaying, teleporting, or pathfinding.
 
 `prepare_move.surfacePreview` is advisory shortest-arc evidence (≤64 m/65 samples/130 rays), not native pathfinding or route clearance. Partial/unavailable/absent evidence is unknown, never dry ground. A positive does not predict the controller or clear between samples. Require actual stable Walk/low speed/energy after terminal.
 
