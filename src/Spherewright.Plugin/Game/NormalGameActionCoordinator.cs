@@ -950,6 +950,11 @@ internal sealed partial class NormalGameActionCoordinator
                     ExecutePowerExchangerMode(action);
                     break;
                 }
+                if (DistributorStorageModePolicy.TargetMode(plan.ConfigureMode).HasValue)
+                {
+                    ExecuteDistributorStorageMode(action);
+                    break;
+                }
                 if (plan.ConfigureMode == BuildingConfigurationModes.ReverseBeltPath)
                 {
                     ExecuteBeltReversal(action);
@@ -1563,6 +1568,8 @@ internal sealed partial class NormalGameActionCoordinator
                     return RevalidateRayReceiverModeOnMainThread(plan);
                 if (PowerExchangerModePolicy.TargetState(plan.ConfigureMode).HasValue)
                     return RevalidatePowerExchangerMode(plan);
+                if (DistributorStorageModePolicy.TargetMode(plan.ConfigureMode).HasValue)
+                    return RevalidateDistributorStorageMode(plan, out _);
                 var configureSnapshot = _reader.InspectFactoryEntityOnMainThread(
                     plan.SessionId,
                     new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.EntityId });

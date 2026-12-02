@@ -124,9 +124,11 @@ internal sealed partial class NormalGameActionCoordinator
     }
 
     private static bool SameDistributorBinding(DistributorCourierBinding before, DistributorCourierBinding after)
+        => SameNativeDistributor(before, after) && before.Stack.StateHash == after.Stack.StateHash;
+
+    private static bool SameNativeDistributor(DistributorCourierBinding before, DistributorCourierBinding after)
         => ReferenceEquals(before.Factory, after.Factory) && ReferenceEquals(before.Player, after.Player)
-           && ReferenceEquals(before.Package, after.Package) && ReferenceEquals(before.Distributor, after.Distributor)
-           && before.Stack.StateHash == after.Stack.StateHash;
+           && ReferenceEquals(before.Package, after.Package) && ReferenceEquals(before.Distributor, after.Distributor);
 
     private void ExecuteDistributorCourierSupply(ActionRecord action)
     {

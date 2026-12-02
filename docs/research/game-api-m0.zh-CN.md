@@ -58,3 +58,5 @@ Plugin 在主线程保留 `AddTask(int,int)` 返回的准确原任务并捕获�
 依据为 DSP `0.10.35.29151`，Assembly-CSharp SHA-256 `EF314425DADE51F529F184F07BE136CD3C2660A6A81515603C7226FBE7AB1D8C`。`UIDispenserWindow.OnCourierAutoReplenishButtonClick(int)` 启用普通选项，由 `ReplenishItemsIfNeeded(int)` 调用 `PlanetFactory.EntityAutoReplenishIfNeeded(int, Vector2, bool)`。配送器分支从 `workCourierDatas.Length` 扣除空闲和运行数量，经 `StorageComponent.TakeTailItems` 从背包取相应上限内的 5003，并将实取数量计入空闲运输机。同一工厂方法对带运输站组件的目标也处理运输站装备。
 
 Plugin 只绑定一台本地 2107，要求仓库附件连接双向一致且没有运输站组件。仅接受零增产点的准确原生补入量，单次调用工厂方法，并在 finally 恢复原自动补充设置。同 tick 核对背包扣减、空闲数量增加及运行运输机、货物、仓库存货和原设置的保全。派出与抵达由普通模拟另行观察。
+
+同一程序集的 `UIDispenserWindow.UIToValue(DispenserComponent)` 使用 `PlanetTransport.SetDispenserFilter(int, int)` 和 `SetDispenserStorageDeliveryMode(int, EStorageDeliveryMode)`。枚举为 None 0、Supply 1、Demand 2。两个方法都调用 `RefreshDispenserTraffic(int)`，其 `DispenserComponent.OnRematchPairs(PlanetFactory, DispenserComponent[], int, int)` 能取消或返航已有相关订单。普通仓间配置只在没有该类订单时提交，同 tick 保全原生背包和仓库内容，保持玩家配送模式。

@@ -553,6 +553,8 @@ Native Import 可将 double 宇宙坐标逆投影为 float 本地位置；普通
 
 为物流配送器补入配送运输机时，读取已建成的 2107 及其完整的 `stack` 附件观测。用 `player-to-distributor-couriers`，将配送器实体 ID 填入 `storageEntityId`，物品填 5003，并提供新鲜玩家哈希及 `stack.stateHash` 作为 `expectedStorageStateHash`。数量等于零增产点的随身运输机和 `courierCapacity - idleCouriers - workingCouriers` 两者中的较小值。核对绑定的 `distributorCourierSupply` 方案后提交一次，从同 tick 结果核对空闲运输机增加和背包扣减。配送器原设置和仓库存货保留。实际配送以运输机派出和货物抵达为凭据。
 
+开通仓到仓配送时，读取两端已建成的配送器堆叠，用同一已解锁物品作为筛选。供方准备 `logistics-distributor-storage-supply`，需方准备 `logistics-distributor-storage-demand`。使用 `recipeId=0`，将货物填入 `filterItemId`，并将新鲜 `stack.stateHash` 用作 `expectedFactoryStateHash`。逐笔核对 `plannedDistributorStorageMode`。这些模式适用于只参与仓间配送且无受影响配送订单的配送器。对应的 `logistics-distributor-storage-off` 使用 `filterItemId=0` 清除空闲的仓间设置。再补运输机，核查原仓物料、目标容量、供电、派遣和实物抵达。
+
 同一已封存最小连接还可接管恰好两台已付料/完成的2203风机。必须绑定两份原回执、同物品旧实体归属、全部发电机/电塔/电网、所有原实体及当前真实无人机闲置。只保留绑定矿机的1013输出、上限100的被动供应槽，以及完整解码且无增产点的1013传送带货物。其他发电源、充电设施、蓄电器、能量交换器、异物、额外实体和未完工工作仍排除。该入口只读完整已存运行矿场，不授施工、能量或新航程资源；保留实际原生供电和运输测量，不把目录中的四舍五入估计当成已经提供的电量。
 
 ## 外星工厂分段保全

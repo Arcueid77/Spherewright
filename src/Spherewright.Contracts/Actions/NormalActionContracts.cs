@@ -67,6 +67,9 @@ public static class LogisticsFleetItemIds
 public static class BuildingConfigurationModes
 {
     public const string ReverseBeltPath = "reverse-belt-path";
+    public const string DistributorStorageSupply = "logistics-distributor-storage-supply";
+    public const string DistributorStorageDemand = "logistics-distributor-storage-demand";
+    public const string DistributorStorageOff = "logistics-distributor-storage-off";
     public const string Production = "production";
     public const string Research = "research";
     public const string SorterFilter = "sorter-filter";
@@ -427,6 +430,7 @@ public sealed class PreparedNormalAction
     public GeneratorColdStartFuelPlan? GeneratorColdStartFuel { get; set; }
     public AssemblerInputPlan? AssemblerInput { get; set; }
     public DistributorCourierSupplyPlan? DistributorCourierSupply { get; set; }
+    public DistributorStorageModePlan? PlannedDistributorStorageMode { get; set; }
     public ProductionResetPlan? ProductionReset { get; set; }
     public VoyagerMechaWorkSnapshot? VoyagerMechaWork { get; set; }
 
@@ -556,6 +560,16 @@ public sealed class DistributorCourierSupplyPlan
     public int CourierCapacity { get; set; }
     public string StackStateHash { get; set; } = string.Empty;
     public string NativeOperation { get; set; } = string.Empty;
+}
+
+public sealed class DistributorStorageModePlan
+{
+    public int EvidenceVersion { get; set; }
+    public int EntityId { get; set; }
+    public int ComponentId { get; set; }
+    public int StorageMode { get; set; }
+    public int FilterItemId { get; set; }
+    public string StackStateHash { get; set; } = string.Empty;
 }
 
 public sealed class ProductionResetPlan
