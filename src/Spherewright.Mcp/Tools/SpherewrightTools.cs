@@ -862,7 +862,7 @@ public static partial class SpherewrightTools
         int itemId,
         int count,
         string expectedPlayerStateHash,
-        string expectedStorageStateHash,
+        [Description("Fresh target hash. For player-to-assembler-input, prefer the inspected configurationStateHash.")] string expectedStorageStateHash,
         int stateHashVersion = 1,
         CancellationToken cancellationToken = default)
     {

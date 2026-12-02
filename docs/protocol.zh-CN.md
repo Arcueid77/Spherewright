@@ -432,7 +432,7 @@ Sorter-filter 绑定根配置及手持货物，支持无货 Returning 或普通 
 
 物流站 storage 通过 `SetStationStorage` 配置无未完成订单的槽位；已配置槽的数量和增产点均为零时可更换物品，同物品设置保留库存。belt 可选择或更换已连接且没有待处理端口货物的输出，带上原有货物保留；charge 采用精确原生范围、3 MW 步进。机队转移保留全部其他状态。转移移动真实库存，补燃料用 `AutoReplenishFuel` 和数量、增产点守恒，保存用内部主身份、`SaveCurrentGame`。
 
-`player-to-assembler-input` 绑定准确本地制造台、当前配方输入及随身 1–100 个物品，以字节安全分批通过原生 `PlanetFactory.InsertInto` 转入。同 tick 结果核对背包扣减与输入增加等量、增产点以及其他背包/设备缓冲保全；后续加工和自动运输另行观察。
+`player-to-assembler-input` 绑定准确本地制造台、当前配方输入及随身 1–100 个物品，以字节安全分批通过原生 `PlanetFactory.InsertInto` 转入。`expectedStorageStateHash` 优先使用设备实读的 `configurationStateHash`。原有完整 `stateHash` 在准备时仍匹配即可使用。提交重新核对方案中的配方、连接及缓冲等配置，允许原生加工进度继续推进。同 tick 回执核对背包扣减与输入增加等量、增产点及其他背包和设备物料保全。后续加工和自动运输另行观察。
 
 `player-to-distributor-couriers` 接受物品 5003，数量是施工可达范围内一台已附着 2107 的准确原生补入量。`storageEntityId` 指配送器实体，`expectedStorageStateHash` 使用完整 `stack.stateHash`。版本 1 的 `distributorCourierSupply` 方案绑定堆叠、空闲与运行数量、容量和扣减量。提交调用一次原生 `PlanetFactory.EntityAutoReplenishIfNeeded`，并恢复原自动补充设置。`beforeTargetAmount` 和 `afterTargetAmount` 为前后空闲运输机数量，`itemDeltas` 记录等量背包扣减。提交同 tick 保全仓库存货、运行中的运输机和货物。
 

@@ -1,4 +1,5 @@
 using Spherewright.Contracts.Actions;
+using Spherewright.Contracts.Factory;
 
 namespace Spherewright.Bridge.Core.Factory;
 
@@ -6,6 +7,13 @@ public static class AssemblerInputPolicy
 {
     public const int EvidenceVersion = 1;
     public const string NativeOperation = "PlanetFactory.InsertInto";
+
+    public static string? ResolveInspectedConfigurationHash(FactoryEntitySnapshot assembler, string expectedHash)
+    {
+        var configurationHash = assembler.ConfigurationStateHash;
+        if (string.IsNullOrEmpty(expectedHash) || string.IsNullOrEmpty(configurationHash)) return null;
+        return expectedHash == configurationHash || expectedHash == assembler.StateHash ? configurationHash : null;
+    }
 
     // Native byte arguments are supplied in chunks of at most 25 items, each
     // carrying up to ten proliferator points per item without truncation.

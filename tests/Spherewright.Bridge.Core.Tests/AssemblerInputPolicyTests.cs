@@ -1,5 +1,7 @@
 using Spherewright.Bridge.Core.Factory;
+using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Actions;
+using Spherewright.Contracts.Factory;
 using Xunit;
 
 namespace Spherewright.Bridge.Core.Tests;
@@ -20,6 +22,38 @@ public sealed class AssemblerInputPolicyTests
         Assert.False(AssemblerInputPolicy.CanInsert(1404,10,10,0,0,true,true,false,true,true));
         Assert.False(AssemblerInputPolicy.CanInsert(1404,10,10,0,0,true,true,true,true,false));
         Assert.False(AssemblerInputPolicy.CanInsert(1404,1,1,int.MaxValue,0,true,true,true,true,true));
+    }
+
+    [Fact]
+    public void WorkingAssemblerAcceptsUnchangedConfigurationAcrossProgressTicks()
+    {
+        var device = new FactoryEntitySnapshot
+        {
+            ObjectKind = FactoryObjectKinds.Entity,
+            ObjectId = 987,
+            ComponentKind = "assembler",
+            ItemId = 2310,
+            RecipeId = 104,
+            IsWorking = true,
+            Progress = 120,
+            Buffers = new() { new() { Role = "input", ItemId = 1121, Count = 20 } },
+        };
+        device.StateHash = CanonicalStateHash.Factory(device);
+        device.ConfigurationStateHash = CanonicalStateHash.FactoryConfiguration(device);
+        var inspectedState = device.StateHash;
+        var inspectedConfiguration = device.ConfigurationStateHash;
+        Assert.Equal(inspectedConfiguration, AssemblerInputPolicy.ResolveInspectedConfigurationHash(device, inspectedState));
+
+        device.Progress += 10;
+        device.StateHash = CanonicalStateHash.Factory(device);
+        device.ConfigurationStateHash = CanonicalStateHash.FactoryConfiguration(device);
+        Assert.Null(AssemblerInputPolicy.ResolveInspectedConfigurationHash(device, inspectedState));
+        Assert.Equal(inspectedConfiguration, AssemblerInputPolicy.ResolveInspectedConfigurationHash(device, inspectedConfiguration));
+
+        device.Buffers[0].Count--;
+        device.StateHash = CanonicalStateHash.Factory(device);
+        device.ConfigurationStateHash = CanonicalStateHash.FactoryConfiguration(device);
+        Assert.Null(AssemblerInputPolicy.ResolveInspectedConfigurationHash(device, inspectedConfiguration));
     }
 
     [Fact]

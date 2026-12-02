@@ -75,7 +75,8 @@ internal sealed partial class NormalGameActionCoordinator
         var entity = _reader.InspectFactoryEntityOnMainThread(sessionId, new InspectFactoryEntityRequest { PlanetId = request.PlanetId, ObjectId = request.StorageEntityId });
         if (!player.Success || player.Value is null) return GameCallResult<PreparedNormalAction>.Failed(player.Error!);
         if (!entity.Success || entity.Value is null) return GameCallResult<PreparedNormalAction>.Failed(entity.Error!);
-        if (player.Value.StateHash != request.ExpectedPlayerStateHash || entity.Value.StateHash != request.ExpectedStorageStateHash)
+        var configurationHash = AssemblerInputPolicy.ResolveInspectedConfigurationHash(entity.Value, request.ExpectedStorageStateHash);
+        if (player.Value.StateHash != request.ExpectedPlayerStateHash || configurationHash is null)
             return StalePlan("Player or exact assembler changed after inspection.");
         var factory = GameMain.localPlanet?.factory; var livePlayer = GameMain.mainPlayer;
         if (factory is null || livePlayer is null) return NotReadyPlan("The current owned factory/player is unavailable.");
@@ -84,9 +85,9 @@ internal sealed partial class NormalGameActionCoordinator
         if (blocker is not null) return StalePlan(blocker);
         var playerHash = CanonicalStateHash.PlayerAction(player.Value);
         var hash = CanonicalStateHash.Combine("assembler-input-v1", _sessions.SessionId, request.PlanetId, playerHash,
-            entity.Value.StateHash, request.StorageEntityId, request.Direction, request.ItemId, request.Count, recipe, before);
+            configurationHash, request.StorageEntityId, request.Direction, request.ItemId, request.Count, recipe, before);
         var payload = NormalActionPlanPayload.Transfer(_sessions.SessionId!, request.PlanetId, hash, playerHash,
-            entity.Value.StateHash, request.StorageEntityId, request.Direction, request.ItemId, request.Count);
+            configurationHash, request.StorageEntityId, request.Direction, request.ItemId, request.Count);
         payload.AssemblerInput = binding;
         var prepared = AddPreparedPlan(payload, common.Session!, 1,
             "Normal package removal and Native assembler insertion preserve item count and proliferator points at the same tick; later processing is separate.");
@@ -112,7 +113,8 @@ internal sealed partial class NormalGameActionCoordinator
         var entity = _reader.InspectFactoryEntityOnMainThread(plan.SessionId, new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.TransferStorageEntityId });
         if (!currentPlayer.Success || currentPlayer.Value is null) return currentPlayer.Error;
         if (!entity.Success || entity.Value is null) return entity.Error;
-        if (CanonicalStateHash.PlayerAction(currentPlayer.Value) != plan.PlayerStateHash || entity.Value.StateHash != plan.TransferStorageStateHash)
+        if (CanonicalStateHash.PlayerAction(currentPlayer.Value) != plan.PlayerStateHash
+            || entity.Value.ConfigurationStateHash != plan.TransferStorageStateHash)
             return Stale("assembler_input_inventory_or_device_changed");
         var blocker = CaptureAssemblerInput(player, factory, plan.TransferStorageEntityId, plan.TransferItemId, plan.Count,
             out var fresh, out _, out _, out _);

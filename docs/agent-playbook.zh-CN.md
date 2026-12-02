@@ -551,7 +551,7 @@ Native Import 可将 double 宇宙坐标逆投影为 float 本地位置；普通
 
 物流站存储槽的数量和增产点均为零、没有未完成订单时，可改选其他已解锁物品；仅有物品配置不表示槽内有库存。改用前应检查引用该槽的输出口和下游货物。
 
-少量手动供料可使用 `player-to-assembler-input`，将随身的 1–100 个物品转入制造台当前配方的准确输入。检查玩家和设备，确认匹配的 `assemblerInput` 方案并提交一次，以同 tick 的背包与输入守恒结果核对；后续加工另行观察。增产点随物品转移，这不代表自动供料线已经建成。
+少量手动供料可使用 `player-to-assembler-input`，将随身的 1–100 个物品转入制造台当前配方的准确输入。读取玩家和设备，将设备的 `configurationStateHash` 填入 `expectedStorageStateHash`，准备期间设备可以继续加工。配方、连接或缓冲发生变化时重新读取。核对 `assemblerInput` 方案后提交一次，验证同 tick 的物品与增产点守恒。后续加工及自动供料另行观察。
 
 为物流配送器补入配送运输机时，读取已建成的 2107 及其完整的 `stack` 附件观测。用 `player-to-distributor-couriers`，将配送器实体 ID 填入 `storageEntityId`，物品填 5003，并提供新鲜玩家哈希及 `stack.stateHash` 作为 `expectedStorageStateHash`。数量等于零增产点的随身运输机和 `courierCapacity - idleCouriers - workingCouriers` 两者中的较小值。核对绑定的 `distributorCourierSupply` 方案后提交一次，从同 tick 结果核对空闲运输机增加和背包扣减。配送器原设置和仓库存货保留。实际配送以运输机派出和货物抵达为凭据。
 
