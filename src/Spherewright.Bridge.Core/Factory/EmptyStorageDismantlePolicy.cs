@@ -8,7 +8,7 @@ public static class EmptyStorageDismantlePolicy
 {
     public const int ItemId = 2101;
     public const int GridCount = 30;
-    public const int MaximumPoolEntries = 8192;
+    public const int MaximumPoolEntries = 16384;
 
     public static bool SupportsSnapshot(FactoryEntitySnapshot? target) => target is not null
         && target.ObjectKind == FactoryObjectKinds.Entity && target.ObjectId > 0

@@ -256,6 +256,8 @@ Sorter timing is grade-specific: for an `inserter`, `progressRequired` is native
 
 Dismantle only advertised subsets. An isolated empty default2101 storage needs all30 native grids empty/default plus no stack/link/prebuild/cached reference; no automatic rebuild. An empty2001 chain head needs at most16 belts/512 cells, complete empty independent path and no external references. Disconnect external sorters normally first; never remove a middle or connected tail. Native refund/survivor proof remains mandatory.
 
+Empty warehouse recovery scans each relevant Native pool through its cursor, with a limit of 16,384 slots per pool. The refusal includes the actual cursors when a complete scan exceeds its bound or the pool shape is inconsistent.
+
 For wind relocation, inspect one completed2203 and the player, then use `prepare_dismantle(previewOnly=true)` to read `windTurbineDismantle`. Review the lost generation, projected networks, affected/disconnected consumers and readiness conditions. Use a fresh executable prepare/commit for that exact turbine. Require `windTurbineDismantleReadback` with target absence, exact building recovery, inc/world/connection preservation and verified power connectivity. Preserve the original action through timeouts and unknown outcomes. After successful recovery, inspect current stock and placement again for an independent normal build. Compare networks by preserved entity membership after native network-ID reassignment.
 
 ## Governor measurement and acceptance

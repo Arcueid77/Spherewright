@@ -83,8 +83,9 @@ public sealed class EmptyStorageDismantlePolicyTests
         Assert.Equal(allowed, EmptyStorageDismantlePolicy.ReferenceIsSafe(target, owner, other));
 
     [Theory]
-    [InlineData(1, 1, true)] [InlineData(8192, 8192, true)] [InlineData(0, 1, false)]
-    [InlineData(-1, 1, false)] [InlineData(8193, 9000, false)] [InlineData(10, 9, false)]
+    [InlineData(1, 1, true)] [InlineData(8192, 8192, true)] [InlineData(8257, 16384, true)]
+    [InlineData(16384, 16384, true)] [InlineData(16385, 32768, false)]
+    [InlineData(0, 1, false)] [InlineData(-1, 1, false)] [InlineData(10, 9, false)]
     public void NativeScansMustBeCompleteAndBounded(int cursor, int length, bool allowed) =>
         Assert.Equal(allowed, EmptyStorageDismantlePolicy.BoundedPool(cursor, length));
 

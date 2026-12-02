@@ -15,15 +15,20 @@ internal sealed partial class NormalGameActionCoordinator
             || factory.entityPool is null || factory.prebuildPool is null
             || factory.entityConnPool is null || factory.prebuildConnPool is null
             || factory.factoryStorage.storagePool is null || factory.transport.dispenserPool is null
-            || factory.factorySystem.inserterPool is null
-            || !EmptyStorageDismantlePolicy.BoundedPool(factory.entityCursor, factory.entityPool.Length)
+            || factory.factorySystem.inserterPool is null)
+            throw new InvalidOperationException("Empty storage recovery requires one default, completely empty, single-layer2101 and available Native pools.");
+
+        if (!EmptyStorageDismantlePolicy.BoundedPool(factory.entityCursor, factory.entityPool.Length)
             || !EmptyStorageDismantlePolicy.BoundedPool(factory.prebuildCursor, factory.prebuildPool.Length)
-            || factory.entityConnPool.Length < factory.entityCursor * 16
-            || factory.prebuildConnPool.Length < factory.prebuildCursor * 16
             || !EmptyStorageDismantlePolicy.BoundedPool(factory.factoryStorage.storageCursor, factory.factoryStorage.storagePool.Length)
             || !EmptyStorageDismantlePolicy.BoundedPool(factory.transport.dispenserCursor, factory.transport.dispenserPool.Length)
             || !EmptyStorageDismantlePolicy.BoundedPool(factory.factorySystem.inserterCursor, factory.factorySystem.inserterPool.Length)
-            || !TryCaptureConfigurableStorage(target.ObjectId, 0, out var storage, out var contents, out _)
+            || factory.entityConnPool.Length < factory.entityCursor * 16
+            || factory.prebuildConnPool.Length < factory.prebuildCursor * 16)
+            throw new InvalidOperationException(FormattableString.Invariant(
+                $"Empty storage recovery requires complete Native pools with at most {EmptyStorageDismantlePolicy.MaximumPoolEntries} slots each. Native entity cursor is {factory.entityCursor}, prebuild {factory.prebuildCursor}, storage {factory.factoryStorage.storageCursor}, distributor {factory.transport.dispenserCursor} and sorter {factory.factorySystem.inserterCursor}."));
+
+        if (!TryCaptureConfigurableStorage(target.ObjectId, 0, out var storage, out var contents, out _)
             || storage is null || !EmptyStorageDismantlePolicy.EmptyDefaultContents(contents)
             || !EmptyStorageDismantlePolicy.SingleLayer(storage.id, storage.previous, storage.next, storage.bottom, storage.top,
                 storage.previousStorage is not null, storage.nextStorage is not null,
