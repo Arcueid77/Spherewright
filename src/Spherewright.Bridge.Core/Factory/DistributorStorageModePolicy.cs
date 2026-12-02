@@ -1,4 +1,5 @@
 using Spherewright.Contracts.Actions;
+using Spherewright.Contracts.Factory;
 
 namespace Spherewright.Bridge.Core.Factory;
 
@@ -6,16 +7,34 @@ public static class DistributorStorageModePolicy
 {
     public const int EvidenceVersion = 1;
 
+    private const int PlayerDeliveryBoth = 2;
+    private const int StorageDeliverySupply = 1;
+
     public static int? TargetMode(string mode) => mode switch
     {
         BuildingConfigurationModes.DistributorStorageOff => 0,
-        BuildingConfigurationModes.DistributorStorageSupply => 1,
+        BuildingConfigurationModes.DistributorStorageSupply => StorageDeliverySupply,
         BuildingConfigurationModes.DistributorStorageDemand => 2,
         _ => null,
     };
 
     public static bool CanSetStorageOnly(int playerMode, int storageMode, int filterItemId)
         => playerMode == 0 || playerMode is >= 1 and <= 3 && storageMode == 0 && filterItemId == 0;
+
+    public static bool CanSetStorageOnly(NativeDispenserSnapshot state, NativeStackSnapshot stack, int target, int filterItemId)
+    {
+        if (CanSetStorageOnly(state.PlayerMode, state.StorageMode, state.FilterItemId)) return true;
+        if (state.PlayerMode != PlayerDeliveryBoth || state.StorageMode != 0 || target != StorageDeliverySupply
+            || filterItemId <= 0 || state.FilterItemId != filterItemId || state.IdleCouriers != 0
+            || state.WorkingCouriers != 0 || state.AutoReplenishCouriers || !stack.Complete || stack.State != "observed")
+            return false;
+
+        var host = stack.Layers.SingleOrDefault(layer => layer.ObjectId == stack.TopObjectId);
+        return host is { ItemId: 2101 or 2102 }
+            && host.Buffers.Any(buffer => buffer.Count > 0)
+            && host.Buffers.All(buffer => buffer.CountUnit == "items" && buffer.UnitsPerItem == 1
+                && (buffer.Count == 0 || buffer.Count > 0 && buffer.ItemId == filterItemId));
+    }
 
     public static bool HasExclusiveParameters(PrepareConfigureBuildingRequest request)
         => TargetMode(request.Mode) is { } target && request.RecipeId == 0 && request.TechId == 0

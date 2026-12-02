@@ -1,5 +1,6 @@
 using Spherewright.Bridge.Core.Factory;
 using Spherewright.Contracts.Actions;
+using Spherewright.Contracts.Factory;
 using Xunit;
 
 namespace Spherewright.Bridge.Core.Tests;
@@ -15,6 +16,46 @@ public sealed class DistributorStorageModePolicyTests
     public void TheNativeDefaultCanSwitchToStorageWithoutChangingAnAssignedPlayerRoute(
         int playerMode, int storageMode, int filter, bool allowed)
         => Assert.Equal(allowed, DistributorStorageModePolicy.CanSetStorageOnly(playerMode, storageMode, filter));
+
+    [Fact]
+    public void AStockedNativeDefaultCanSupplyTheSameItemWhileItsFleetIsEmpty()
+    {
+        var state = new NativeDispenserSnapshot { PlayerMode = 2, FilterItemId = 1303 };
+        var host = new NativeStackLayerSnapshot
+        {
+            ObjectId = 8266, ItemId = 2101, Buffers = { new() { ItemId = 1303, Count = 13 } },
+        };
+        var stack = new NativeStackSnapshot { Complete = true, State = "observed", TopObjectId = 8266, Layers = { host } };
+
+        Assert.True(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1210));
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 2, 1303));
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 0, 0));
+
+        state.IdleCouriers = 1;
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+        state.IdleCouriers = 0;
+        state.WorkingCouriers = 1;
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+        state.WorkingCouriers = 0;
+        state.AutoReplenishCouriers = true;
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+        state.AutoReplenishCouriers = false;
+        state.PlayerMode = 1;
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+        state.PlayerMode = 2;
+        state.StorageMode = 2;
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+        state.StorageMode = 0;
+
+        host.Buffers.Add(new() { ItemId = 1210, Count = 1 });
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+        host.Buffers.Clear();
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+        host.Buffers.Add(new() { ItemId = 1303, Count = 13 });
+        stack.Complete = false;
+        Assert.False(DistributorStorageModePolicy.CanSetStorageOnly(state, stack, 1, 1303));
+    }
 
     [Theory]
     [InlineData(BuildingConfigurationModes.DistributorStorageSupply, 1303, true)]

@@ -18,8 +18,8 @@ internal sealed partial class NormalGameActionCoordinator
         if (binding is null) return NotReadyPlan("The exact local distributor and its reachable storage attachment are unavailable.");
         if (binding.Stack.StateHash != request.ExpectedFactoryStateHash)
             return StalePlan("The distributor stack changed after inspection.");
-        if (!DistributorStorageModePolicy.CanSetStorageOnly(binding.State.PlayerMode, binding.State.StorageMode, binding.State.FilterItemId))
-            return InvalidPlan("Use a storage-only distributor or an unconfigured distributor with an empty filter and storage role.");
+        if (!DistributorStorageModePolicy.CanSetStorageOnly(binding.State, binding.Stack, target, request.FilterItemId))
+            return InvalidPlan("Use a storage-only distributor, an empty default, or an unequipped default supplying its existing single-item warehouse stock.");
         if (!CanConfigureDistributorStorage(binding, target, request.FilterItemId))
             return StalePlan("The distributor requires a changed setting, an unlocked filter and no affected courier orders.");
 
@@ -49,7 +49,7 @@ internal sealed partial class NormalGameActionCoordinator
         var distributor = binding.Distributor;
         if ((_flightCheckpoints.VoyagerJourney is { } journey && !IsVoyagerJourneyClosed(journey))
             || state.StorageMode is < 0 or > 2
-            || !DistributorStorageModePolicy.CanSetStorageOnly(state.PlayerMode, state.StorageMode, state.FilterItemId)
+            || !DistributorStorageModePolicy.CanSetStorageOnly(state, binding.Stack, target, filterItemId)
             || state.IdleCouriers < 0 || state.IdleCouriers > state.CourierCapacity || state.WorkingCouriers != 0
             || state.HeldItemCount != 0 || state.HeldCargo.Any(cargo => cargo.Count != 0 || cargo.Inc != 0)
             || distributor.playerOrdered != 0 || distributor.storageOrdered != 0
@@ -101,8 +101,7 @@ internal sealed partial class NormalGameActionCoordinator
         var package = CapturePlayerPackageState(before.Player);
 
         var transport = before.Factory.transport;
-        // A new Native distributor starts in Both with no filter or storage pairing.
-        // Close that empty player mode before assigning the storage item and role.
+        // End the admitted Native player mode before setting the storage filter and role.
         transport.SetDispenserPlayerDeliveryMode(before.State.ComponentId, EPlayerDeliveryMode.None);
         transport.SetDispenserFilter(before.State.ComponentId, plan.ConfigureFilterItemId);
         transport.SetDispenserStorageDeliveryMode(before.State.ComponentId, (EStorageDeliveryMode)target);
