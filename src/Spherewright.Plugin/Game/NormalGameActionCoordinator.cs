@@ -494,6 +494,8 @@ internal sealed partial class NormalGameActionCoordinator
             ? PrepareGeneratorColdStartFuelOnMainThread(requestedSessionId, request)
             : request.Direction == TransferDirections.PlayerToAssemblerInput
             ? PrepareAssemblerInputOnMainThread(requestedSessionId, request)
+            : request.Direction == TransferDirections.PlayerToDistributorCouriers
+            ? PrepareDistributorCourierSupply(requestedSessionId, request)
             : PrepareStorageTransferOnMainThread(requestedSessionId, request);
 
     public GameCallResult<PreparedNormalAction> PrepareLogisticsStationFleetTransferOnMainThread(
@@ -914,6 +916,7 @@ internal sealed partial class NormalGameActionCoordinator
                 else if (action.Plan.TransferDirection == TransferDirections.ProductionResetToPlayer) ExecuteProductionResetOnMainThread(action);
                 else if (action.Plan.TransferDirection == TransferDirections.PlayerToGeneratorFuel) ExecuteGeneratorColdStartFuelOnMainThread(action);
                 else if (action.Plan.TransferDirection == TransferDirections.PlayerToAssemblerInput) ExecuteAssemblerInputOnMainThread(action);
+                else if (action.Plan.TransferDirection == TransferDirections.PlayerToDistributorCouriers) ExecuteDistributorCourierSupply(action);
                 else ExecuteStorageTransferOnMainThread(action);
                 break;
             case NormalActionKinds.LogisticsStationFleetTransfer:
@@ -1522,7 +1525,9 @@ internal sealed partial class NormalGameActionCoordinator
                     : plan.TransferDirection == TransferDirections.PlayerToGeneratorFuel
                     ? RevalidateGeneratorColdStartFuelOnMainThread(plan)
                     : plan.TransferDirection == TransferDirections.PlayerToAssemblerInput
-                    ? RevalidateAssemblerInputOnMainThread(plan) : RevalidateStorageTransferOnMainThread(plan);
+                    ? RevalidateAssemblerInputOnMainThread(plan)
+                    : plan.TransferDirection == TransferDirections.PlayerToDistributorCouriers
+                    ? RevalidateDistributorCourierSupply(plan) : RevalidateStorageTransferOnMainThread(plan);
             case NormalActionKinds.LogisticsStationFleetTransfer:
                 return RevalidateStationFleetTransferOnMainThread(plan);
             case NormalActionKinds.Refuel:

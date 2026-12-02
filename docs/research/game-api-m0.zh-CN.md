@@ -51,3 +51,10 @@ per-save 玩法 Journal 记录已观察首次事件和持久检查点，覆盖�
 已检查的 `Assembly-CSharp.dll` SHA-256 为 `EF314425DADE51F529F184F07BE136CD3C2660A6A81515603C7226FBE7AB1D8C`。`ForgeTask.recipeId`、`count`、`produced` 为公开实例字段。`ForgeTask.Produce()` 每完成一次配方执行就递减 `count`。`MechaForge.GameTick(long,float)` 先交付根任务产物，再移除计数归0的任务。`MechaForge.CancelTask(int)` 退还已预留输入并移除任务范围，保留被取消任务的剩余次数。`TaskDeliver` 经过原生背包/丢弃路径后清空已交付产物缓冲。
 
 Plugin 在主线程保留 `AddTask(int,int)` 返回的准确原任务并捕获初始执行次数。终态策略验证配方/次数绑定、队列释放及零未交付缓冲。背包产物存在性作为单独诊断，因为自动科研可能立即收取已交付产物。发布前复制 DTO。基于源码的离线用例覆盖自动消耗、普通背包、在途、部分完成/取消、未交付和无效绑定。这些检查保留离线范围，尚未构成实机验收或更新实装程序组。
+
+
+## 物流配送器的原生运输机补入
+
+依据为 DSP `0.10.35.29151`，Assembly-CSharp SHA-256 `EF314425DADE51F529F184F07BE136CD3C2660A6A81515603C7226FBE7AB1D8C`。`UIDispenserWindow.OnCourierAutoReplenishButtonClick(int)` 启用普通选项，由 `ReplenishItemsIfNeeded(int)` 调用 `PlanetFactory.EntityAutoReplenishIfNeeded(int, Vector2, bool)`。配送器分支从 `workCourierDatas.Length` 扣除空闲和运行数量，经 `StorageComponent.TakeTailItems` 从背包取相应上限内的 5003，并将实取数量计入空闲运输机。同一工厂方法对带运输站组件的目标也处理运输站装备。
+
+Plugin 只绑定一台本地 2107，要求仓库附件连接双向一致且没有运输站组件。仅接受零增产点的准确原生补入量，单次调用工厂方法，并在 finally 恢复原自动补充设置。同 tick 核对背包扣减、空闲数量增加及运行运输机、货物、仓库存货和原设置的保全。派出与抵达由普通模拟另行观察。

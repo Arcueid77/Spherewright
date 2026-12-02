@@ -52,6 +52,7 @@ public sealed class NativeDispenserSnapshot
     public int FilterItemId { get; set; }
     public int IdleCouriers { get; set; }
     public int WorkingCouriers { get; set; }
+    public int CourierCapacity { get; set; }
     public bool AutoReplenishCouriers { get; set; }
     public long Energy { get; set; }
     public int HeldItemCount { get; set; }

@@ -395,6 +395,7 @@ internal sealed partial class GameStateReader
             ComponentId = id, StorageId = dispenser.storageId, PlayerMode = (int)dispenser.playerMode,
             StorageMode = (int)dispenser.storageMode, FilterItemId = dispenser.filter,
             IdleCouriers = dispenser.idleCourierCount, WorkingCouriers = dispenser.workCourierCount,
+            CourierCapacity = dispenser.workCourierDatas.Length,
             AutoReplenishCouriers = dispenser.courierAutoReplenish, Energy = dispenser.energy, HeldItemCount = dispenser.holdupItemCount,
         };
         for (var index = 0; index < dispenser.holdupPackage.Length; index++)

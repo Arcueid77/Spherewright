@@ -46,6 +46,7 @@ public static class TransferDirections
     public const string ProductionResetToPlayer = "production-reset-to-player";
     public const string PlayerToGeneratorFuel = "player-to-generator-fuel";
     public const string PlayerToAssemblerInput = "player-to-assembler-input";
+    public const string PlayerToDistributorCouriers = "player-to-distributor-couriers";
     public const string PlayerToStorage = "player-to-storage";
     public const string StorageToPlayer = "storage-to-player";
 }
@@ -425,6 +426,7 @@ public sealed class PreparedNormalAction
     public bool ShouldSerializePlannedStationDroneDeliveryMinimumPercent() => PlannedStationDroneDeliveryMinimumPercent.HasValue;
     public GeneratorColdStartFuelPlan? GeneratorColdStartFuel { get; set; }
     public AssemblerInputPlan? AssemblerInput { get; set; }
+    public DistributorCourierSupplyPlan? DistributorCourierSupply { get; set; }
     public ProductionResetPlan? ProductionReset { get; set; }
     public VoyagerMechaWorkSnapshot? VoyagerMechaWork { get; set; }
 
@@ -541,6 +543,18 @@ public sealed class AssemblerInputPlan
     public int ItemId { get; set; }
     public int Count { get; set; }
     public int BeforeInputCount { get; set; }
+    public string NativeOperation { get; set; } = string.Empty;
+}
+
+public sealed class DistributorCourierSupplyPlan
+{
+    public int EvidenceVersion { get; set; }
+    public int EntityId { get; set; }
+    public int Count { get; set; }
+    public int IdleCouriersBefore { get; set; }
+    public int WorkingCouriersBefore { get; set; }
+    public int CourierCapacity { get; set; }
+    public string StackStateHash { get; set; } = string.Empty;
     public string NativeOperation { get; set; } = string.Empty;
 }
 

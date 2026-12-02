@@ -434,6 +434,8 @@ Sorter-filter 绑定根配置及手持货物，支持无货 Returning 或普通 
 
 `player-to-assembler-input` 绑定准确本地制造台、当前配方输入及随身 1–100 个物品，以字节安全分批通过原生 `PlanetFactory.InsertInto` 转入。同 tick 结果核对背包扣减与输入增加等量、增产点以及其他背包/设备缓冲保全；后续加工和自动运输另行观察。
 
+`player-to-distributor-couriers` 接受物品 5003，数量是施工可达范围内一台已附着 2107 的准确原生补入量。`storageEntityId` 指配送器实体，`expectedStorageStateHash` 使用完整 `stack.stateHash`。版本 1 的 `distributorCourierSupply` 方案绑定堆叠、空闲与运行数量、容量和扣减量。提交调用一次原生 `PlanetFactory.EntityAutoReplenishIfNeeded`，并恢复原自动补充设置。`beforeTargetAmount` 和 `afterTargetAmount` 为前后空闲运输机数量，`itemDeltas` 记录等量背包扣减。提交同 tick 保全仓库存货、运行中的运输机和货物。
+
 现有机队转移支持无人机5001、运输船5002和原生站点翘曲器1210，数量1–100。翘曲器要求普通 ILS、原生运输船曲速科技、真实 `warperCount`/`warperCapacity`、存入零增产点物品及精确玩家/机队哈希；采集站、PLS、未知或已满容量均拒绝。同一原 action 证明背包/计数器双边变化及其他机队/存储/能量保留；不扩大远端写范围、不创造翘曲器，未知转移不得换键重放。
 
 拆除支持公布的已建采矿机、普通 `2011/2012` 分拣器、孤立空默认 `2101`、空 `2001` 链头及单座 `2203` 风力涡轮机。仓储要求全部 30 格为空、默认、无堆叠、连接、缓存引用及完整有界扫描；带要求 ≤16 带、512 格、空开独立双向路、无外部、预建造、缓存引用，中段、相连尾、有货、高档拒绝。一次 `DoDismantleObject` 后必须证明消失、精确返还与增产点、幸存对象和拓扑保留。不提供任意删除、瞬拆、自动重建或直接修连接。
