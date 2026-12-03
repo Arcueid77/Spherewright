@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.7.0 — Release Candidate (unreleased)
+
+- Extend Native factory-blueprint inspection, siting, power assessment, production planning, and construction records to cover 150 objects. Use the save's Mass Construction limit, submit the whole layout by default, and retain smaller batches, pause, cancellation, and continuation from the original build record.
+- Paginate the same Dyson layer across one snapshot with separate topology and physical delivery counts. Configure eligible ray receivers for electricity or photons through the Native mode change.
+- Deliver items between supported Native warehouses using local couriers, configure minimum station loads, and supply eligible assembler inputs with conserved transfers.
+- Open protected owned saves from the exact Native source. The Home recovery path after an explicit owner discard binds the latest current-version primary and the disclosed progress boundary.
+- Verify manual and Thunderstore package manifests, install both components transactionally from the manual package, and compare public MCP and Contracts interfaces from exact archives.
+
 ## 0.6.0 — Ascension (2026-11-21)
 
 - Start the main-menu readback wait after the normal save and native exit call, allowing slow menu transitions and accepting an actually verified menu on a delayed poll.
