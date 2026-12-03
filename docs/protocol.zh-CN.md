@@ -5,7 +5,7 @@
 
 在受支持的 `0.10.35.29151` 原生版本及自有世界中，`get_session_state.performance` 于主线程复制游戏平滑后的当前和平均帧率、更新率、配置的 FPS 目标及垂直同步设置。其他版本、非自有世界、菜单会话或尚无正有限速率时返回 `null`；其他不可用速率也为 `null`。启用垂直同步时，配置的 FPS 目标不一定实际生效。这些计数在暂停时可能滞后，不代表完整选址帧耗或实际产量，也不会改变游戏设置或时间；游戏 tick 和墙钟应另行比较。
 
-可逆的 `enable-session-vsync` 和 `disable-session-vsync` 配置模式绑定新鲜的 `performance.configurationStateHash`、当前自有会话和本地星球。设 `entityId=0`、`recipeId=0`，其他模式参数保持默认；核对准确的 `plannedSessionVSyncEnabled` 回显，再只提交一次令牌。这两种模式只更改当前会话的原生控制器标志，不写入保存的玩家选项、配置 FPS 目标或模拟时间。原生控制器在后续帧应用设置；须读取原动作终态与新鲜性能状态，再分别测量帧率和实际 tick 吞吐。重新载入会恢复玩家持久选项。
+可逆的 `enable-session-vsync` 和 `disable-session-vsync` 配置模式绑定新鲜的 `performance.configurationStateHash`、当前自有会话和本地星球。设 `entityId=0`、`recipeId=0`，其他模式参数保持默认；核对准确的 `plannedSessionVSyncEnabled` 回显，再只提交一次令牌。这两种模式只更改当前游戏进程的原生控制器标志，不写入保存的玩家选项、配置 FPS 目标或模拟时间。原生控制器在后续帧应用设置；须读取原动作终态与新鲜性能状态，再分别测量帧率和实际 tick 吞吐。读取其他存档前应恢复原先观察到的标志；重新启动游戏会重新应用玩家持久选项。
 
 受管采集指令在既有原生缺能宽限期后停止时，原动作返回 `failureKind=mecha_power_starved`。原终态仍为失败，并可能保留部分库存增量；该原因只供新鲜独立核销，不授权重放或推断成功。旧回执可以没有该原因。此源码变更不代表实机验收。
 
