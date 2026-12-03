@@ -12,6 +12,7 @@ public static class OwnedWorldResumeModes
     public const string ReauthorizeFailedRemoteLastExit = "reauthorize_failed_remote_last_exit";
     public const string ContinueCompletedRemoteLastExit = "continue_completed_remote_last_exit";
     public const string OpenSavedPrimary = "open_saved_primary";
+    public const string ResumeHomePrimaryAfterDiscard = "resume_home_primary_after_discard";
     public const string OpenSavedLastExit = "open_saved_last_exit";
     public const string AuthorizeRemotePrimaryRecovery = "authorize_remote_primary_recovery";
     public const string ResumeReturnOnlyTask = "resume_return_only_task";

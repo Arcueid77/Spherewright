@@ -10,7 +10,14 @@ public static class OwnedSavedWorldOpenPolicy
 
     public static string? ValidateRequest(PrepareOwnedWorldResumeRequest r)
     {
-        if (r.RecoveryMode != OwnedWorldResumeModes.OpenSavedPrimary || r.UserConfirmedInConversation
+        if (r.RecoveryMode != OwnedWorldResumeModes.OpenSavedPrimary)
+            return "Use the explicit saved-primary opening mode.";
+        return ValidatePrimaryAccessFields(r);
+    }
+
+    internal static string? ValidatePrimaryAccessFields(PrepareOwnedWorldResumeRequest r)
+    {
+        if (r.UserConfirmedInConversation
             || r.RecoveryDeadlineUtc.HasValue || !string.IsNullOrEmpty(r.RecoveryScope)
             || r.MaximumChargeGameTicks != 0 || r.MaximumChargeWallSeconds != 0
             || OwnedWorldRecoveryPolicy.HasPriorFailedResumeWitness(r)

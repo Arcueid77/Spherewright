@@ -117,7 +117,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             blockers.Add(new WriteBlocker
             {
                 Code = BridgeErrorCodes.UserConfirmationRequired,
-                Message = payload.ActiveFixedAutosaveRecovery || payload.PreapprovedExpiredAutosaveRecovery || payload.FailedRemoteReauthorization || payload.CompletedRemoteContinuation || payload.LegacyLocalMoveUnknown || payload.ReturnOnlyContinuation
+                Message = payload.HomePrimaryDiscard || payload.ActiveFixedAutosaveRecovery || payload.PreapprovedExpiredAutosaveRecovery || payload.FailedRemoteReauthorization || payload.CompletedRemoteContinuation || payload.LegacyLocalMoveUnknown || payload.ReturnOnlyContinuation
                     ? "Verify this exact disclosed owned candidate is covered by explicit conversation authority; an existing matching grant needs no repeated question."
                     : "Display this plan's disclosure and wait for subsequent explicit conversation confirmation before commit.",
             });
@@ -140,6 +140,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             RecoveryMode = payload.Request.RecoveryMode,
             RecoveryEvidenceVersion = payload.ExactLastExitOpen ? OwnedLastExitOpenPolicy.EvidenceVersion
                 : payload.SavedWorldOpenOnly ? OwnedSavedWorldOpenPolicy.EvidenceVersion
+                : payload.HomePrimaryDiscard ? OwnedHomePrimaryDiscardPolicy.EvidenceVersion
                 : payload.RemotePrimaryRecovery ? VoyagerRemotePrimaryRecoveryPolicy.EvidenceVersion
                 : payload.CompletedRemoteContinuation ? VoyagerCompletedRemoteContinuationPolicy.EvidenceVersion
                 : payload.FailedRemoteReauthorization ? VoyagerFailedRemoteReauthorizationPolicy.EvidenceVersion
@@ -183,7 +184,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             OriginalFailedFlightActionId = payload.FailedLandingRecovery || payload.RemoteEvidence?.CompletedSavedLandingAdmissionUsed == true
                 ? payload.RemoteEvidence!.Journey.ActiveActionId : string.Empty,
             PriorActionTerminalCompletionAttested = payload.CompletedRemoteContinuation && payload.Request.PriorActionKnownTerminalCompleted == true,
-            NewChargingProhibited = payload.SavedWorldOpenOnly || payload.CompletedRemoteContinuation || payload.ReturnOnlyContinuation,
+            NewChargingProhibited = payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard || payload.CompletedRemoteContinuation || payload.ReturnOnlyContinuation,
             ReturnOnlyContinuation = payload.RemoteEvidence?.ReturnOnlySource is { } returnSource
                 ? new ReturnOnlyContinuationPreview {
                     OriginalTaskId=returnSource.Journey.ReturnOnlyTask!.TaskId,
@@ -196,7 +197,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             OpensSavedWorldOnly = payload.SavedWorldOpenOnly,
             OpensExactLastExitOnly = payload.ExactLastExitOpen,
             PreviousAutomationRemainsStopped = payload.SavedWorldOpenOnly,
-            DiscardedUnstoredProgressGameTicks = payload.SavedWorldOpenOnly || payload.RemotePrimaryRecovery
+            DiscardedUnstoredProgressGameTicks = payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard || payload.RemotePrimaryRecovery
                 ? Math.Max(0, payload.SavedOpenKnownProgressTick - payload.MinimumGameTick) : (long?)null,
             ConservedObservedProgressDebitGameTicks = payload.RemotePrimaryRecovery && payload.RemoteEvidence?.KnownPrimaryProgressTick is { } floor
                 ? Math.Max(0, floor - payload.MinimumGameTick) : (long?)null,
@@ -243,6 +244,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 ? "Confirm this exact fixed LastExit candidate after reviewing its disclosed tick and full-file proof. It retains the original successful flight, Journal and unchanged journey deadline/reserves; it does not load the successful pre-flight checkpoint."
                 : payload.SavedWorldOpenOnly
                 ? $"Open only the exact complete owned {payload.ResumeSource} at tick {payload.MinimumGameTick}, pausing at Native load completion. Discarded progress: {Math.Max(0, payload.SavedOpenKnownProgressTick - payload.MinimumGameTick)} ticks, from known floor {payload.SavedOpenKnownProgressTick}. Existing applicable conversation authority may cover this exact disclosed choice. Old automation remains stopped; no automatic Save, Resume, charging, flight, task renewal or action replay."
+                : payload.HomePrimaryDiscard
+                ? $"Load the latest protected Home primary at tick {payload.MinimumGameTick} and start a fresh ordinary owned session after discarding {payload.SavedOpenKnownProgressTick - payload.MinimumGameTick} observed ticks. Confirm only the owner's exact discard and continuation grant. The original quarantined action and all travel records are retained."
                 : payload.VersionChangedPrimary ? OwnedWorldPrimaryMigrationPolicy.ConfirmationPromptFor(ticket.GameVersion, _tickets.CurrentGameVersion)
                 : payload.FixedAutosaveRecovery ? OwnedWorldAutosaveRecoveryPolicy.ConfirmationPromptFor(payload.Request.RecoveryMode)
                 : payload.Reauthorizing ? OwnedWorldReauthorizationPolicy.ConfirmationPrompt : string.Empty),
@@ -255,6 +258,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 ? "The exact current saved boundary and original return-only task are adopted; the original Native initialization/contact/idle chain proves control before a normal Save. Only the original-home return, cancellation and normal Save are permitted; old outcomes, tick grants and original deadlines remain unchanged."
                 : payload.SavedWorldOpenOnly
                 ? "Exact owned source and durable Journal verified; Native load completed and paused at the saved tick. Reads are available; generic automated writes remain blocked. Opening does not change any original task result, Journey, spent amount or deadline, and does not resave the world."
+                : payload.HomePrimaryDiscard
+                ? "The exact same-Native Home primary and original Journal are adopted into a fresh owned session. An ordinary Save and renewed healthy credential confirm readiness for fresh actions."
                 : payload.RemotePrimaryRecovery && payload.RemoteEvidence?.CompletedSavedLandingAdmissionUsed == true
                 ? "The exact saved world, Journal and separate healthy landing admission are revalidated under new finite authority. Fresh Native contact/idle control, conserved accounting and a covering normal Save are required; the original outbound failure remains failed."
                 : payload.RemotePrimaryRecovery && payload.RemoteEvidence?.SuccessfulOutboundSurfaceSourceUsed == true
@@ -389,6 +394,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             FreshRequiresRenewedTicket = payload.Reauthorizing || payload.RemotePrimaryRecovery || payload.FailedLandingRecovery || payload.ReturnOnlyContinuation || payload.FailedRemoteReauthorization || payload.CompletedRemoteContinuation,
             FailedRemoteReauthorization = payload.FailedRemoteReauthorization,
             SavedWorldOpenOnly = payload.SavedWorldOpenOnly,
+            HomePrimaryDiscard = payload.HomePrimaryDiscard,
             ActionId = Guid.NewGuid().ToString("D"),
             Ticket = currentTicket,
             ExpectedPlanetId = payload.ExpectedPlanetId,
@@ -457,10 +463,10 @@ internal sealed partial class OwnedWorldResumeCoordinator
             }
             if (payload.Reauthorizing)
                 journalLease = _tickets.OpenReauthorizationJournalLease(currentTicket, payload.Provenance,
-                    payload.ActiveCredentialReauthorization, payload.VersionChangedPrimary, payload.SavedWorldOpenOnly);
+                    payload.ActiveCredentialReauthorization, payload.VersionChangedPrimary, payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard);
             if (payload.Reauthorizing && !_tickets.TryConsumeReauthorization(currentTicket.ResumeToken,
                 payload.Provenance, action.ActionId, payload.Fingerprint,
-                payload.ActiveCredentialReauthorization, payload.VersionChangedPrimary, payload.SavedWorldOpenOnly))
+                payload.ActiveCredentialReauthorization, payload.VersionChangedPrimary, payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard))
                 return GameCallResult<OwnedWorldResumeResult>.Failed(BridgeError.Create(
                     BridgeErrorCodes.StaleState,
                     "The exact provenance changed or durable consumption failed; no load was started.",
@@ -469,7 +475,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 payload.FixedAutosaveRecovery, primaryLease, currentPayload!.RemoteEvidence,
                 payload.RemoteContinuation ? action.ActionId : null, payload.ResumeSource, recoveryAuthorization,
                 payload.SavedWorldOpenOnly, payload.SavedWorldOpenOnly ? action.ActionId : null,
-                payload.SavedWorldOpenOnly ? payload.SavedOpenKnownProgressTick : (long?)null,payload.ExactLastExitOpen);
+                payload.SavedWorldOpenOnly ? payload.SavedOpenKnownProgressTick : (long?)null, payload.ExactLastExitOpen,
+                homePrimaryDiscard: payload.HomePrimaryDiscard);
             sourceLease = null; // Tracker owns the lease through adoption/Journal confirmation.
             journalLease = null;
             primaryLease = null;
@@ -484,7 +491,14 @@ internal sealed partial class OwnedWorldResumeCoordinator
         }
         catch (Exception exception)
         {
-            if ((payload.RemoteContinuation || payload.SavedWorldOpenOnly) && nativeLoadAttempted)
+            if (payload.HomePrimaryDiscard && nativeLoadAttempted)
+            {
+                // A Native loader may have been created before the exception. Keep the
+                // original unknown action, and prevent later unobserved adoption.
+                _sessions.CancelExpectedResumedSession();
+                action.NativeLoadObservationError = "home_primary_discard_native_dispatch_outcome_unknown:" + exception.GetType().Name;
+            }
+            else if ((payload.RemoteContinuation || payload.SavedWorldOpenOnly) && nativeLoadAttempted)
             {
                 // The Native call was entered and may already have accepted or
                 // published a loader. Never infer no dispatch or use a new key.
@@ -500,7 +514,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             {
                 _sessions.CancelExpectedResumedSession();
                 currentPayload?.RemoteEvidence?.Dispose();
-                if(payload.SavedWorldOpenOnly)
+                if(payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard)
                 {
                     // The authorization attempt may already be durably consumed.
                     // Retain its original handle even though Native StartGame was
@@ -557,7 +571,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             result = null;
             return false;
         }
-        if ((action.RemoteContinuation || action.SavedWorldOpenOnly) && action.TerminalResult is { } terminal)
+        if ((action.RemoteContinuation || action.SavedWorldOpenOnly || action.HomePrimaryDiscard) && action.TerminalResult is { } terminal)
         {
             result = CloneResumeReadback(terminal);
             return true;
@@ -581,6 +595,11 @@ internal sealed partial class OwnedWorldResumeCoordinator
         {
             result.State = NormalActionStates.OutcomeUnknown;
             result.Message = action.NativeLoadObservationError;
+            if (action.HomePrimaryDiscard)
+            {
+                result.Terminal = true;
+                action.TerminalResult = CloneResumeReadback(result);
+            }
             if (action.SavedWorldOpenOnly) result.NativeFirstFailure = _sessions.SavedWorldOpenFirstFailure;
             else if (action.RemoteContinuation) result.NativeFirstFailure = _sessions.RemoteResumeFailureForAction(action.ActionId);
             return true;
@@ -620,7 +639,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
             result.SessionId = session.SessionId;
             result.PlanetId = session.LocalPlanetId;
             if (string.Equals(session.OwnedSaveState, OwnedSaveStates.Saved, StringComparison.Ordinal)
-                && session.LastOwnedSaveGameTick >= action.MinimumGameTick)
+                && session.LastOwnedSaveGameTick >= action.MinimumGameTick
+                && (!action.HomePrimaryDiscard || session.WritesAllowed))
             {
                 if (action.FreshRequiresRenewedTicket
                     && (string.IsNullOrWhiteSpace(_tickets.CurrentResumeToken)
@@ -670,6 +690,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
 
     private static void RememberRemoteReauthorizationTerminal(OwnedWorldResumeAction action, ActionResultSnapshot result)
     {
+        if (action.HomePrimaryDiscard && result.Terminal)
+            action.TerminalResult = CloneResumeReadback(result);
         if (action.RemoteContinuation && result.Terminal && action.TerminalResult is null)
             action.TerminalResult = CloneResumeReadback(result);
     }
@@ -711,6 +733,13 @@ internal sealed partial class OwnedWorldResumeCoordinator
         if (request.RecoveryMode is OwnedWorldResumeModes.OpenSavedPrimary
             || request.RecoveryMode == OwnedWorldResumeModes.ResumeReturnOnlyTask)
             return _tickets.TryGetSavedWorldOpenProvenance(token, out ticket, out provenance, out rejection);
+        if (request.RecoveryMode == OwnedWorldResumeModes.ResumeHomePrimaryAfterDiscard)
+        {
+            if (_actions.Values.Any(action => action.HomePrimaryDiscard
+                && (action.TerminalResult?.Terminal != true || action.TerminalResult.State == NormalActionStates.OutcomeUnknown)))
+            { ticket = null; rejection = "An earlier Home load is unresolved; retain its original result."; return false; }
+            return _tickets.TryGetSavedWorldOpenProvenance(token, out ticket, out provenance, out rejection);
+        }
         if (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeVersionChangedPrimary)
             return _tickets.TryGetVersionChangedPrimaryProvenance(token, out ticket, out provenance, out rejection);
         if (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeFixedAutosave0)
@@ -754,10 +783,15 @@ internal sealed partial class OwnedWorldResumeCoordinator
             return TryResolveReturnOnlyPayload(ticket,request,provenance,out payload,out lease,out primaryLease,out rejection);
         if (request.RecoveryMode == OwnedWorldResumeModes.AuthorizeRemotePrimaryRecovery)
             return TryResolveRemotePrimaryPayload(ticket, request, provenance, out payload, out lease, out primaryLease, out rejection);
-        if (request.RecoveryMode == OwnedWorldResumeModes.OpenSavedPrimary)
+        var homeDiscard = request.RecoveryMode == OwnedWorldResumeModes.ResumeHomePrimaryAfterDiscard;
+        if (request.RecoveryMode == OwnedWorldResumeModes.OpenSavedPrimary || homeDiscard)
         {
             if (ticket.SourceProcessId != Process.GetCurrentProcess().Id && IsLiveDspProcess(ticket.SourceProcessId))
             { rejection = "Another source game process is still running; opening requires an idle menu with one game writer."; return false; }
+            if (homeDiscard && (ticket.SourceProcessId == Process.GetCurrentProcess().Id
+                || ticket.SavedWorldOpenOnly == true || string.IsNullOrWhiteSpace(ticket.QuarantineActionId)
+                || !_sessions.CanResumeHomePrimaryAfterDiscard(ticket)))
+            { rejection = "Home recovery requires the stopped quarantined owner and no open travel or checkpoint operation."; return false; }
             try
             {
                 lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName);
@@ -769,12 +803,21 @@ internal sealed partial class OwnedWorldResumeCoordinator
                     if (prefix.MatchesExpectedIdentity) primaryLease = OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName);
                 }
                 var knownProgress = Math.Max(ticket.MinimumGameTick, primaryLease?.Prefix.GameTick ?? 0);
-                rejection = OwnedSavedWorldOpenPolicy.ValidateCandidate(request, knownProgress,
-                    _tickets.CurrentGameVersion, lease.Prefix) ?? string.Empty;
+                if (homeDiscard)
+                {
+                    knownProgress = Math.Max(knownProgress, ticket.ObservedProgressGameTickFloor ?? 0);
+                    rejection = primaryLease is not null && !lease.HasSameNativeWorldIdentity(primaryLease)
+                        ? "The fixed LastExit and primary do not prove the same protected world."
+                        : OwnedHomePrimaryDiscardPolicy.ValidateCandidate(request, knownProgress, ticket.GameVersion,
+                            _tickets.CurrentGameVersion, lease.Prefix, primaryLease?.Prefix) ?? string.Empty;
+                }
+                else
+                    rejection = OwnedSavedWorldOpenPolicy.ValidateCandidate(request, knownProgress,
+                        _tickets.CurrentGameVersion, lease.Prefix) ?? string.Empty;
                 if (rejection.Length != 0) { lease.Dispose(); lease = null; primaryLease?.Dispose(); primaryLease = null; return false; }
                 payload = new OwnedWorldResumePlanPayload(ticket, OwnedWorldResumeSourceKind.OwnedPrimary,
                     request, lease, provenance, _sessions.Revision, primaryLease?.Fingerprint ?? string.Empty,
-                    savedOpenKnownProgressTick: knownProgress);
+                    savedOpenKnownProgressTick: homeDiscard ? request.MinimumRecoveryGameTick : knownProgress);
                 return true;
             }
             catch (Exception exception)
@@ -1272,6 +1315,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
         public bool CompletedRemoteContinuation => Request.RecoveryMode == OwnedWorldResumeModes.ContinueCompletedRemoteLastExit;
         public bool ExactLastExitOpen => Request.RecoveryMode == OwnedWorldResumeModes.OpenSavedLastExit;
         public bool SavedWorldOpenOnly => Request.RecoveryMode == OwnedWorldResumeModes.OpenSavedPrimary || ExactLastExitOpen;
+        public bool HomePrimaryDiscard => Request.RecoveryMode == OwnedWorldResumeModes.ResumeHomePrimaryAfterDiscard;
         public bool RemotePrimaryRecovery => Request.RecoveryMode == OwnedWorldResumeModes.AuthorizeRemotePrimaryRecovery;
         public bool FailedLandingRecovery => Request.RecoveryMode == OwnedWorldResumeModes.AuthorizeFailedLandingLastExit;
         public int ExpectedPlanetId => FailedLandingRecovery ? RemoteEvidence!.Journey.RemotePlanetId!.Value : Ticket.ExpectedPlanetId;
@@ -1291,7 +1335,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
         public bool ActiveCredentialReauthorization => ActiveFixedAutosaveRecovery || VersionChangedPrimary;
 
         public bool Reauthorizing => Request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeExpiredPrimary
-            || FixedAutosaveRecovery || VersionChangedPrimary || SavedWorldOpenOnly;
+            || FixedAutosaveRecovery || VersionChangedPrimary || SavedWorldOpenOnly || HomePrimaryDiscard;
 
         public string Provenance { get; }
 
@@ -1306,6 +1350,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
         public string? NativeLoadObservationError { get; set; }
         public bool RemoteContinuation { get; set; }
         public bool SavedWorldOpenOnly { get; set; }
+        public bool HomePrimaryDiscard { get; set; }
         public bool Reauthorizing { get; set; }
         public bool FreshRequiresRenewedTicket { get; set; }
         public bool FailedRemoteReauthorization { get; set; }

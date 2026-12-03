@@ -896,7 +896,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         OwnedWorldResumeSourceKind resumeSource = OwnedWorldResumeSourceKind.None,
         VoyagerRecoveryAuthorization? recoveryAuthorization = null,
         bool savedWorldOpenOnly = false, string? savedWorldOpenActionId = null,
-        long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false)
+        long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
+        bool homePrimaryDiscard = false)
     {
         if (ticket is null)
         {
@@ -915,7 +916,7 @@ internal sealed partial class GameSessionTracker : IDisposable
 
         if (reauthorizingFixedAutosave0 && (!reauthorizingExpiredPrimary || primaryLease is null))
             throw new InvalidOperationException("Fixed AutoSave0 recovery requires verified protected provenance, explicit authority and the primary lease.");
-        if (!savedWorldOpenOnly && !reauthorizingFixedAutosave0 && primaryLease is not null && remoteEvidence is null)
+        if (!savedWorldOpenOnly && !homePrimaryDiscard && !reauthorizingFixedAutosave0 && primaryLease is not null && remoteEvidence is null)
             throw new InvalidOperationException("A primary overwrite-target lease belongs only to fixed AutoSave0 recovery.");
         if (reauthorizingExpiredPrimary && (sourceLease is null || journalLease is null))
             throw new InvalidOperationException("Protected reauthorization requires verified source and original-Journal leases.");
@@ -951,7 +952,17 @@ internal sealed partial class GameSessionTracker : IDisposable
             resumeSource,reauthorizingExpiredPrimary,savedWorldOpenActionId,savedWorldOpenKnownProgressGameTick,
             _gameVersion,exactLastExitOpen) is {} openRejection)
             throw new InvalidOperationException(openRejection);
-        if (!savedWorldOpenOnly && remoteEvidence is null && sourceLease is not null && (ticket.GameplayJournalCheckpoint is null
+        if (homePrimaryDiscard && (savedWorldOpenOnly || reauthorizingFixedAutosave0 || remoteEvidence is not null
+            || recoveryAuthorization is not null || resumeSource != OwnedWorldResumeSourceKind.OwnedPrimary
+            || sourceLease is null || journalLease is null || !reauthorizingExpiredPrimary
+            || ticket.GameplayJournalCheckpoint is null || ticket.SavedWorldOpenOnly == true
+            || string.IsNullOrWhiteSpace(ticket.QuarantineActionId) || ticket.GameVersion != _gameVersion
+            || !sourceLease.Prefix.MatchesExpectedIdentity || !sourceLease.Prefix.Peaceful
+            || sourceLease.Prefix.GameVersion != _gameVersion || !CanResumeHomePrimaryAfterDiscard(ticket)
+            || primaryLease is not null && (primaryLease.Prefix.GameTick > sourceLease.Prefix.GameTick
+                || !primaryLease.Prefix.Peaceful || !sourceLease.HasSameNativeWorldIdentity(primaryLease))))
+            throw new InvalidOperationException("Home discard requires the exact protected same-world primary and a closed travel context.");
+        if (!savedWorldOpenOnly && !homePrimaryDiscard && remoteEvidence is null && sourceLease is not null && (ticket.GameplayJournalCheckpoint is null
             || !string.IsNullOrWhiteSpace(ticket.QuarantineActionId)
             || !sourceLease.Prefix.MatchesExpectedIdentity
             || !OwnedWorldReauthorizationPolicy.AllowsLeaseTick(sourceLease.Prefix.GameTick,
@@ -981,6 +992,15 @@ internal sealed partial class GameSessionTracker : IDisposable
         _ownedSaveState = OwnedSaveStates.WaitingForWorld;
         _ownedSaveError = null;
         _resumeAdoptionError = null;
+    }
+
+    internal bool CanResumeHomePrimaryAfterDiscard(OwnedWorldResumeTicket ticket)
+    {
+        if (ticket.ExpectedPlanetId <= 0 || _flightCheckpoints.HasUnreconciledReload || RequiresRemoteResumeEvidence)
+            return false;
+        var journey = _flightCheckpoints.VoyagerJourney;
+        return journey is null || (journey.Phase is "completed" or "recovered_closed" or "prelaunch_failed")
+            && journey.OwnedSaveName == ticket.OwnedSaveName && journey.HomePlanetId == ticket.ExpectedPlanetId;
     }
 
     public void CancelExpectedResumedSession()

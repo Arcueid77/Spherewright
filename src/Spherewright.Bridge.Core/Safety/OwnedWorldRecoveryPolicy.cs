@@ -24,10 +24,12 @@ public static class OwnedWorldRecoveryPolicy
             return VoyagerReturnOnlyContinuationPolicy.ValidateRequest(request);
         if (request.RecoveryMode == OwnedWorldResumeModes.OpenSavedPrimary)
             return OwnedSavedWorldOpenPolicy.ValidateRequest(request);
+        if (request.RecoveryMode == OwnedWorldResumeModes.ResumeHomePrimaryAfterDiscard)
+            return OwnedHomePrimaryDiscardPolicy.ValidateRequest(request);
         if (request.RecoveryMode == OwnedWorldResumeModes.AuthorizeRemotePrimaryRecovery)
             return VoyagerRemotePrimaryRecoveryPolicy.ValidateRequest(request);
         if (request.AcceptUnstoredProgressLoss)
-            return "Progress-loss acceptance belongs only to the explicit saved-primary opening mode.";
+            return "Progress-loss acceptance requires an explicit supported primary recovery mode.";
         if (request.RecoveryMode == OwnedWorldResumeModes.ContinueCompletedRemoteLastExit)
             return VoyagerCompletedRemoteContinuationPolicy.ValidateRequest(request);
         if (request.PriorActionKnownTerminalCompleted.HasValue)

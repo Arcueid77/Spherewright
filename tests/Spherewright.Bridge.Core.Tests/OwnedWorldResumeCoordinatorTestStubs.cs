@@ -57,6 +57,8 @@ internal sealed partial class GameSessionTracker : IDisposable
     internal bool Reauthorizing { get; private set; }
     internal bool FixedAutosave { get; private set; }
     internal bool RequiresRemoteResumeEvidence { get; set; }
+    internal bool CanResumeHomePrimaryAfterDiscard(OwnedWorldResumeTicket ticket) =>
+        ticket.ExpectedPlanetId > 0 && !RequiresRemoteResumeEvidence;
     internal Spherewright.Contracts.Players.NativeResumeFailureSnapshot? CompletedContinuationFailure => RemoteResumeCheckpoints?.CompletedContinuationFailure;
     internal Spherewright.Contracts.Players.NativeResumeFailureSnapshot? RemotePrimaryRecoveryFailure => RemoteResumeCheckpoints?.RemotePrimaryRecoveryFailure;
     internal void BeginRemotePrimaryDecision() => RemoteResumeCheckpoints?.BeginRemotePrimaryDecision();
@@ -127,9 +129,13 @@ internal sealed partial class GameSessionTracker : IDisposable
         string? remoteResumeActionId = null, OwnedWorldResumeSourceKind resumeSource = OwnedWorldResumeSourceKind.None,
         VoyagerRecoveryAuthorization? recoveryAuthorization = null,
         bool savedWorldOpenOnly = false, string? savedWorldOpenActionId = null,
-        long? savedWorldOpenKnownProgressGameTick = null,bool exactLastExitOpen = false)
+        long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
+        bool homePrimaryDiscard = false)
     {
         if (FailBeforeRemoteLeaseHandoffForTest) throw new InvalidOperationException("synthetic_pre_dispatch_failure");
+        if (homePrimaryDiscard && (!CanResumeHomePrimaryAfterDiscard(ticket) || sourceLease is null
+            || journalLease is null || savedWorldOpenOnly || resumeSource != OwnedWorldResumeSourceKind.OwnedPrimary))
+            throw new InvalidOperationException("synthetic_home_primary_discard_handoff_unproved");
         if(savedWorldOpenOnly && SavedWorldOpenLeaseHandoff.Validate(ticket,sourceLease,journalLease,primaryLease,
             resumeSource,reauthorizingExpiredPrimary,savedWorldOpenActionId,savedWorldOpenKnownProgressGameTick,
             ticket.GameVersion,exactLastExitOpen) is {} openRejection)
