@@ -932,17 +932,7 @@ internal sealed partial class NormalGameActionCoordinator
             preview.parameters = null;
             preview.paramCount = 0;
             tool.buildPreviews.Add(preview);
-            // DSP's solid-miner check derives its search radius from the
-            // click tool's raycast cursor, even for an isolated preview. Bind
-            // the snapped candidate while the native check runs; do not leave
-            // the player's command changed, and still require the exact node.
-            var valid = requiredResourceNodeId > 0 && tool.handPrefabDesc.veinMiner
-                ? NativeResourceCursorContext.Check(
-                    () => player.controller.cmd.test,
-                    value => player.controller.cmd.test = value,
-                    candidate.Position,
-                    tool.CheckBuildConditions)
-                : tool.CheckBuildConditions();
+            var valid = CheckBoundClickBuildConditions(tool, player, candidate.Position, requiredResourceNodeId);
             if (evidence is not null)
             {
                 evidence.NativeCheckPerformed = true;
@@ -971,6 +961,29 @@ internal sealed partial class NormalGameActionCoordinator
             tool.ReleaseSnapshot();
             tool._Free();
         }
+    }
+
+    private static bool CheckBoundClickBuildConditions(
+        SpherewrightClickBuildTool tool, Player player, Vector3 position, int requiredResourceNodeId)
+    {
+        // Both preparation and creation repeat the click tool's Native check.
+        // Solid miners derive their search radius from the raycast cursor.
+        if (requiredResourceNodeId <= 0 || !tool.handPrefabDesc.veinMiner)
+            return tool.CheckBuildConditions();
+
+        // The larger miner appends its vein IDs to a fresh parameter block.
+        // Recreate that block just as preparation does, then compare the
+        // complete Native result with the accepted plan before creation.
+        foreach (var preview in tool.buildPreviews)
+        {
+            preview.parameters = null;
+            preview.paramCount = 0;
+        }
+        return NativeResourceCursorContext.Check(
+            () => player.controller.cmd.test,
+            value => player.controller.cmd.test = value,
+            position,
+            tool.CheckBuildConditions);
     }
 
     private static bool OverlapsExistingFactoryObject(
@@ -1680,7 +1693,8 @@ internal sealed partial class NormalGameActionCoordinator
             tool.SnapshotPlayerInventory();
             previews = CreateLinkedPreviews(action.Plan.BuildSteps, item);
             tool.buildPreviews.AddRange(previews);
-            if (!tool.CheckBuildConditions() || !PreviewsExactlyMatch(action.Plan.BuildSteps, previews))
+            if (!CheckBoundClickBuildConditions(tool, player, action.Plan.BuildSteps[0].Position, action.Plan.BuildResourceNodeId)
+                || !PreviewsExactlyMatch(action.Plan.BuildSteps, previews))
             {
                 tool.buildPreviews.Clear();
                 tool.ReleaseSnapshot();
