@@ -18,6 +18,9 @@ public sealed class SessionState
 
     public long? GameTick { get; set; }
 
+    /// <summary>Native frame/update observations for a supported owned session; null when unavailable.</summary>
+    public SessionPerformanceSnapshot? Performance { get; set; }
+
     public long Revision { get; set; }
 
     public int? LocalPlanetId { get; set; }
@@ -67,6 +70,16 @@ public sealed class SessionState
     public List<string> Capabilities { get; set; } = new List<string>();
 
     public VoyagerReturnOnlyTaskState? ReturnOnlyRecovery { get; set; }
+}
+
+public sealed class SessionPerformanceSnapshot
+{
+    public double? CurrentFramesPerSecond { get; set; }
+    public double? AverageFramesPerSecond { get; set; }
+    public double? CurrentUpdatesPerSecond { get; set; }
+    public double? AverageUpdatesPerSecond { get; set; }
+    public double? ConfiguredFramesPerSecond { get; set; }
+    public bool VerticalSynchronizationEnabled { get; set; }
 }
 
 public sealed class VoyagerReturnOnlyTaskState
