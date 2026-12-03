@@ -2343,6 +2343,8 @@ internal sealed partial class NormalGameActionCoordinator
             return InvalidPlan("Vessel delivery percentage requires logistics-station-delivery mode.");
         if (request.Mode == BuildingConfigurationModes.EnableMechaWarperAutoSupply)
             return PrepareMechaWarperAutoSupplyOnMainThread(requestedSessionId, request, common.Session!);
+        if (SessionVSyncPolicy.Target(request.Mode).HasValue)
+            return PrepareSessionVSyncOnMainThread(requestedSessionId, request, common.Session!);
         if (MechaResearchSupplyPolicy.IsMode(request.Mode))
             return PrepareMechaResearchSupplyOnMainThread(requestedSessionId, request, common.Session!);
         if (request.Mode == BuildingConfigurationModes.EnableMechaConstructionDrones)

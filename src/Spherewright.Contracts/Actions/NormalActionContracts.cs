@@ -92,6 +92,8 @@ public static class BuildingConfigurationModes
     public const string DisableMechaResearchAutoSupply = "disable-mecha-research-auto-supply";
     public const string EnableMechaResearchAutoSupply = "enable-mecha-research-auto-supply";
     public const string EnableMechaWarperAutoSupply = "enable-mecha-warper-auto-supply";
+    public const string EnableSessionVSync = "enable-session-vsync";
+    public const string DisableSessionVSync = "disable-session-vsync";
 }
 
 public static class StorageConfigurationOperations
@@ -461,6 +463,8 @@ public sealed class PreparedNormalAction
 
     public bool? PlannedMechaResearchAutoSupplyEnabled { get; set; }
     public bool? PlannedMechaWarperAutoSupplyEnabled { get; set; }
+    public bool? PlannedSessionVSyncEnabled { get; set; }
+    public bool ShouldSerializePlannedSessionVSyncEnabled() => PlannedSessionVSyncEnabled.HasValue;
     public bool? PlannedMechaWarperUiTopUp { get; set; }
     public bool? PlannedStoppedSpaceHomeReturn {get;set;}
     public string? PlannedSavedHomeReturnPredecessorActionId {get;set;}

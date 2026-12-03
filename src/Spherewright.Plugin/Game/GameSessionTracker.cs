@@ -510,7 +510,7 @@ internal sealed partial class GameSessionTracker : IDisposable
             SessionId = _sessionId,
             SaveName = _ownedSaveName,
             GameTick = GameMain.gameTick,
-            Performance = GameRuntimePerformanceReader.Capture(_gameVersion),
+            Performance = GameRuntimePerformanceReader.Capture(_gameVersion, _sessionId, localPlanet?.id),
             Revision = _revision,
             LocalPlanetId = localPlanet?.id,
             LocalPlanetName = localPlanet?.displayName,

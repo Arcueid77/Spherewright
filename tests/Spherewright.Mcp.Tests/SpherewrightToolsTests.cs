@@ -2760,6 +2760,42 @@ public sealed partial class SpherewrightToolsTests
         if(error)Assert.Equal(JsonValueKind.Null,result.StructuredContent!.Value.GetProperty("result").ValueKind);
     }
 
+    [Theory]
+    [InlineData(false, null, "fresh-session-hash", true)]
+    [InlineData(false, true, "fresh-session-hash", true)]
+    [InlineData(false, false, "wrong-hash", true)]
+    [InlineData(false, false, "fresh-session-hash", false)]
+    [InlineData(true, true, "fresh-session-hash", false)]
+    public async Task SessionVSyncRequiresTheExactTargetAndFreshHashFromThePlugin(
+        bool target, bool? echo, string echoedHash, bool error)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult()) { ConfigurePlan = new PreparedNormalAction
+        {
+            Prepared = true, CommitAllowedNow = true, PlanToken = "synthetic-session-setting",
+            ActionKind = NormalActionKinds.ConfigureBuilding, ExpectedStateHash = echoedHash,
+            PlannedSessionVSyncEnabled = echo,
+        }};
+        var result = await SpherewrightTools.PrepareConfigureBuildingAsync(bridge, "synthetic-owned-session", 104, 0, 0,
+            "fresh-session-hash", mode: target ? BuildingConfigurationModes.EnableSessionVSync : BuildingConfigurationModes.DisableSessionVSync);
+        Assert.Equal(error, result.IsError);
+        if (error) Assert.Equal(JsonValueKind.Null, result.StructuredContent!.Value.GetProperty("result").ValueKind);
+    }
+
+    [Fact]
+    public async Task SessionVSyncCannotExposeAPlanWithUnrelatedConfigurationParameters()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult()) { ConfigurePlan = new PreparedNormalAction
+        {
+            Prepared = true, CommitAllowedNow = true, PlanToken = "synthetic-session-setting",
+            ActionKind = NormalActionKinds.ConfigureBuilding, ExpectedStateHash = "fresh-session-hash",
+            PlannedSessionVSyncEnabled = false,
+        }};
+        var result = await SpherewrightTools.PrepareConfigureBuildingAsync(bridge, "synthetic-owned-session", 104, 0, 0,
+            "fresh-session-hash", mode: BuildingConfigurationModes.DisableSessionVSync, filterItemId: 1120);
+        Assert.True(result.IsError);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent!.Value.GetProperty("result").ValueKind);
+    }
+
     [Fact]
     public async Task WarehouseOperationMapsNativeDisabledGridCountAndFreshHash()
     {

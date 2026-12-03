@@ -13,6 +13,12 @@ internal static class FPSController
     public static bool vSync;
 }
 
+namespace Spherewright.Plugin.Game
+{
+    internal struct TestSessionGameOption { public bool vSync; }
+    internal static partial class DSPGame { internal static TestSessionGameOption globalOption; }
+}
+
 namespace Spherewright.Bridge.Core.Tests
 {
     [Collection("Native performance reader")]
@@ -27,8 +33,9 @@ namespace Spherewright.Bridge.Core.Tests
             FPSController.averageUPS = 7.5;
             FPSController.targetFPS = 60;
             FPSController.vSync = true;
+            DSPGame.globalOption.vSync = true;
 
-            var snapshot = GameRuntimePerformanceReader.Capture(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion);
+            var snapshot = GameRuntimePerformanceReader.Capture(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion, "owned-session", 104);
 
             Assert.NotNull(snapshot);
             Assert.Equal(14, snapshot!.CurrentFramesPerSecond);
@@ -37,9 +44,18 @@ namespace Spherewright.Bridge.Core.Tests
             Assert.Equal(7.5, snapshot.AverageUpdatesPerSecond);
             Assert.Equal(60, snapshot.ConfiguredFramesPerSecond);
             Assert.True(snapshot.VerticalSynchronizationEnabled);
+            Assert.True(snapshot.SavedVerticalSynchronizationPreference);
+            Assert.NotNull(snapshot.ConfigurationStateHash);
+            Assert.Equal(CanonicalStateHash.Version, snapshot.ConfigurationStateHashVersion);
             FPSController.currentFPS = 42;
             Assert.Equal(14, snapshot.CurrentFramesPerSecond);
             Assert.True(FPSController.vSync);
+            var next = GameRuntimePerformanceReader.Capture(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion, "owned-session", 104)!;
+            Assert.Equal(snapshot.ConfigurationStateHash, next.ConfigurationStateHash);
+            FPSController.vSync = false;
+            var changed = GameRuntimePerformanceReader.Capture(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion, "owned-session", 104)!;
+            Assert.NotEqual(snapshot.ConfigurationStateHash, changed.ConfigurationStateHash);
+            Assert.True(changed.SavedVerticalSynchronizationPreference);
         }
 
         [Fact]
@@ -52,7 +68,7 @@ namespace Spherewright.Bridge.Core.Tests
             FPSController.targetFPS = 60;
             FPSController.vSync = false;
 
-            var snapshot = GameRuntimePerformanceReader.Capture(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion);
+            var snapshot = GameRuntimePerformanceReader.Capture(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion, "owned-session", 104);
 
             Assert.Null(snapshot);
         }
@@ -66,7 +82,7 @@ namespace Spherewright.Bridge.Core.Tests
             FPSController.averageUPS = double.NaN;
             FPSController.targetFPS = float.NegativeInfinity;
 
-            var snapshot = GameRuntimePerformanceReader.Capture(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion);
+            var snapshot = GameRuntimePerformanceReader.Capture(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion, "owned-session", 104);
 
             Assert.NotNull(snapshot);
             Assert.Equal(15, snapshot!.CurrentFramesPerSecond);
@@ -74,6 +90,7 @@ namespace Spherewright.Bridge.Core.Tests
             Assert.Null(snapshot.CurrentUpdatesPerSecond);
             Assert.Null(snapshot.AverageUpdatesPerSecond);
             Assert.Null(snapshot.ConfiguredFramesPerSecond);
+            Assert.Null(snapshot.ConfigurationStateHash);
         }
 
         [Theory]
@@ -81,6 +98,6 @@ namespace Spherewright.Bridge.Core.Tests
         [InlineData("0.10.35.29145")]
         [InlineData("0.10.35.29999")]
         public void UnknownNativeVersionsDoNotExposeUnverifiedCounters(string version) =>
-            Assert.Null(GameRuntimePerformanceReader.Capture(version));
+            Assert.Null(GameRuntimePerformanceReader.Capture(version, "owned-session", 104));
     }
 }

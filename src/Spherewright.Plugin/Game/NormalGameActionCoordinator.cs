@@ -974,6 +974,11 @@ internal sealed partial class NormalGameActionCoordinator
                     ExecuteMechaWarperAutoSupplyOnMainThread(action);
                     break;
                 }
+                if (SessionVSyncPolicy.Target(plan.ConfigureMode).HasValue)
+                {
+                    ExecuteSessionVSyncOnMainThread(action);
+                    break;
+                }
                 if (MechaResearchSupplyPolicy.IsMode(plan.ConfigureMode))
                 {
                     ExecuteMechaResearchSupplyOnMainThread(action);
@@ -1566,6 +1571,8 @@ internal sealed partial class NormalGameActionCoordinator
                     return RevalidateStorageConfigurationOnMainThread(plan);
                 if (plan.ConfigureMode == BuildingConfigurationModes.EnableMechaWarperAutoSupply)
                     return RevalidateMechaWarperAutoSupplyOnMainThread(plan);
+                if (SessionVSyncPolicy.Target(plan.ConfigureMode).HasValue)
+                    return RevalidateSessionVSyncOnMainThread(plan);
                 if (MechaResearchSupplyPolicy.IsMode(plan.ConfigureMode))
                     return RevalidateMechaResearchSupplyOnMainThread(plan);
                 if (plan.ConfigureMode == BuildingConfigurationModes.EnableMechaConstructionDrones)

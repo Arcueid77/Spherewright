@@ -80,6 +80,9 @@ public sealed class SessionPerformanceSnapshot
     public double? AverageUpdatesPerSecond { get; set; }
     public double? ConfiguredFramesPerSecond { get; set; }
     public bool VerticalSynchronizationEnabled { get; set; }
+    public bool SavedVerticalSynchronizationPreference { get; set; }
+    public string? ConfigurationStateHash { get; set; }
+    public int? ConfigurationStateHashVersion { get; set; }
 }
 
 public sealed class VoyagerReturnOnlyTaskState
