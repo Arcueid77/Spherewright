@@ -3,6 +3,8 @@ using System.Text;
 using System.ComponentModel;
 using BepInEx.Logging;
 using Spherewright.Bridge.Core.Diagnostics;
+using Spherewright.Bridge.Core.Safety;
+using Spherewright.Contracts.Journals;
 using Spherewright.Plugin.RuntimeDescriptor;
 using Spherewright.Plugin.Security;
 using Spherewright.Plugin.Transport;
@@ -18,6 +20,7 @@ internal sealed class OverseerLogisticsProgressStore : IDisposable
     private readonly string _gameVersion;
     private readonly GameSessionTracker _sessions;
     private readonly ManualLogSource _logger;
+    private readonly Func<GameplayJournalSnapshot?>? _journalProvider;
     private string? _activeSessionId;
     private string? _activePath;
     private OverseerLogisticsProgressDocument? _document;
@@ -26,13 +29,15 @@ internal sealed class OverseerLogisticsProgressStore : IDisposable
         string configuredRuntimeDirectory,
         string gameVersion,
         GameSessionTracker sessions,
-        ManualLogSource logger)
+        ManualLogSource logger,
+        Func<GameplayJournalSnapshot?>? journalProvider = null)
     {
         var runtimeDirectory = RuntimeDescriptorPublisher.ResolveRuntimeDirectory(configuredRuntimeDirectory);
         _directory = Path.Combine(runtimeDirectory, "overseer");
         _gameVersion = gameVersion;
         _sessions = sessions;
         _logger = logger;
+        _journalProvider = journalProvider;
     }
 
     public bool TryObserveBatchOnMainThread(
@@ -164,18 +169,33 @@ internal sealed class OverseerLogisticsProgressStore : IDisposable
             WindowsCurrentUserSecurity.EnsureSecureDirectory(_directory);
             var identityHash = HashOwnedIdentity(_sessions.OwnedSaveName!);
             var path = Path.Combine(_directory, $"logistics-{identityHash}.json");
-            OverseerLogisticsProgressDocument? document = null;
+            var versionHash = CanonicalStateHash.Combine("overseer-logistics-native-version-v1", _gameVersion).Substring(7);
+            var versionedPath = Path.Combine(_directory, $"logistics-{identityHash}-{versionHash}.json");
+            OverseerLogisticsProgressDocument? document;
             if (File.Exists(path))
             {
-                var length = new FileInfo(path).Length;
-                if (length < 0 || length > MaximumDocumentBytes)
+                document = ReadDocument(path, identityHash, expectedGameVersion: null);
+                if (document.GameVersion != _gameVersion)
                 {
-                    throw new InvalidDataException("The protected logistics-window document exceeds its size bound.");
-                }
+                    var journalId = GameplayJournalIdentity.HashOwnedSaveIdentity(_sessions.OwnedSaveName!);
+                    if (!LogisticsProgressVersionPolicy.CanStartFreshVersionWindow(document.GameVersion,
+                            _gameVersion, sessionId, journalId, _journalProvider?.Invoke(), document.Routes))
+                        throw new InvalidDataException("A fresh versioned logistics window requires a complete owned Journal transition.");
 
-                document = PluginJson.Deserialize<OverseerLogisticsProgressDocument>(File.ReadAllText(path));
-                ValidateDocument(document, identityHash);
+                    // Preserve the old protected document byte-for-byte. It is not a
+                    // current counter or a baseline for the new native version.
+                    path = versionedPath;
+                    document = File.Exists(path) ? ReadDocument(path, identityHash, _gameVersion) : null;
+                }
+                else if (File.Exists(versionedPath))
+                    throw new InvalidDataException("Two protected logistics windows claim the same native version.");
             }
+            else if (File.Exists(versionedPath))
+            {
+                path = versionedPath;
+                document = ReadDocument(path, identityHash, _gameVersion);
+            }
+            else document = null;
 
             _activeSessionId = sessionId;
             _activePath = path;
@@ -205,12 +225,23 @@ internal sealed class OverseerLogisticsProgressStore : IDisposable
         }
     }
 
-    private void ValidateDocument(OverseerLogisticsProgressDocument? document, string identityHash)
+    private OverseerLogisticsProgressDocument ReadDocument(string path, string identityHash, string? expectedGameVersion)
+    {
+        var length = new FileInfo(path).Length;
+        if (length < 0 || length > MaximumDocumentBytes)
+            throw new InvalidDataException("The protected logistics-window document exceeds its size bound.");
+        var document = PluginJson.Deserialize<OverseerLogisticsProgressDocument>(File.ReadAllText(path));
+        ValidateDocument(document, identityHash, expectedGameVersion);
+        return document!;
+    }
+
+    private void ValidateDocument(OverseerLogisticsProgressDocument? document, string identityHash, string? expectedGameVersion)
     {
         if (document is null
             || document.Version != DocumentVersion
             || !string.Equals(document.OwnedSaveIdentityHash, identityHash, StringComparison.Ordinal)
-            || !string.Equals(document.GameVersion, _gameVersion, StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(document.GameVersion)
+            || expectedGameVersion is not null && !string.Equals(document.GameVersion, expectedGameVersion, StringComparison.Ordinal)
             || document.Routes is null
             || document.Routes.Count > MaximumRouteCount
             || document.Routes.Any(route => route is null)

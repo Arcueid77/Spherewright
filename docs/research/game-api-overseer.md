@@ -4,7 +4,7 @@
 
 ## Scope and provenance
 
-The original inspections used DSP `0.10.34.28529` and native SHA-256 `AE0BA95F75BD879A62AA4CE253B2AB78EAA4FB3C7C595F5E1FEE75EBE0E0EF85`. Their [complete immutable research](https://github.com/Arcueid77/Spherewright/blob/2a7a98d1932c404e3a7abc2c11233d9c0b8780d9/docs/research/game-api-overseer.md) retains formulas, counterexamples and dated local evidence. Those are historical versioned observations. Current local candidate support is DSP `0.10.35.29145`, as bounded by [final validation](../validation/v0.4.0.md); documentation maintenance is not a new native comparison or deployment.
+The original inspections used DSP `0.10.34.28529` and native SHA-256 `AE0BA95F75BD879A62AA4CE253B2AB78EAA4FB3C7C595F5E1FEE75EBE0E0EF85`. Their [complete immutable research](https://github.com/Arcueid77/Spherewright/blob/2a7a98d1932c404e3a7abc2c11233d9c0b8780d9/docs/research/game-api-overseer.md) retains formulas, counterexamples and dated local evidence. Those are historical versioned observations. The [0.4 validation](../validation/v0.4.0.md) is bounded to DSP `0.10.35.29145`; the 0.7 source targets `0.10.35.29151`. Source support and historical evidence do not by themselves prove acceptance of a later candidate or installation.
 
 ## Read-only factory boundary
 
@@ -33,6 +33,8 @@ Research is one global `GameMain.history` state, not a separate copy per planet.
 Trace actual reverse `ReadObjectConn` links through supported belts, sorters, splitters, pilers, spray coaters, storage and tanks. Sorter filters and splitter `output0/outFilter` direction constrain each item-specific path. A same-item station elsewhere on the planet is not physical evidence. Cross-planet tracing needs the exact demand output slot, matching supply endpoint and that same supply station's actual input path; manual stocking or unproved relay chains do not invent upstream producers. Recursion is bounded to eight levels/64 producers with explicit cycle/budget stop reasons.
 
 A logistics-blockage window requires a qualifying exact route, missing consumer input, positive demand reservation, stocked matching supply and existing fleet. Carrier stage/position/speed/warp/order changes, deliveries or smaller demand reset stagnation. Only 600 continuous game ticks without progress yields **suspected**, not confirmed, blockage. Save/route changes, tick regression, same-tick mutation or a gap above 3600 ticks invalidate continuity. `OverseerLogisticsProgressStore` atomically persists one protected batch before public DTOs use the temporal result; offline wall time is excluded.
+
+When a protected window belongs to an older native game version, the store validates the original document and the complete, durable owned-Journal transition chain before opening a separate version-bound window. The old file stays unchanged and its samples are never counted in the new window. A missing or incomplete Journal, unsupported transition, future sample, invalid document or persistence failure leaves the temporal result unavailable. This is diagnostic isolation; it neither migrates a save nor authorizes a game action.
 
 ## Same-tick bundles, bounds and remaining limits
 

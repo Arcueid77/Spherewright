@@ -103,19 +103,24 @@ internal sealed class SpherewrightBridgeHost : IDisposable
             configuration.IdempotencyRetentionMinutes,
             configuration.MaxIdempotencyEntriesPerSession,
             sessionTracker);
-        var overseerLogisticsProgressStore = new OverseerLogisticsProgressStore(
-            configuration.RuntimeDescriptorDirectory,
-            gameVersion,
-            sessionTracker,
-            logger);
-        var gameStateReader = new GameStateReader(sessionTracker, overseerLogisticsProgressStore,
-            new GovernorDeclarationStore(configuration.RuntimeDescriptorDirectory, gameVersion, sessionTracker, logger));
-        gameStateReader.VoyagerCheckpoints = flightCheckpoints;
         var gameplayJournalManager = new GameplayJournalManager(
             configuration.RuntimeDescriptorDirectory,
             gameVersion,
             sessionTracker,
             logger);
+        var overseerLogisticsProgressStore = new OverseerLogisticsProgressStore(
+            configuration.RuntimeDescriptorDirectory,
+            gameVersion,
+            sessionTracker,
+            logger,
+            () =>
+            {
+                var journal = gameplayJournalManager.CaptureOnMainThread(sessionTracker.SessionId);
+                return journal.Success ? journal.Value : null;
+            });
+        var gameStateReader = new GameStateReader(sessionTracker, overseerLogisticsProgressStore,
+            new GovernorDeclarationStore(configuration.RuntimeDescriptorDirectory, gameVersion, sessionTracker, logger));
+        gameStateReader.VoyagerCheckpoints = flightCheckpoints;
         sessionTracker.SetGameplayJournalCheckpointProvider(
             gameplayJournalManager.CaptureResumeCheckpointOnMainThread);
         sessionTracker.SetQuiescentSurfaceJournalProvider(
