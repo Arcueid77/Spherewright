@@ -932,7 +932,17 @@ internal sealed partial class NormalGameActionCoordinator
             preview.parameters = null;
             preview.paramCount = 0;
             tool.buildPreviews.Add(preview);
-            var valid = tool.CheckBuildConditions();
+            // DSP's solid-miner check derives its search radius from the
+            // click tool's raycast cursor, even for an isolated preview. Bind
+            // the snapped candidate while the native check runs; do not leave
+            // the player's command changed, and still require the exact node.
+            var valid = requiredResourceNodeId > 0 && tool.handPrefabDesc.veinMiner
+                ? NativeResourceCursorContext.Check(
+                    () => player.controller.cmd.test,
+                    value => player.controller.cmd.test = value,
+                    candidate.Position,
+                    tool.CheckBuildConditions)
+                : tool.CheckBuildConditions();
             if (evidence is not null)
             {
                 evidence.NativeCheckPerformed = true;
