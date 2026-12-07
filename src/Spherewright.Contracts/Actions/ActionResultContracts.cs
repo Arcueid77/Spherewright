@@ -77,6 +77,7 @@ public sealed class ActionResultSnapshot
     public List<ActionItemDelta> ItemDeltas { get; set; } = new List<ActionItemDelta>();
 
     public UpgradeReadback? UpgradeReadback { get; set; }
+    public UpgradeFailureReadback? UpgradeFailure { get; set; }
     public MainMenuReturnReadback? MainMenuReturnReadback { get; set; }
     public ResearchQueueReadback? ResearchQueueReadback { get; set; }
     public HandcraftCompletionReadback? HandcraftReadback { get; set; }

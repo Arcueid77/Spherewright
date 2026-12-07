@@ -97,9 +97,14 @@ internal sealed partial class NormalGameActionCoordinator
                     GameStateReader.PassiveDriftClockSeconds()))
                 return StalePlan("Passive-drift Move requires the same recent server inspection, unchanged action state, low speed and at most 0.05 metres displacement within two seconds.");
         }
-        else if (!string.Equals(request.ExpectedPlayerStateHash, player.StateHash, StringComparison.Ordinal))
+        else
         {
-            return StalePlan("Player state changed after inspection; inspect the player and prepare again.");
+            if (!CanStartOrdinaryMove(player))
+                return GameCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.PlayerBusy,
+                    "Ordinary Move requires a living local player with no conflicting movement order or manual input.",
+                    true, "Wait for the existing movement to settle, then inspect the player and prepare again."));
+            if (!MatchesOrdinaryPlayerInspection(request.ExpectedPlayerStateHash, player, forUpgrade: false))
+                return StalePlan("The ordinary Move player binding changed after inspection.");
         }
 
         var livePlayer = GameMain.mainPlayer;
@@ -112,7 +117,8 @@ internal sealed partial class NormalGameActionCoordinator
 
         target = target.normalized * expectedRadius;
         var distance = Vector3.Distance(livePlayer.position, target);
-        var playerActionHash = CanonicalStateHash.PlayerAction(player);
+        var playerActionHash = driftInspection is null
+            ? CanonicalStateHash.OrdinaryMove(player) : CanonicalStateHash.PlayerAction(player);
         var expectedHash = CanonicalStateHash.Combine(
             NormalActionKinds.Move,
             _sessions.SessionId,
@@ -717,7 +723,15 @@ internal sealed partial class NormalGameActionCoordinator
         {
             action.State = NormalActionStates.OutcomeUnknown;
             action.Terminal = true;
-            action.Message = $"The action start outcome could not be proven after {exception.GetType().Name}.";
+            if (action.ActionKind == NormalActionKinds.Upgrade)
+            {
+                action.UpgradeFailure = exception is UpgradeProofException proof
+                    ? proof.Failure : new UpgradeFailureReadback { Stage = UpgradeFailureStages.Unexpected };
+                action.FailureKind = action.UpgradeFailure.Stage;
+                action.Message = $"Native upgrade outcome could not be proven ({action.FailureKind}). Inspect the original action for details.";
+            }
+            else
+                action.Message = $"The action start outcome could not be proven after {exception.GetType().Name}.";
             action.OriginalOutcomeMessage = action.Message;
             action.CompletedAtGameTick = GameMain.gameTick;
             _sessions.QuarantineWritesOnMainThread(action.ActionId, action.Message);
@@ -1456,12 +1470,7 @@ internal sealed partial class NormalGameActionCoordinator
                 }
 
                 var matchesPlayerState = plan.ActionKind == NormalActionKinds.Move
-                    && plan.PassiveDriftInspection is not null
-                    ? ReferenceEquals(plan.PassiveDriftInspection, _reader.LastPassiveDriftMoveInspection)
-                        && GameMain.mainPlayer.currentOrder is null
-                        && plan.PassiveDriftInspection.Allows(plan.PassiveDriftInspection.StateHash,
-                            player.Value, GameStateReader.PassiveDriftClockSeconds())
-                    : PlayerInteractionMatchesPlan(plan, player.Value);
+                    ? MatchesPreparedOrdinaryMove(plan, player.Value) : PlayerInteractionMatchesPlan(plan, player.Value);
                 if (!matchesPlayerState)
                 {
                     return Stale("Player state no longer matches the prepared action.");
@@ -1867,6 +1876,7 @@ internal sealed partial class NormalGameActionCoordinator
             BeforeTargetAmount = action.BeforeTargetAmount,
             AfterTargetAmount = action.AfterTargetAmount,
             UpgradeReadback = action.UpgradeReadback,
+            UpgradeFailure = action.UpgradeFailure,
             MainMenuReturnReadback = action.MainMenuReturn is { } menu ? new MainMenuReturnReadback
             {
                 NormalSaveConfirmed = menu.Readback.NormalSaveConfirmed,
@@ -2648,6 +2658,8 @@ internal sealed partial class NormalGameActionCoordinator
         public int? BeforeTargetAmount { get; set; }
         public int? AfterTargetAmount { get; set; }
         public UpgradeReadback? UpgradeReadback { get; set; }
+        public UpgradeFailureReadback? UpgradeFailure { get; set; }
+        public UpgradeWitness? UpgradeWitness { get; set; }
         public ResearchQueueReadback? ResearchQueueReadback { get; set; }
         public Spherewright.Contracts.Celestial.DysonStructureReadback? DysonStructureReadback { get; set; }
         public StorageConfigurationReadback? StorageConfigurationReadback { get; set; }

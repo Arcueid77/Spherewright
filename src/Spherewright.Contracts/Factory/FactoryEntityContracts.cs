@@ -59,6 +59,8 @@ public sealed class FactoryEntitySnapshot
 {
     public int? ModelIndex { get; set; }
     public NativeStackSnapshot? Stack { get; set; }
+    // Stable selected warehouse/distributor binding for storage-capacity set-bans.
+    public string? StorageCapacityStateHash { get; set; }
     // Detail-only, opt-in local geometry; excluded from all action/configuration hashes.
     public FactoryGeometryCutSnapshot? GeometryCut { get; set; }
     public string SessionId { get; set; } = string.Empty;

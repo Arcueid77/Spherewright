@@ -47,20 +47,21 @@ internal sealed partial class NormalGameActionCoordinator
             || action.PlanetId != request.PlanetId
             || !action.Terminal
             || !string.Equals(action.State, NormalActionStates.OutcomeUnknown, StringComparison.Ordinal)
-            || !string.Equals(action.ActionKind, NormalActionKinds.Build, StringComparison.Ordinal)))
+            || action.ActionKind is not (NormalActionKinds.Build or NormalActionKinds.Upgrade)))
         {
             return GameCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
                 BridgeErrorCodes.ActionOutcomeUnknown,
-                "Only an exact retained unknown build or a proved same-session paused Voyager idle owner can be reconciled.",
+                "Only an exact retained unknown build or upgrade, or a proved same-session paused Voyager idle owner can be reconciled.",
                 false,
                 "Keep the session running and inspect the writeQuarantineActionId action; restart-resume is required if its proof record is unavailable."));
         }
 
         IReadOnlyList<int> resolvedEntityIds = Array.Empty<int>();
         string proofHash, rejection;
+        var upgradeOutcome = UpgradeReconciliationOutcome.Unproved;
         var proved = pausedIdle
             ? TryProvePausedVoyagerIdle(session, request.ActionId, out proofHash, out rejection)
-            : TryProveQuarantinedBuild(action!, out resolvedEntityIds, out proofHash, out rejection);
+            : TryProveQuarantinedFactoryAction(action!, out upgradeOutcome, out resolvedEntityIds, out proofHash, out rejection);
         if (!proved)
         {
             return GameCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
@@ -110,7 +111,9 @@ internal sealed partial class NormalGameActionCoordinator
             CommitBlockers = blockers,
             CompletionCondition = pausedIdle
                 ? "The same paused world, controller, original journey and quarantine are freshly rechecked for strict idle and unchanged remaining reserves. Commit resumes this world and clears only this quarantine; no Load, Save, order replay or budget renewal occurs."
-                : "The exact retained outcome-unknown build still has the same item-cost, entity identities, components, and directed topology; only then is its quarantine cleared.",
+                : upgradeOutcome == UpgradeReconciliationOutcome.Unproved
+                    ? "The exact retained outcome-unknown build still has the same item-cost, entity identities, components, and directed topology; only then is its quarantine cleared."
+                    : $"Recheck the original upgrade's dispatch and same-frame proof. The original result becomes {ReconciledUpgradeState(upgradeOutcome)} without a native upgrade call.",
             ReconcilesActionId = request.ActionId,
             ProvedObjectIds = resolvedEntityIds.ToList(),
         });
@@ -221,8 +224,9 @@ internal sealed partial class NormalGameActionCoordinator
         var rejection = "The retained quarantine action is unavailable.";
         IReadOnlyList<int> resolvedEntityIds = Array.Empty<int>();
         var proofHash = string.Empty;
+        var upgradeOutcome = UpgradeReconciliationOutcome.Unproved;
         if (!_actions.TryGetValue(plan.ReconcileActionId, out var action)
-            || !TryProveQuarantinedBuild(action, out resolvedEntityIds, out proofHash, out rejection)
+            || !TryProveQuarantinedFactoryAction(action, out upgradeOutcome, out resolvedEntityIds, out proofHash, out rejection)
             || !string.Equals(proofHash, plan.ExpectedStateHash, StringComparison.Ordinal)
             || !resolvedEntityIds.SequenceEqual(plan.ReconcileEntityIds))
         {
@@ -264,15 +268,40 @@ internal sealed partial class NormalGameActionCoordinator
                 "Do not retry with a new key; inspect session write health and the exact action result."));
         }
 
-        action.State = NormalActionStates.Completed;
-        action.Succeeded = true;
+        action.State = ReconciledUpgradeState(upgradeOutcome);
+        action.Succeeded = action.State == NormalActionStates.Completed;
         action.TargetObjectIds = resolvedEntityIds.ToList();
         action.TargetObjectId = resolvedEntityIds.Count == 1 ? resolvedEntityIds[0] : (int?)null;
         action.ReconciledFromOutcomeUnknown = true;
         action.ReconciledAtGameTick = GameMain.gameTick;
-        action.Message = $"The prior outcome-unknown build was reconciled from exact cost, entity, component, and directed-topology proof. Original quarantine: {action.OriginalOutcomeMessage}";
-        action.AfterStateHash = CaptureStructuredAfterStateHash(action);
+        if (upgradeOutcome != UpgradeReconciliationOutcome.Unproved)
+        {
+            var witness = action.UpgradeWitness!;
+            action.TargetItemId = witness.After!.Entity.ItemId;
+            action.AfterStateHash = witness.After.Entity.StateHash;
+            if (action.Succeeded)
+                action.UpgradeReadback = CreateUpgradeReadback(witness.Before!.Entity, witness.After.Entity, witness.Tick);
+            action.Message = $"The original upgrade was reconciled as {action.State}. Original quarantine: {action.OriginalOutcomeMessage}";
+            action.UpgradeWitness = null;
+        }
+        else
+        {
+            action.Message = $"The prior outcome-unknown build was reconciled from exact cost, entity, component, and directed-topology proof. Original quarantine: {action.OriginalOutcomeMessage}";
+            action.AfterStateHash = CaptureStructuredAfterStateHash(action);
+        }
         return GameCallResult<NormalActionCommitResult>.Succeeded(accepted);
+    }
+
+    private static string ReconciledUpgradeState(UpgradeReconciliationOutcome outcome) =>
+        outcome == UpgradeReconciliationOutcome.NotApplied ? NormalActionStates.ActionFailed : NormalActionStates.Completed;
+
+    private bool TryProveQuarantinedFactoryAction(ActionRecord action, out UpgradeReconciliationOutcome outcome,
+        out IReadOnlyList<int> resolvedEntityIds, out string proofHash, out string rejection)
+    {
+        if (action.ActionKind == NormalActionKinds.Upgrade)
+            return TryProveQuarantinedUpgrade(action, out outcome, out resolvedEntityIds, out proofHash, out rejection);
+        outcome = UpgradeReconciliationOutcome.Unproved;
+        return TryProveQuarantinedBuild(action, out resolvedEntityIds, out proofHash, out rejection);
     }
 
     private BridgeError? ValidateQuarantineReconciliationCommit(

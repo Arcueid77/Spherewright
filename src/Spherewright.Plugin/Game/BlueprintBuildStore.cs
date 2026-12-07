@@ -17,22 +17,25 @@ internal sealed class BlueprintBuildStore
 {
     internal const int MaximumBuilds = 4096;
     private const int MaximumBytes = 64 * 1024 * 1024;
+    private static readonly int[] PublishRetryDelaysMilliseconds = { 20, 40, 80 };
     private readonly string _directory;
     private readonly string _gameVersion;
     private readonly GameSessionTracker _sessions;
     private readonly ManualLogSource _logger;
     private readonly Func<GameplayJournalSnapshot?>? _journalProvider;
+    private readonly Action<int> _waitBeforeRetry;
     private string? _sessionId;
     private string? _path;
     private BlueprintBuildDocument? _document;
     private bool _failed;
 
     public BlueprintBuildStore(string runtimeDirectory, string gameVersion, GameSessionTracker sessions, ManualLogSource logger,
-        Func<GameplayJournalSnapshot?>? journalProvider = null)
+        Func<GameplayJournalSnapshot?>? journalProvider = null, Action<int>? waitBeforeRetry = null)
     {
         _directory = Path.Combine(RuntimeDescriptorPublisher.ResolveRuntimeDirectory(runtimeDirectory), "foundry");
         _gameVersion = gameVersion; _sessions = sessions; _logger = logger;
         _journalProvider = journalProvider;
+        _waitBeforeRetry = waitBeforeRetry ?? Thread.Sleep;
     }
 
     public bool TryRead(out List<BlueprintBuildState> builds)
@@ -122,8 +125,7 @@ internal sealed class BlueprintBuildStore
             WindowsCurrentUserSecurity.EnsureSecureDirectory(_directory);
             temporaryPath = Path.Combine(_directory, ".blueprints-" + Guid.NewGuid().ToString("N") + ".tmp");
             WindowsCurrentUserSecurity.WriteSecureNewFile(temporaryPath, bytes);
-            if (File.Exists(_path!)) File.Replace(temporaryPath, _path!, null, true);
-            else File.Move(temporaryPath, _path!);
+            PublishStagedUpdate(temporaryPath, _path!, replaceExisting: File.Exists(_path!));
             _document = Clone(proposed); // Only publish after durable replacement, never pending memory.
             return true;
         }
@@ -140,6 +142,29 @@ internal sealed class BlueprintBuildStore
             { _logger.LogWarning("Spherewright finite construction temporary-file cleanup failed (" + exception.GetType().Name + ")"); }
         }
     }
+
+    private void PublishStagedUpdate(string staged, string target, bool replaceExisting)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (replaceExisting) File.Replace(staged, target, null, true);
+                else File.Move(staged, target);
+                return;
+            }
+            catch (IOException error) when (attempt < PublishRetryDelaysMilliseconds.Length
+                && IsSharingConflict(error) && File.Exists(staged))
+            {
+                // Keep the identical flushed bytes and publication mode. This is
+                // inside the original synchronous write barrier, after any native call.
+                _waitBeforeRetry(PublishRetryDelaysMilliseconds[attempt]);
+            }
+        }
+    }
+
+    internal static bool IsSharingConflict(IOException error) =>
+        error.HResult == unchecked((int)0x80070020) || error.HResult == unchecked((int)0x80070021);
 
     private bool Attach()
     {

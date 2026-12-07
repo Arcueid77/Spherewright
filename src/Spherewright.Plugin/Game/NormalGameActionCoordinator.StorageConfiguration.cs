@@ -17,8 +17,8 @@ internal sealed partial class NormalGameActionCoordinator
             new InspectFactoryEntityRequest { PlanetId = request.PlanetId, ObjectId = request.EntityId });
         if (!snapshot.Success || snapshot.Value is null)
             return GameCallResult<PreparedNormalAction>.Failed(snapshot.Error!);
-        if (snapshot.Value.StateHash != request.ExpectedFactoryStateHash)
-            return StalePlan("The exact warehouse contents or configuration changed after inspection.");
+        if (!StorageConfigurationSelectionPolicy.MatchesInspection(snapshot.Value, request.StorageOperation, request.ExpectedFactoryStateHash))
+            return StalePlan("The warehouse selection, scope or configuration changed after inspection.");
         if (request.RecipeId != 0 || request.TechId != 0)
             return InvalidPlan("Storage capacity operations do not select recipes or technologies.");
         var targetId = StorageConfigurationSelectionPolicy.ResolveTarget(snapshot.Value);
@@ -40,17 +40,24 @@ internal sealed partial class NormalGameActionCoordinator
                 return InvalidPlan("Every newly assigned storage filter item must be unlocked.");
         }
         catch (ArgumentException ex) { return InvalidPlan(ex.Message); }
+        var liveCapacity = request.StorageOperation == StorageConfigurationOperations.SetBans;
+        var capacityHash = liveCapacity ? snapshot.Value.StorageCapacityStateHash : null;
+        if (liveCapacity && capacityHash is null)
+            return InvalidPlan("The exact warehouse topology and storage-link binding is unavailable.");
         var beforeHash = StorageConfigurationPolicy.Fingerprint(before!);
         var identityHash = StorageLinksFingerprint(storage!);
         var expectedHash = CanonicalStateHash.Combine(NormalActionKinds.ConfigureBuilding,
-            sessionId, request.PlanetId, request.EntityId, snapshot.Value.StateHash, snapshot.Value.EndpointStateHash, identityHash, beforeHash,
-            request.Mode, request.StorageOperation, request.FilterItemId, request.StorageBannedGridCount,
-            StorageConfigurationPolicy.Fingerprint(after));
+            sessionId, request.PlanetId, request.EntityId, targetId, request.Mode, request.StorageOperation,
+            request.FilterItemId, request.StorageBannedGridCount, identityHash,
+            liveCapacity ? capacityHash : snapshot.Value.StateHash,
+            liveCapacity ? target.Value.EndpointStateHash : beforeHash,
+            liveCapacity ? null : StorageConfigurationPolicy.Fingerprint(after));
         var plan = NormalActionPlanPayload.StorageConfiguration(sessionId!, request.PlanetId, targetId,
             target.Value.StateHash, target.Value.EndpointStateHash, identityHash, beforeHash, expectedHash, request.StorageOperation,
             request.FilterItemId, request.StorageBannedGridCount, after);
         plan.StorageSelectionObjectId = request.EntityId;
         plan.StorageSelectionStateHash = snapshot.Value.StateHash;
+        plan.StorageCapacityStateHash = capacityHash;
         try { plan.StorageProtectedStackHash = CaptureStorageStackBoundary(request.EntityId, targetId); }
         catch (InvalidOperationException error) { return InvalidPlan(error.Message); }
         var result = AddPreparedPlan(plan, session, 1,
@@ -72,30 +79,44 @@ internal sealed partial class NormalGameActionCoordinator
         return result;
     }
 
-    private BridgeError? RevalidateStorageConfigurationOnMainThread(NormalActionPlanPayload plan)
+    private BridgeError? RevalidateStorageConfigurationOnMainThread(NormalActionPlanPayload plan) =>
+        CaptureStorageConfigurationFrame(plan, out _);
+
+    private BridgeError? CaptureStorageConfigurationFrame(NormalActionPlanPayload plan, out StorageConfigurationFrame? frame)
     {
+        frame = null;
+        var liveCapacity = plan.StorageOperation == StorageConfigurationOperations.SetBans;
         var selected = _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
             new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.StorageSelectionObjectId });
-        if (!selected.Success || selected.Value is null || selected.Value.StateHash != plan.StorageSelectionStateHash
-            || StorageConfigurationSelectionPolicy.ResolveTarget(selected.Value) != plan.EntityId)
-            return Stale("The warehouse layer or distributor selection changed.");
-        var snapshot = _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
-            new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.EntityId });
-        if (!snapshot.Success || snapshot.Value is null || snapshot.Value.StateHash != plan.FactoryStateHash
+        if (!selected.Success || selected.Value is null || StorageConfigurationSelectionPolicy.ResolveTarget(selected.Value) != plan.EntityId
+            || (liveCapacity ? plan.StorageCapacityStateHash is null
+                || selected.Value.StorageCapacityStateHash != plan.StorageCapacityStateHash
+                : selected.Value.StateHash != plan.StorageSelectionStateHash))
+            return Stale("The warehouse layer, topology, configuration or distributor selection changed.");
+
+        var snapshot = plan.EntityId == plan.StorageSelectionObjectId ? selected
+            : _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
+                new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.EntityId });
+        if (!snapshot.Success || snapshot.Value is null || (!liveCapacity && snapshot.Value.StateHash != plan.FactoryStateHash)
             || snapshot.Value.EndpointStateHash != plan.StorageEndpointStateHash
             || !TryCaptureConfigurableStorage(plan.EntityId, plan.ConfigureFilterItemId,
                 out var storage, out var before, out var sizes)
             || StorageLinksFingerprint(storage!) != plan.StorageIdentityStateHash
-            || StorageConfigurationPolicy.Fingerprint(before!) != plan.StorageNativeStateHash)
+            || (!liveCapacity && StorageConfigurationPolicy.Fingerprint(before!) != plan.StorageNativeStateHash))
             return Stale("The exact warehouse, ordered grids, inventory, or automation configuration changed.");
+
         try
         {
             var after = StorageConfigurationPolicy.Project(before!, plan.StorageOperation,
                 plan.ConfigureFilterItemId, plan.StorageBannedGridCount, sizes!);
-            return CaptureStorageStackBoundary(plan.StorageSelectionObjectId, plan.EntityId) == plan.StorageProtectedStackHash
-                && StorageFilterChangesUnlocked(before!, after) && plan.StorageExpectedAfter is not null
-                && StorageConfigurationPolicy.Fingerprint(after) == StorageConfigurationPolicy.Fingerprint(plan.StorageExpectedAfter)
-                ? null : Stale("Storage filter unlocks or native stack sizes changed after preparation.");
+            var protectedStack = CaptureStorageStackBoundary(plan.StorageSelectionObjectId, plan.EntityId);
+            if (!StorageFilterChangesUnlocked(before!, after) || plan.StorageExpectedAfter is not { } prepared
+                || (liveCapacity ? !StorageConfigurationPolicy.SameConfiguration(prepared, after)
+                    : protectedStack != plan.StorageProtectedStackHash
+                        || StorageConfigurationPolicy.Fingerprint(after) != StorageConfigurationPolicy.Fingerprint(prepared)))
+                return Stale("The approved storage configuration, filter slots or native stack changed after preparation.");
+            frame = new StorageConfigurationFrame(storage!, before!, after, sizes!, snapshot.Value, protectedStack);
+            return null;
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException)
         { return Stale("The warehouse UI operation or protected stack is no longer applicable."); }
@@ -104,21 +125,18 @@ internal sealed partial class NormalGameActionCoordinator
     private void ExecuteStorageConfigurationOnMainThread(ActionRecord action)
     {
         var plan = action.Plan;
-        if (RevalidateStorageConfigurationOnMainThread(plan) is not null
-            || !TryCaptureConfigurableStorage(plan.EntityId, plan.ConfigureFilterItemId,
-                out var storage, out var before, out var stackSizes) || plan.StorageExpectedAfter is null)
+        if (CaptureStorageConfigurationFrame(plan, out var frame) is not null || frame is null)
             throw new InvalidOperationException("Storage configuration lost its exact pre-write proof.");
+        var storage = frame.Storage;
+        var before = frame.Before;
+        var expectedAfter = frame.ExpectedAfter;
         var factory = GameMain.localPlanet!.factory;
         var entityBefore = factory.entityPool[plan.EntityId];
         var packageBefore = CapturePlayerPackageState(GameMain.mainPlayer);
-        var gridArrayBefore = storage!.grids;
+        var gridArrayBefore = storage.grids;
         var linksBefore = StorageLinksFingerprint(storage);
-        var endpoint = _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
-            new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.EntityId });
-        if (!endpoint.Success || endpoint.Value is null)
-            throw new InvalidOperationException("Storage endpoint evidence unavailable before configuration.");
-        endpoint.Value.StorageConfiguration = StorageConfigurationPolicy.ToSnapshot(plan.StorageExpectedAfter);
-        var expectedEndpoint = CanonicalStateHash.FactoryEndpoint(endpoint.Value);
+        frame.Entity.StorageConfiguration = StorageConfigurationPolicy.ToSnapshot(expectedAfter);
+        var expectedEndpoint = CanonicalStateHash.FactoryEndpoint(frame.Entity);
 
         if (plan.StorageOperation == StorageConfigurationOperations.SetBans)
             storage.SetBans(plan.StorageBannedGridCount);
@@ -126,14 +144,14 @@ internal sealed partial class NormalGameActionCoordinator
         {
             if (plan.StorageOperation != StorageConfigurationOperations.ClearFilters)
                 storage.type = EStorageType.Filtered;
-            for (var i = 0; i < before!.Grids.Count; i++)
+            for (var i = 0; i < before.Grids.Count; i++)
             {
                 var grid = before.Grids[i];
                 if (plan.StorageOperation == StorageConfigurationOperations.ClearFilters
                     || (plan.StorageOperation == StorageConfigurationOperations.LockOccupied && grid.ItemId > 0)
                     || (plan.StorageOperation == StorageConfigurationOperations.FilterEmptyOrMatching
                         && (grid.Count == 0 || grid.ItemId == plan.ConfigureFilterItemId)))
-                    storage.SetFilter(i, plan.StorageExpectedAfter.Grids[i].Filter);
+                    storage.SetFilter(i, expectedAfter.Grids[i].Filter);
             }
             if (plan.StorageOperation == StorageConfigurationOperations.ClearFilters)
                 storage.type = EStorageType.Default;
@@ -148,8 +166,8 @@ internal sealed partial class NormalGameActionCoordinator
             || !ReferenceEquals(storage, sameStorage) || !ReferenceEquals(gridArrayBefore, storage.grids)
             || !entityBefore.Equals(factory.entityPool[plan.EntityId])
             || linksBefore != StorageLinksFingerprint(storage)
-            || CaptureStorageStackBoundary(plan.StorageSelectionObjectId, plan.EntityId) != plan.StorageProtectedStackHash
-            || StorageConfigurationPolicy.Fingerprint(after!) != StorageConfigurationPolicy.Fingerprint(plan.StorageExpectedAfter)
+            || CaptureStorageStackBoundary(plan.StorageSelectionObjectId, plan.EntityId) != frame.ProtectedStackHash
+            || StorageConfigurationPolicy.Fingerprint(after!) != StorageConfigurationPolicy.Fingerprint(expectedAfter)
             || CapturePlayerPackageState(GameMain.mainPlayer) != packageBefore
             || !readback.Success || readback.Value is null || readback.Value.EndpointStateHash != expectedEndpoint)
             throw new InvalidOperationException("Storage UI configuration could not prove exact ordered inventory, filters, identity, topology and player preservation.");
@@ -157,8 +175,8 @@ internal sealed partial class NormalGameActionCoordinator
         // Retain the immediate boundary. Fresh inspection after terminal can already
         // include normal inserter delivery, notably the held cargo released by unbanning.
         action.StorageConfigurationReadback = StorageConfigurationPolicy.CreateReadback(
-            plan.EntityId, GameMain.gameTick, before!, after!, plan.StorageOperation,
-            plan.ConfigureFilterItemId, plan.StorageBannedGridCount, stackSizes!, readback.Value.Connections.Count);
+            plan.EntityId, GameMain.gameTick, before, after!, plan.StorageOperation,
+            plan.ConfigureFilterItemId, plan.StorageBannedGridCount, frame.StackSizes, readback.Value.Connections.Count);
         action.StorageConfigurationReadback.SelectedObjectId = plan.StorageSelectionObjectId;
         action.StorageConfigurationReadback.OtherLayersPreserved = true;
         action.StorageConfigurationReadback.PreservedLayerObjectIds = _reader.CaptureNativeStack(factory,
@@ -169,6 +187,46 @@ internal sealed partial class NormalGameActionCoordinator
         Complete(action, "Native warehouse capacity/filter configuration applied once; ordered item/count/inc, identity, topology and player inventory were preserved. Delivery and throughput require separate observation.");
         action.AfterStateHash = CanonicalStateHash.Combine(BuildingConfigurationModes.StorageCapacity,
             readback.Value.StateHash, StorageConfigurationPolicy.Fingerprint(after!));
+    }
+
+    private sealed class StorageConfigurationFrame
+    {
+        public StorageConfigurationFrame(StorageComponent storage, StorageUiState before, StorageUiState expectedAfter,
+            IReadOnlyDictionary<int, int> stackSizes, FactoryEntitySnapshot entity, string protectedStackHash)
+        {
+            Storage = storage;
+            Before = before;
+            ExpectedAfter = expectedAfter;
+            StackSizes = stackSizes;
+            Entity = entity;
+            ProtectedStackHash = protectedStackHash;
+        }
+
+        public StorageComponent Storage { get; }
+        public StorageUiState Before { get; }
+        public StorageUiState ExpectedAfter { get; }
+        public IReadOnlyDictionary<int, int> StackSizes { get; }
+        public FactoryEntitySnapshot Entity { get; }
+        public string ProtectedStackHash { get; }
+    }
+
+    internal static string? TryCaptureStorageCapacityStateHash(PlanetFactory factory, FactoryEntitySnapshot selection)
+    {
+        if (StorageConfigurationSelectionPolicy.ResolveTarget(selection) <= 0
+            || !EmptyStorageDismantlePolicy.BoundedPool(factory.factoryStorage.storageCursor, factory.factoryStorage.storagePool.Length))
+            return null;
+        try
+        {
+            var stack = selection.Stack!;
+            var links = stack.Layers.Select(layer => ReadStorageStackMember(factory, stack, layer.ObjectId))
+                .Where(storage => storage is not null).Select(storage => (object?)StorageLinksFingerprint(storage!)).ToArray();
+            return StorageConfigurationSelectionPolicy.CapacityStateHash(selection,
+                CanonicalStateHash.Combine("storage-capacity-links-v1", links));
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static string StorageLinksFingerprint(StorageComponent storage) => CanonicalStateHash.Combine(
@@ -223,18 +281,8 @@ internal sealed partial class NormalGameActionCoordinator
         {
             layer.EndpointStateHash = string.Empty;
             if (layer.ObjectId == targetId) layer.StorageConfiguration = null;
-            var storageId = factory.entityPool[layer.ObjectId].storageId;
-            if (storageId <= 0) continue;
-            var storage = factory.factoryStorage.storagePool[storageId];
-            if (storage is null || storage.id != storageId || storage.entityId != layer.ObjectId
-                || storage.size < 1 || storage.size > BlueprintStoragePolicy.MaximumGridCount
-                || storage.grids is null || storage.grids.Length < storage.size)
-                throw new InvalidOperationException("storage_stack_component_binding_unavailable");
-            foreach (var linked in new[] { storage.previousStorage, storage.nextStorage, storage.bottomStorage, storage.topStorage })
-                if (linked is not null && (linked.id <= 0 || linked.id >= factory.factoryStorage.storageCursor
-                    || !ReferenceEquals(factory.factoryStorage.storagePool[linked.id], linked)
-                    || !stack.Layers.Any(member => member.ObjectId == linked.entityId)))
-                    throw new InvalidOperationException("storage_stack_cached_reference_unavailable");
+            var storage = ReadStorageStackMember(factory, stack, layer.ObjectId);
+            if (storage is null) continue;
             links.Add(StorageLinksFingerprint(storage));
             if (layer.ObjectId != targetId)
             {
@@ -252,6 +300,27 @@ internal sealed partial class NormalGameActionCoordinator
             CanonicalStateHash.Combine("storage-native-peer-links", links.ToArray()));
     }
 
+    private static StorageComponent? ReadStorageStackMember(PlanetFactory factory, NativeStackSnapshot stack, int id)
+    {
+        var entity = factory.entityPool[id];
+        var storageId = entity.storageId;
+        if (storageId <= 0 && entity.protoId is not (2101 or 2102)) return null;
+        var native = factory.factoryStorage;
+        if (storageId <= 0 || storageId >= native.storageCursor || storageId >= native.storagePool.Length)
+            throw new InvalidOperationException("storage_stack_component_binding_unavailable");
+        var storage = native.storagePool[storageId];
+        if (storage is null || storage.id != storageId || storage.entityId != id
+            || storage.size < 1 || storage.size > BlueprintStoragePolicy.MaximumGridCount
+            || storage.grids is null || storage.grids.Length < storage.size)
+            throw new InvalidOperationException("storage_stack_component_binding_unavailable");
+        foreach (var linked in new[] { storage.previousStorage, storage.nextStorage, storage.bottomStorage, storage.topStorage })
+            if (linked is not null && (linked.id <= 0 || linked.id >= native.storageCursor
+                || !ReferenceEquals(native.storagePool[linked.id], linked)
+                || !stack.Layers.Any(member => member.ObjectId == linked.entityId)))
+                throw new InvalidOperationException("storage_stack_cached_reference_unavailable");
+        return storage;
+    }
+
     private sealed partial class NormalActionPlanPayload
     {
         public string StorageOperation { get; private set; } = string.Empty;
@@ -262,6 +331,7 @@ internal sealed partial class NormalGameActionCoordinator
         public StorageUiState? StorageExpectedAfter { get; private set; }
         public int StorageSelectionObjectId { get; set; }
         public string StorageSelectionStateHash { get; set; } = string.Empty;
+        public string? StorageCapacityStateHash { get; set; }
         public string StorageProtectedStackHash { get; set; } = string.Empty;
 
         public static NormalActionPlanPayload StorageConfiguration(string sessionId, int planetId, int entityId,

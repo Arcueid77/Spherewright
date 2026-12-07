@@ -14,6 +14,10 @@ public sealed class PlayerStateSnapshot
 
     public int StateHashVersion { get; set; } = 1;
 
+    public string? OrdinaryMoveStateHash { get; set; }
+
+    public string? UpgradePlayerStateHash { get; set; }
+
     public Vector3Snapshot Position { get; set; } = new Vector3Snapshot();
 
     public string MovementState { get; set; } = string.Empty;

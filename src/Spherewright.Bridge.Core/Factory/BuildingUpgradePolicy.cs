@@ -1,4 +1,5 @@
 using Spherewright.Bridge.Core.Safety;
+using Spherewright.Contracts.Actions;
 using Spherewright.Contracts.Errors;
 using Spherewright.Contracts.Factory;
 
@@ -26,6 +27,8 @@ public static class BuildingUpgradePolicy
         if (emptyPackageSlots < 1) return BridgeErrorCodes.InventoryFull;
         return null;
     }
+
+    public static bool BlocksConcurrentAction(string actionKind) => actionKind != NormalActionKinds.Handcraft;
 
     // Dynamic buffers/progress are deliberately not part of the plan binding: production may run
     // between prepare and commit. Live cargo is compared immediately around the synchronous call.
@@ -64,50 +67,92 @@ public static class BuildingUpgradePolicy
         return true;
     }
 
-    public static bool ProvesPreservation(FactoryEntitySnapshot before, FactoryEntitySnapshot after,
-        int targetItemId)
+
+    public static bool ProvesPreservation(FactoryEntitySnapshot before, FactoryEntitySnapshot after, int targetItemId) =>
+        PreservationFailure(before, after, targetItemId) is null;
+
+    public static UpgradeFailureReadback? PreservationFailure(FactoryEntitySnapshot before,
+        FactoryEntitySnapshot after, int targetItemId) => CompareEntity(before, after, targetItemId, requireUpgrade: true);
+
+    public static bool ProvesSameEntity(FactoryEntitySnapshot before, FactoryEntitySnapshot after) =>
+        CompareEntity(before, after, before.ItemId, requireUpgrade: false) is null;
+
+    private static UpgradeFailureReadback? CompareEntity(FactoryEntitySnapshot before,
+        FactoryEntitySnapshot after, int targetItemId, bool requireUpgrade)
     {
-        if (before.ObjectKind != FactoryObjectKinds.Entity || after.ObjectKind != FactoryObjectKinds.Entity
-            || before.ObjectId <= 0 || after.ObjectId <= 0 || before.SessionId != after.SessionId
-            || before.PlanetId != after.PlanetId || after.ItemId != targetItemId
-            || !SupportsPair(before.ItemId, targetItemId) || before.ComponentKind != after.ComponentKind
-            || (IsAssembler(before.ItemId) ? before.ComponentKind != "assembler" : before.ComponentKind != "inserter")
-            || before.RecipeId != after.RecipeId || before.PowerNetworkId != after.PowerNetworkId
-            || before.FilterItemId != after.FilterItemId
-            || before.PickTargetObjectId != after.PickTargetObjectId
-            || before.InsertTargetObjectId != after.InsertTargetObjectId
-            || before.InserterStage != after.InserterStage || before.InserterStackCount != after.InserterStackCount
-            || before.Position.X != after.Position.X || before.Position.Y != after.Position.Y
-            || before.Position.Z != after.Position.Z || before.Rotation.X != after.Rotation.X
-            || before.Rotation.Y != after.Rotation.Y || before.Rotation.Z != after.Rotation.Z
-            || before.Rotation.W != after.Rotation.W || before.Connections.Count != after.Connections.Count
-            || before.Buffers.Count != after.Buffers.Count)
-            return false;
+        var check = new UpgradeCheck(UpgradeFailureStages.Preservation);
+        check.Equal("sourceIsEntity", true, before.ObjectKind == FactoryObjectKinds.Entity);
+        check.Equal("resultIsEntity", true, after.ObjectKind == FactoryObjectKinds.Entity);
+        check.Equal("sourceHasId", true, before.ObjectId > 0);
+        check.Equal("resultHasId", true, after.ObjectId > 0);
+        check.Equal("sameSession", true, before.SessionId == after.SessionId);
+        check.Equal("samePlanet", true, before.PlanetId == after.PlanetId);
+        check.Equal("itemId", targetItemId, after.ItemId);
+        if (requireUpgrade) check.Equal("supportedPair", true, SupportsPair(before.ItemId, targetItemId));
+        else check.Equal("objectId", before.ObjectId, after.ObjectId);
+        var kind = IsAssembler(before.ItemId) ? "assembler" : "inserter";
+        check.Equal("sourceComponentKind", kind, before.ComponentKind);
+        check.Equal("resultComponentKind", kind, after.ComponentKind);
+        check.Equal("recipeId", before.RecipeId, after.RecipeId);
+        check.Equal("powerNetworkId", before.PowerNetworkId, after.PowerNetworkId);
+        check.Equal("filterItemId", before.FilterItemId, after.FilterItemId);
+        check.Equal("pickTargetId", before.PickTargetObjectId, after.PickTargetObjectId);
+        check.Equal("insertTargetId", before.InsertTargetObjectId, after.InsertTargetObjectId);
+        check.Equal("inserterStage", before.InserterStage, after.InserterStage);
+        check.Equal("inserterStackCount", before.InserterStackCount, after.InserterStackCount);
+        check.Equal("samePosition", true, before.Position.X == after.Position.X
+            && before.Position.Y == after.Position.Y && before.Position.Z == after.Position.Z);
+        check.Equal("sameRotation", true, before.Rotation.X == after.Rotation.X
+            && before.Rotation.Y == after.Rotation.Y && before.Rotation.Z == after.Rotation.Z
+            && before.Rotation.W == after.Rotation.W);
+
+        check.Equal("connections.length", before.Connections.Count, after.Connections.Count);
         var oldConnections = before.Connections.OrderBy(c => c.Slot).ToArray();
         var newConnections = after.Connections.OrderBy(c => c.Slot).ToArray();
-        for (var i = 0; i < oldConnections.Length; i++)
+        for (var i = 0; i < Math.Min(oldConnections.Length, newConnections.Length); i++)
         {
-            var a = oldConnections[i];
-            var b = newConnections[i];
-            var mapped = a.OtherObjectId == before.ObjectId ? after.ObjectId : a.OtherObjectId;
-            if (a.Slot != b.Slot || a.IsOutput != b.IsOutput || mapped != b.OtherObjectId
-                || a.OtherSlot != b.OtherSlot) return false;
+            var old = oldConnections[i];
+            var current = newConnections[i];
+            var field = $"connections[{i}]";
+            check.Equal(field + ".slot", old.Slot, current.Slot);
+            check.Equal(field + ".isOutput", old.IsOutput, current.IsOutput);
+            check.Equal(field + ".otherObjectId",
+                old.OtherObjectId == before.ObjectId ? after.ObjectId : old.OtherObjectId, current.OtherObjectId);
+            check.Equal(field + ".otherSlot", old.OtherSlot, current.OtherSlot);
         }
+
+        check.Equal("buffers.length", before.Buffers.Count, after.Buffers.Count);
         var oldBuffers = before.Buffers.OrderBy(b => b.Role, StringComparer.Ordinal).ThenBy(b => b.ItemId).ToArray();
         var newBuffers = after.Buffers.OrderBy(b => b.Role, StringComparer.Ordinal).ThenBy(b => b.ItemId).ToArray();
-        for (var i = 0; i < oldBuffers.Length; i++)
+        for (var i = 0; i < Math.Min(oldBuffers.Length, newBuffers.Length); i++)
         {
-            var a = oldBuffers[i];
-            var b = newBuffers[i];
-            if (a.Role != b.Role || a.ItemId != b.ItemId || a.Count != b.Count || a.Inc != b.Inc) return false;
+            var old = oldBuffers[i];
+            var current = newBuffers[i];
+            var field = $"buffers[{i}]";
+            check.Equal(field + ".role", old.Role, current.Role);
+            check.Equal(field + ".itemId", old.ItemId, current.ItemId);
+            check.Equal(field + ".count", old.Count, current.Count);
+            check.Equal(field + ".inc", old.Inc, current.Inc);
         }
-        return true;
+        return check.Failure;
     }
 
     public static bool ProvesInventory(IReadOnlyDictionary<int, int> before,
         IReadOnlyDictionary<int, int> after, int sourceItemId, int targetItemId) =>
-        sourceItemId != targetItemId && before.Keys.Concat(after.Keys).Concat(new[] { sourceItemId, targetItemId })
-            .Distinct().All(id => (after.TryGetValue(id, out var a) ? a : 0L)
-                - (before.TryGetValue(id, out var b) ? b : 0L)
-                == (id == sourceItemId ? 1 : id == targetItemId ? -1 : 0));
+        InventoryFailure(before, after, sourceItemId, targetItemId) is null;
+
+    public static UpgradeFailureReadback? InventoryFailure(IReadOnlyDictionary<int, int> before,
+        IReadOnlyDictionary<int, int> after, int sourceItemId, int targetItemId)
+    {
+        var check = new UpgradeCheck(UpgradeFailureStages.Inventory);
+        check.Equal("distinctItemIds", true, sourceItemId != targetItemId);
+        foreach (var id in new[] { sourceItemId, targetItemId }.Concat(before.Keys).Concat(after.Keys).Distinct())
+        {
+            var delta = (after.TryGetValue(id, out var countAfter) ? countAfter : 0L)
+                - (before.TryGetValue(id, out var countBefore) ? countBefore : 0L);
+            check.Equal($"inventoryDelta[{id}]", id == sourceItemId ? 1L : id == targetItemId ? -1L : 0L, delta);
+        }
+
+        return check.Failure;
+    }
 }

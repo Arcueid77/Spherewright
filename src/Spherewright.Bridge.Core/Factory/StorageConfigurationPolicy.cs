@@ -86,6 +86,10 @@ public static class StorageConfigurationPolicy
         return CanonicalStateHash.Combine("native-storage-ui-v1", fields.ToArray());
     }
 
+    public static bool SameConfiguration(StorageUiState a, StorageUiState b) =>
+        a.Mode == b.Mode && a.Bans == b.Bans && a.Grids.Select(grid => grid.Filter)
+            .SequenceEqual(b.Grids.Select(grid => grid.Filter));
+
     public static StorageConfigurationSnapshot ToSnapshot(StorageUiState state) => new StorageConfigurationSnapshot
     {
         GridCount = state.Grids.Count, BannedGridCount = state.Bans, Mode = state.Mode,

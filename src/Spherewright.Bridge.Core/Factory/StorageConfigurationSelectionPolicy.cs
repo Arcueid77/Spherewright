@@ -1,3 +1,4 @@
+using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Actions;
 using Spherewright.Contracts.Factory;
 
@@ -22,6 +23,20 @@ public static class StorageConfigurationSelectionPolicy
         var parent = attachments[0].ParentObjectId;
         return stack.Layers.Count(x => x.ObjectId == parent && x.ItemId is 2101 or 2102) == 1 ? parent : 0;
     }
+
+    public static string? CapacityStateHash(FactoryEntitySnapshot selection, string nativeStorageLinks)
+    {
+        var target = ResolveTarget(selection);
+        if (target <= 0 || string.IsNullOrEmpty(selection.Stack!.StateHash)
+            || string.IsNullOrEmpty(selection.EndpointStateHash) || string.IsNullOrEmpty(nativeStorageLinks)) return null;
+        return CanonicalStateHash.Combine("storage-capacity-state-v1", selection.EndpointStateHash,
+            target, selection.Stack.StateHash, nativeStorageLinks);
+    }
+
+    public static bool MatchesInspection(FactoryEntitySnapshot selection, string operation, string observedHash) =>
+        (operation == StorageConfigurationOperations.SetBans && !string.IsNullOrEmpty(selection.StorageCapacityStateHash)
+            && selection.StorageCapacityStateHash == observedHash)
+        || selection.StateHash == observedHash;
 
     public static bool ConfirmsEcho(PrepareConfigureBuildingRequest request, PreparedNormalAction? response)
     {
