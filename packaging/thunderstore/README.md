@@ -35,7 +35,7 @@ A new owned world uses the normal peaceful, non-sandbox1× flow. Importing a pla
 
 Every write requires its fresh applicable Native plan. Keep the original accepted action ID and reconcile its terminal result before issuing dependent work. Materials, research, power, drones, game time and return reserves remain ordinary gameplay constraints. Historical failures and unknowns retain their original receipts.
 
-[Installation](https://github.com/Arcueid77/Spherewright/blob/main/docs/release-installation.md) · [Release notes](https://github.com/Arcueid77/Spherewright/blob/main/docs/release-notes/v0.6.0.md) · [Releases](https://github.com/Arcueid77/Spherewright/releases) · [Source and issues](https://github.com/Arcueid77/Spherewright). MIT licensed.
+[Installation](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-installation.md) · [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-notes/v0.6.1.md) · [Releases](https://github.com/Arcueid77/Spherewright/releases) · [Source and issues](https://github.com/Arcueid77/Spherewright). MIT licensed.
 
 ## 中文
 
@@ -70,4 +70,4 @@ Spherewright 通过 MCP 将外部 Agent 接入**《戴森球计划》**。此 Wi
 
 每笔写入使用新鲜、适用的原生方案。保留原接受动作 ID，先核销其终态，再执行依赖步骤。物料、科研、电力、无人机、游戏时间及返航储备均沿正常玩法约束。历史失败和 unknown 保留原回执。
 
-[安装](https://github.com/Arcueid77/Spherewright/blob/main/docs/release-installation.zh-CN.md) · [发行说明](https://github.com/Arcueid77/Spherewright/blob/main/docs/release-notes/v0.6.0.zh-CN.md) · [发行下载](https://github.com/Arcueid77/Spherewright/releases) · [源码与反馈](https://github.com/Arcueid77/Spherewright)。MIT 许可。
+[安装](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-installation.zh-CN.md) · [发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-notes/v0.6.1.zh-CN.md) · [发行下载](https://github.com/Arcueid77/Spherewright/releases) · [源码与反馈](https://github.com/Arcueid77/Spherewright)。MIT 许可。

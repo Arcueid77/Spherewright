@@ -13,6 +13,7 @@ public static partial class SpherewrightTools
     [Description("Prepares one manufacturing assembler (2303/2304/2305) to a higher native family grade, or one Mk.I sorter2011 to Mk.II2012 only. Fresh inspect player/entity; supply endpoint hash, recipe ID and expectedFilterItemId (0 if none). Requires unlocked target, normal build range, settled Walk, one higher-grade device and one empty refund slot. Binds session/revision/player/identity/recipe/filter/mode and reciprocal connections. Sorters require both input/output factory links, not just cached target IDs or held cargo. Assemblers reset current/extra production progress; basic sorters retain native cycle fraction, cargo and filter. No belts, advanced stacking sorters, smelters, downgrades or batch upgrade. Prepare does not mutate the game.")]
     public static async Task<CallToolResult> PrepareUpgradeAsync(IBridgeClient bridgeClient, string sessionId,
         int planetId, int objectId, int targetItemId, int expectedRecipeId, string expectedEndpointStateHash,
+        [Description("Prefer get_player_state.upgradePlayerStateHash. Target item and empty refund space are checked again at commit.")]
         string expectedPlayerStateHash, int stateHashVersion = 1, int expectedFilterItemId = 0,
         CancellationToken cancellationToken = default)
     {

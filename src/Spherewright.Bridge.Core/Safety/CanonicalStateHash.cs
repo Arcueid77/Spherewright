@@ -64,6 +64,16 @@ public static class CanonicalStateHash
     public static string PlayerAction(PlayerStateSnapshot snapshot) =>
         PlayerActionAtObservedPosition(snapshot, snapshot.Position);
 
+    public static string OrdinaryMove(PlayerStateSnapshot snapshot) =>
+        Combine("ordinary-move-player-v1", snapshot.SessionId, snapshot.PlanetId, snapshot.IsAlive, snapshot.IsOnPlanet,
+            snapshot.MovementState, snapshot.IsSailing, Q(snapshot.Position.X), Q(snapshot.Position.Y), Q(snapshot.Position.Z),
+            snapshot.CoreEnergy > 0d);
+
+    public static string UpgradePlayer(PlayerStateSnapshot snapshot) =>
+        Combine("upgrade-player-v1", snapshot.SessionId, snapshot.PlanetId, snapshot.IsAlive, snapshot.IsOnPlanet,
+            snapshot.MovementState, snapshot.Speed >= 0f && snapshot.Speed <= 0.1f,
+            Q(snapshot.Position.X), Q(snapshot.Position.Y), Q(snapshot.Position.Z), F(snapshot.BuildArea));
+
     // This projection is not admission by itself. The passive-drift Move guard
     // supplies a server-recorded position and separately bounds age, speed and
     // displacement; every other PlayerAction field stays bound to the same hash.

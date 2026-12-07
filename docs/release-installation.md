@@ -4,6 +4,8 @@
 
 ## Choose a version and layout
 
+For Windows x64 on DSP `0.10.35.29151` and BepInEx `5.4.17.0`, get the matching manual ZIP, Thunderstore-layout ZIP and checksums from the [v0.6.1 release](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.1). See the [maintenance notes](release-notes/v0.6.1.md) for the source and qualification scope.
+
 Choose a version from the [official Releases](https://github.com/Arcueid77/Spherewright/releases) or a reviewed local archive. The package manifest identifies that build's version, source commit and payload hashes; use the matching checksum record. Historical production-acceptance source `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` and its original ZIP hashes are recorded in [validation](validation/v0.4.0.md). The separate 2026-10-17 package-callability source is `e018b7f45c70f5fe029418cad987af794b5cb9bf`; those historical packages retain their own source identity.
 
 Frozen production acceptance used Windows x64, DSP `0.10.35.29145`, BepInEx `5.4.17.0` and one peaceful owned non-sandbox 1× local world. The cited e018 installation, callability and continuity checks used the same local environment on DSP `0.10.35.29151`. Runtime compatibility permits supported peaceful sandbox/resource-multiplier settings without adding sandbox actions, but broader 0.4 live coverage has not been established. v0.3.3 results retain their historical build scope.

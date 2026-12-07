@@ -47,6 +47,7 @@ internal sealed partial class GameStateReader
     private readonly GovernorDeclarationStore _governorDeclarationStore;
     internal PassiveDriftMoveInspection? LastPassiveDriftMoveInspection { get; private set; }
     internal PassiveDriftMoveInspection? LastPlayerInteractionInspection { get; private set; }
+    internal OrdinaryActionInspection? LastOrdinaryActionInspection { get; private set; }
 
     internal static double PassiveDriftClockSeconds() =>
         System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
@@ -286,8 +287,11 @@ internal sealed partial class GameStateReader
         // prepare stale on the next Unity frame after the first energy use.
         result.StateHash = CanonicalStateHash.PlayerAction(result);
         result.StateHashVersion = CanonicalStateHash.Version;
+        result.OrdinaryMoveStateHash = CanonicalStateHash.OrdinaryMove(result);
+        result.UpgradePlayerStateHash = CanonicalStateHash.UpgradePlayer(result);
         if (captureMoveInspection)
         {
+            LastOrdinaryActionInspection = new OrdinaryActionInspection(result, PassiveDriftClockSeconds());
             LastPassiveDriftMoveInspection = player.currentOrder is null
                 ? PassiveDriftMoveInspection.Capture(result, PassiveDriftClockSeconds(), DateTimeOffset.UtcNow)
                 : null;
@@ -776,7 +780,10 @@ internal sealed partial class GameStateReader
             {
                 var model = LDB.models.Select(factory.entityPool[request.ObjectId].modelIndex)?.prefabDesc;
                 if (model is not null && (model.multiLevel || model.addonType == EAddonType.Storage || model.isBattleBase))
+                {
                     snapshot.Stack = CaptureNativeStack(factory, request.ObjectId);
+                    snapshot.StorageCapacityStateHash = NormalGameActionCoordinator.TryCaptureStorageCapacityStateHash(factory, snapshot);
+                }
             }
             if (allowCurrentStarRemoteReadOnly && snapshot?.LogisticsStation is not null)
                 snapshot.LogisticsStation.ActiveVessels = CaptureActiveLogisticsVessels(factory, request.ObjectId);

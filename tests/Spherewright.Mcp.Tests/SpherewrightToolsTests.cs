@@ -2839,7 +2839,7 @@ public sealed partial class SpherewrightToolsTests
         Assert.Contains("exactly one matching projected filter", guide);
         Assert.Contains("plan only the unfinished steps", guide);
         Assert.Contains("Never repeat stock removal", guide);
-        Assert.Contains("never repeatedly drain stock or relax the full stateHash", description);
+        Assert.Contains("never repeatedly drain stock or relax filter-operation proofs", description);
     }
 
     [Fact]
@@ -2849,9 +2849,11 @@ public sealed partial class SpherewrightToolsTests
         var parameter = method.GetParameters().Single(p => p.Name == "expectedFactoryStateHash");
         var description = ((System.ComponentModel.DescriptionAttribute)parameter.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false).Single()).Description;
         Assert.Contains("configurationStateHash, NOT stateHash", description);
-        Assert.Contains("storage-capacity use the full stateHash", description);
+        Assert.Contains("set-bans prefer the inspected storageCapacityStateHash", description);
+        Assert.Contains("Other storage operations require the full stateHash", description);
         var guide = AgentPlaybookResources.GetOpeningMovementPlaybook().Text;
-        Assert.Contains("sorter-filter uses root `configurationStateHash`; storage-capacity uses full `stateHash`", guide);
+        Assert.Contains("sorter-filter uses root `configurationStateHash`", guide);
+        Assert.Contains("`set-bans` uses `storageCapacityStateHash` and filter operations use full `stateHash`", guide);
         Assert.Contains("inspect the actual payload/hash source", guide, StringComparison.OrdinalIgnoreCase);
     }
 

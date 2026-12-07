@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.6.1 — Maintenance
+
+- Fixed upgrade diagnostics, native assembler timing, and upgrade quarantine reconciliation.
+- Added transient file-sharing retries to blueprint persistence.
+- Allowed warehouse capacity changes during deliveries and ordinary Move or eligible Upgrade during handcraft. [Release notes](docs/release-notes/v0.6.1.md)
+
 ## 0.6.0 — Ascension development
 
 - Start the main-menu readback wait after the normal save and native exit call, allowing slow menu transitions and accepting an actually verified menu on a delayed poll.

@@ -34,3 +34,32 @@ public sealed class UpgradeReadback
     public List<FactoryBufferSnapshot> BuffersBefore { get; set; } = new List<FactoryBufferSnapshot>();
     public List<FactoryBufferSnapshot> BuffersAfter { get; set; } = new List<FactoryBufferSnapshot>();
 }
+
+/// <summary>Optional diagnostic for an upgrade whose original outcome is still unknown.</summary>
+public sealed class UpgradeFailureReadback
+{
+    public string Stage { get; set; } = string.Empty;
+    public List<UpgradeFieldDifference> Differences { get; set; } = new List<UpgradeFieldDifference>();
+}
+
+public sealed class UpgradeFieldDifference
+{
+    public string Field { get; set; } = string.Empty;
+    public string Expected { get; set; } = string.Empty;
+    public string Actual { get; set; } = string.Empty;
+}
+
+public static class UpgradeFailureStages
+{
+    public const string BeforeReadback = "upgrade_before_readback";
+    public const string SorterTiming = "upgrade_sorter_timing";
+    public const string NativeRejected = "upgrade_native_rejected";
+    public const string ResultIdentity = "upgrade_result_identity";
+    public const string ResultReadback = "upgrade_result_readback";
+    public const string Preservation = "upgrade_preservation";
+    public const string Component = "upgrade_component";
+    public const string Topology = "upgrade_topology";
+    public const string Runtime = "upgrade_runtime";
+    public const string Inventory = "upgrade_inventory";
+    public const string Unexpected = "upgrade_unexpected";
+}
