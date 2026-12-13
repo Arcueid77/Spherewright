@@ -67,7 +67,30 @@ public sealed class OwnedSaveRecoveryLeaseTests : IDisposable
     {
         using (var file = new FileStream(_path, FileMode.Open, FileAccess.Write))
             file.SetLength(OwnedSaveRecoveryLease.MaximumFileBytes + 1);
-        Assert.Throws<InvalidDataException>(() => OwnedSaveRecoveryLease.Open(_path, Identity));
+        var error = Assert.Throws<InvalidDataException>(() => OwnedSaveRecoveryLease.Open(_path, Identity));
+        Assert.Contains("256 MiB", OwnedSavePrefixReader.FailureReason(error));
+        Assert.DoesNotContain(_path, OwnedSavePrefixReader.FailureReason(error));
+    }
+
+    [Fact]
+    public void LargeWorldBeyondOldLimitStillBindsTheLastByte()
+    {
+        using (var file = new FileStream(_path, FileMode.Open, FileAccess.Write))
+        {
+            file.SetLength(64L * 1024 * 1024 + 1);
+            file.Position = 6;
+            using var writer = new BinaryWriter(file);
+            writer.Write(file.Length);
+        }
+        string initial;
+        using (var first = OwnedSaveRecoveryLease.Open(_path, Identity)) initial = first.ContentFingerprint;
+        using (var file = new FileStream(_path, FileMode.Open, FileAccess.Write))
+        {
+            file.Position = file.Length - 1;
+            file.WriteByte(99);
+        }
+        using var second = OwnedSaveRecoveryLease.Open(_path, Identity);
+        Assert.NotEqual(initial, second.ContentFingerprint);
     }
 
     public void Dispose() => File.Delete(_path);

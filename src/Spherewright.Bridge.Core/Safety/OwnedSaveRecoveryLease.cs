@@ -6,7 +6,19 @@ namespace Spherewright.Bridge.Core.Safety;
 /// <summary>A caller-selected fixed-slot file is held read-only through native asynchronous loading.</summary>
 public sealed class OwnedSaveRecoveryLease : IDisposable
 {
-    public const long MaximumFileBytes = 64L * 1024 * 1024;
+    private const int MiB = 1024 * 1024;
+    public const long MaximumFileBytes = 256L * MiB;
+
+    // Keep small-file verification bounded as before. Allow up to four seconds
+    // per file for larger worlds, including the last read and hash finalization.
+    internal static TimeSpan VerificationBudget(long length) =>
+        TimeSpan.FromSeconds(2 + Math.Max(0, Math.Min(MaximumFileBytes, length) - 64L * MiB) / (96d * MiB));
+
+    private static void CheckBudget(Stopwatch timer, TimeSpan budget)
+    {
+        if (timer.Elapsed > budget)
+            throw OwnedSavePrefixReader.Unsupported("Save verification timed out after the 2–4 second file-size budget. No unverified file can be used.");
+    }
     private readonly FileStream _stream;
     private readonly string _protectedIdentity;
 
@@ -89,7 +101,8 @@ public sealed class OwnedSaveRecoveryLease : IDisposable
         try
         {
             if (stream.Length > MaximumFileBytes)
-                throw new InvalidDataException("The recovery candidate exceeds the 64MiB bounded verification limit.");
+                throw OwnedSavePrefixReader.Unsupported($"Save exceeds the {MaximumFileBytes / MiB} MiB verification limit. Use a supported smaller copy.");
+            var budget = VerificationBudget(stream.Length);
             var timer = Stopwatch.StartNew();
             var prefix = OwnedSavePrefixReader.Read(stream, protectedIdentity, admission);
             if (!prefix.EmbeddedIdentityPresent || !prefix.MatchesExpectedIdentity && !allowRenamedIdentity)
@@ -104,14 +117,16 @@ public sealed class OwnedSaveRecoveryLease : IDisposable
                 while ((count = stream.Read(buffer, 0, buffer.Length)) != 0)
                 {
                     total += count;
-                    if (total > MaximumFileBytes || timer.Elapsed > TimeSpan.FromSeconds(2))
-                        throw new InvalidDataException("Bounded recovery verification exceeded its byte or time budget.");
+                    if (total > MaximumFileBytes)
+                        throw OwnedSavePrefixReader.Unsupported("Save grew beyond the 256 MiB verification limit.");
+                    CheckBudget(timer, budget);
                     hash.TransformBlock(buffer, 0, count, buffer, 0);
                 }
                 hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                CheckBudget(timer, budget);
                 if (total != prefix.FileLength || stream.Length != prefix.FileLength
                     || File.GetLastWriteTimeUtc(fixedSlotPath) != writtenAt.UtcDateTime)
-                    throw new InvalidDataException("The recovery file changed during verification.");
+                    throw OwnedSavePrefixReader.Unsupported("The recovery file changed during verification.");
                 return new OwnedSaveRecoveryLease(stream, prefix, writtenAt,
                     BitConverter.ToString(hash.Hash!).Replace("-", string.Empty), protectedIdentity);
             }
