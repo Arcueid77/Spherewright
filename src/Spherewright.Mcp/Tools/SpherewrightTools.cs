@@ -128,17 +128,23 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Returns a main-thread snapshot of position, movement, mecha energy, inventory, handcraft queue, construction drones, autoManageResearchItems and mechaResearchItemBuffer (research points, whole items and remainder points). constructionDrones.working counts all alive non-idle drones, not unfinished buildings; a successful build terminal must not be replayed because this count is still positive. Use bounded read-only readiness checks before the next operation. Compare research buffers with retained inventory and fresh progression when reconciling native research material returns; a backpack increase alone is not a new transfer or production event. It refuses unowned sessions.")]
+    [Description("Returns stateHash plus workPlayerStateHash for ordinary build, handcraft and warehouse transfer. Returns a main-thread snapshot of position, movement, mecha energy, inventory, handcraft queue, construction drones, autoManageResearchItems and mechaResearchItemBuffer (research points, whole items and remainder points). constructionDrones.working counts all alive non-idle drones, not unfinished buildings; a successful build terminal must not be replayed because this count is still positive. Use bounded read-only readiness checks before the next operation. Compare research buffers with retained inventory and fresh progression when reconciling native research material returns; a backpack increase alone is not a new transfer or production event. It refuses unowned sessions.")]
     public static async Task<CallToolResult> GetPlayerStateAsync(
         [Description("Injected authenticated bridge client.")] IBridgeClient bridgeClient,
         [Description("Current session ID returned by spherewright_get_session_state.")] string sessionId,
         [Description("Current local planet ID returned by spherewright_get_session_state.")] int planetId,
-        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default)
+        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default,
+        [Description("Set false for a smaller read without nativePhysics. Ordinary action digests are unchanged.")] bool includeNativePhysics = true,
+        [Description("Optional read of up to 64 landed item piles within (0, 100] metres of the local player. Zero omits piles.")] float groundItemRadius = 0)
     {
+        if (!(groundItemRadius >= 0 && groundItemRadius <= 100))
+            return InvalidSurvey("groundItemRadius must be between 0 and 100 metres.");
         var result = await bridgeClient.GetPlayerStateAsync(
             sessionId,
-            new LocalPlanetRequest { PlanetId = planetId },
+            new LocalPlanetRequest { PlanetId = planetId, IncludeNativePhysics = includeNativePhysics, GroundItemRadius = groundItemRadius },
             cancellationToken).ConfigureAwait(false);
+        if (result.Success && groundItemRadius > 0 && result.Value?.GroundItems?.Radius != groundItemRadius)
+            return InvalidSurvey("The Plugin did not confirm the requested ground item survey.");
         return ToToolResult(result, "Player snapshot captured from the owned ordinary world.");
     }
 
@@ -234,18 +240,29 @@ public static partial class SpherewrightTools
         [Description("Injected authenticated bridge client.")] IBridgeClient bridgeClient,
         [Description("Current session ID returned by spherewright_get_session_state.")] string sessionId,
         [Description("Current local planet ID returned by spherewright_get_session_state.")] int planetId,
-        [Description("Optional kind: vein or vegetation.")] string kind = "",
+        [Description("Optional kind: vein or vegetation. Use vein-group for a separate read-only page of native veinGroups with unit directions. Groups support resourceType only.")] string kind = "",
         [Description("Optional runtime resource type such as Iron, Copper, Oil, Tree, or Stone.")] string resourceType = "",
         [Description("Optional yielded item ID; use zero for no item filter.")] int productItemId = 0,
         [Description("Page size from 1 through 100.")] int limit = 50,
         [Description("Opaque continuation cursor, or empty to create a new snapshot.")] string cursor = "",
-        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default)
+        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default,
+        [Description("Local search centre X. Supply all three coordinates and radius together.")] float? centerX = null,
+        float? centerY = null, float? centerZ = null,
+        [Description("Planet-local straight-line radius in metres, greater than zero and at most 1000. Repeat the same area with a cursor.")] float? radius = null,
+        [Description("Return short survey rows. Inspect an individual object for current action hashes.")] bool compact = false)
     {
+        LocalSearchArea? area = null;
+        if (centerX.HasValue || centerY.HasValue || centerZ.HasValue || radius.HasValue)
+        {
+            area = new LocalSearchArea { CenterX = centerX, CenterY = centerY, CenterZ = centerZ, Radius = radius };
+            if (!area.IsValid()) return InvalidSurvey("Supply all three finite local coordinates and a radius in (0, 1000] metres.");
+        }
         var result = await bridgeClient.ListResourceNodesAsync(
             sessionId,
             new ListResourceNodesRequest
             {
                 PlanetId = planetId,
+                Area = area,
                 Kind = string.IsNullOrWhiteSpace(kind) ? null : kind,
                 ResourceType = string.IsNullOrWhiteSpace(resourceType) ? null : resourceType,
                 ProductItemId = productItemId > 0 ? productItemId : null,
@@ -253,6 +270,25 @@ public static partial class SpherewrightTools
                 Cursor = string.IsNullOrWhiteSpace(cursor) ? null : cursor,
             },
             cancellationToken).ConfigureAwait(false);
+        if (result.Success && result.Value is { } page)
+        {
+            if (string.Equals(kind?.Trim(), ResourceNodeKinds.VeinGroup, StringComparison.OrdinalIgnoreCase))
+                return page.VeinGroups is null ? InvalidSurvey("The Plugin did not confirm a vein-group survey.")
+                    : ToToolResult(result, "Native groups observed. Inspect individual veins for actions.");
+            if (page.Area?.FilterKey() != area?.FilterKey())
+                return InvalidSurvey("The Plugin did not confirm the requested survey filters. Use matching Plugin and MCP builds.");
+            if (compact)
+                return ToToolResult(BridgeCallResult<object>.Succeeded(new
+                {
+                    page.SessionId, page.PlanetId, page.CapturedAtGameTick, page.SnapshotId,
+                    page.SnapshotExpiresAtUtc, page.NextCursor, page.Area, Compact = true,
+                    Nodes = page.Nodes.Select(row => new
+                    {
+                        row.NodeId, row.Kind, row.ResourceType, row.Position, row.RemainingAmount,
+                        row.GroupIndex, row.MinerCount, row.DistanceFromPlayer
+                    })
+                }), "Compact survey page. Inspect individual objects to obtain action hashes.");
+        }
         return ToToolResult(result, "Resource-node page captured from one immutable owned-world snapshot.");
     }
 
@@ -296,13 +332,26 @@ public static partial class SpherewrightTools
         [Description("Optional exact building item ID; use zero for no item filter.")] int itemId = 0,
         [Description("Page size from 1 through 100.")] int limit = 50,
         [Description("Opaque continuation cursor, or empty to create a new snapshot.")] string cursor = "",
-        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default)
+        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default,
+        [Description("Local search centre X. Supply all three coordinates and radius together.")] float? centerX = null,
+        float? centerY = null, float? centerZ = null,
+        [Description("Planet-local straight-line radius in metres, greater than zero and at most 1000. Repeat the same area with a cursor.")] float? radius = null,
+        [Description("Return short survey rows. Inspect an individual object for current action hashes.")] bool compact = false,
+        [Description("Only built objects with a nonzero DSP warning sign or an uncovered power consumer.")] bool warningsOnly = false)
     {
+        LocalSearchArea? area = null;
+        if (centerX.HasValue || centerY.HasValue || centerZ.HasValue || radius.HasValue)
+        {
+            area = new LocalSearchArea { CenterX = centerX, CenterY = centerY, CenterZ = centerZ, Radius = radius };
+            if (!area.IsValid()) return InvalidSurvey("Supply all three finite local coordinates and a radius in (0, 1000] metres.");
+        }
         var result = await bridgeClient.ListFactoryEntitiesAsync(
             sessionId,
             new ListFactoryEntitiesRequest
             {
                 PlanetId = planetId,
+                Area = area,
+                WarningsOnly = warningsOnly,
                 ObjectKind = string.IsNullOrWhiteSpace(objectKind) ? null : objectKind,
                 ComponentKind = string.IsNullOrWhiteSpace(componentKind) ? null : componentKind,
                 ItemId = itemId > 0 ? itemId : null,
@@ -310,6 +359,22 @@ public static partial class SpherewrightTools
                 Cursor = string.IsNullOrWhiteSpace(cursor) ? null : cursor,
             },
             cancellationToken).ConfigureAwait(false);
+        if (result.Success && result.Value is { } page)
+        {
+            if (page.Area?.FilterKey() != area?.FilterKey() || page.WarningsOnly != warningsOnly)
+                return InvalidSurvey("The Plugin did not confirm the requested survey filters. Use matching Plugin and MCP builds.");
+            if (compact)
+                return ToToolResult(BridgeCallResult<object>.Succeeded(new
+                {
+                    page.SessionId, page.PlanetId, page.CapturedAtGameTick, page.SnapshotId,
+                    page.SnapshotExpiresAtUtc, page.NextCursor, page.Area, page.WarningsOnly, Compact = true,
+                    Entities = page.Entities.Select(row => new
+                    {
+                        row.ObjectId, row.ObjectKind, row.ItemId, row.ComponentKind, row.Position,
+                        row.IsWorking, row.PowerNetworkId, row.UncoveredConsumer, row.WarningSign
+                    })
+                }), "Compact survey page. Inspect individual objects to obtain action hashes.");
+        }
         return ToToolResult(result, "Factory-object page captured from one immutable owned-world snapshot.");
     }
 
@@ -470,16 +535,16 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description("The reverse-belt-path mode binds one exact empty independent2001 path connected to one piler, at most64 belts/4096 cells and cargo-free ordinary sorters. Require beltPathReversal. Native UIBeltWindow.OnReverseButtonClick preserves the existing belt entities and package stock while reversing direction. Other piler layers remain protected. Re-reads one exact built device for a production recipe, matrix-research mode, sorter filter, storage-capacity, station storage slot/output selector/charge setting without changing it. Storage-capacity selects one ordinary2101/2102 warehouse layer or the parent selected through its distributor and binds a fresh storageCapacityStateHash for set-bans or a full stateHash for filter operations. Require nativeStorageConfiguration with the selected/target identities and protected stack. Supported storageOperation is set-bans (storageBannedGridCount is DISABLED final grids, 0 restores all), lock-occupied, filter-empty-or-matching (filterItemId), or clear-filters. Non-ban operations use storageBannedGridCount=-1. These native UI operations preserve all inventory and do not clear occupied grids or prove throughput; inspect plannedStorageConfiguration. Public buffers omit empty grids, so their offsets are NOT grid indices. filter0 does not prove an empty grid; lock-occupied does not reserve empty grids. Live delivery can occupy space between operations; storage_configuration_unchanged is not proof of a reservation. Read the agent playbook for bounded input guarding, normal transfer and capacity restoration; never repeatedly drain stock or relax filter-operation proofs. Sorter mode uses configurationStateHash including carried cargo: cargo-free sorters and ordinary2011/2012 unidirectional sorters in Inserting are supported. Existing cargo is preserved and still goes to the SAME destination; a new filter only governs future pickups and cannot clear a jam. Sorter configuration uses a request-bound expectedStateHash; neither the sorter-build echo plannedSorterFilterItemId nor nullable targetObjectId is required here. Keep the exact approved request, commit its fresh token once, poll the same action and verify the sorter/endpoints/inventory; missing build echoes never justify replay. Station modes bind their separate configuration hash and never clear, replace, or fill station inventory. An Output selector can be changed when the connected port has no pending cargo; cargo already on the belt remains and follows the existing route.")]
+    [Description("The reverse-belt-path mode binds one exact empty independent2001 path connected to one piler, at most64 belts/4096 cells and cargo-free ordinary sorters. Require beltPathReversal. Native UIBeltWindow.OnReverseButtonClick preserves the existing belt entities and package stock while reversing direction. Other piler layers remain protected. Re-reads one exact built device for a production recipe, matrix-research mode, sorter filter, storage-capacity, station storage slot/output selector/charge setting without changing it. Storage-capacity selects one ordinary2101/2102 warehouse layer or the parent selected through its distributor and binds a fresh storageCapacityStateHash for set-bans or live filters, or a full stateHash for strict filter operations. Require nativeStorageConfiguration with the selected/target identities and protected stack. Supported storageOperation is set-bans (storageBannedGridCount is DISABLED final grids, 0 restores all), lock-occupied, filter-empty-or-matching (filterItemId), or clear-filters. Non-ban operations use storageBannedGridCount=-1. These native UI operations preserve all inventory and do not clear occupied grids or prove throughput; inspect plannedStorageConfiguration. Public buffers omit empty grids, so their offsets are NOT grid indices. filter0 does not prove an empty grid; lock-occupied does not reserve empty grids. Live delivery can occupy space between operations; storage_configuration_unchanged is not proof of a reservation. Read the agent playbook for bounded input guarding, normal transfer and capacity restoration; never repeatedly drain stock or relax filter-operation proofs. Sorter mode uses configurationStateHash including carried cargo: cargo-free sorters and ordinary2011/2012 unidirectional sorters in Inserting are supported. Existing cargo is preserved and still goes to the SAME destination; a new filter only governs future pickups and cannot clear a jam. Sorter configuration uses a request-bound expectedStateHash; neither the sorter-build echo plannedSorterFilterItemId nor nullable targetObjectId is required here. Keep the exact approved request, commit its fresh token once, poll the same action and verify the sorter/endpoints/inventory; missing build echoes never justify replay. Station modes bind their separate configuration hash and never clear, replace, or fill station inventory. An Output selector can be changed when the connected port has no pending cargo; cargo already on the belt remains and follows the existing route.")]
     public static async Task<CallToolResult> PrepareConfigureBuildingAsync(
         IBridgeClient bridgeClient,
         string sessionId,
         int planetId,
         int entityId,
         int recipeId,
-        [Description("For mode=sorter-filter use the inspected root configurationStateHash, NOT stateHash, despite this parameter's name. For mode=storage-capacity with set-bans prefer the inspected storageCapacityStateHash. Other storage operations require the full stateHash. For mode=dyson-structure use get_dyson_state.designStateHash from the exact selected layer. For mode=dyson-swarm-orbit use the complete get_dyson_state.swarmOrbits.stateHash. Follow the documented hash domain for each other mode.")]
+        [Description("For mode=sorter-filter use the inspected root configurationStateHash, NOT stateHash, despite this parameter's name. For mode=storage-capacity with set-bans prefer the inspected storageCapacityStateHash. For filters use full stateHash for strict occupancy or storageCapacityStateHash for live contents with identical planned filters. For mode=dyson-structure use get_dyson_state.designStateHash from the exact selected layer. For mode=dyson-swarm-orbit use the complete get_dyson_state.swarmOrbits.stateHash. Follow the documented hash domain for each other mode.")]
         string expectedFactoryStateHash,
-        [Description("production, research, sorter-filter, storage-capacity, logistics-station-storage, logistics-station-belt, logistics-station-charge, logistics-station-delivery, ejector-orbit, dyson-structure, dyson-swarm-orbit, dyson-minimal-receiving-node, enable-mecha-construction-drones, disable-mecha-research-auto-supply, enable-mecha-research-auto-supply, or enable-mecha-warper-auto-supply. The warper mode requires entityId=0, recipeId=0, expectedFactoryStateHash=the fresh player stateHash and all other arguments at defaults, an owned grounded idle player and closed journey. It enables the native checkbox without moving items or directly replenishing a partial chamber; nullable plannedMechaWarperAutoSupplyEnabled=true is required from the Plugin. The research supply modes require entityId=0, recipeId=0, expectedFactoryStateHash=the fresh player stateHash, an empty mecha research point buffer and all other arguments at defaults. They toggle the ordinary native backpack research supply setting in a closed-journey home session; factory labs keep researching. Disabling never clears partial research points. For the minimal receiving node use one empty local2312 silo, recipeId=0 and expectedFactoryStateHash=silo.minimalReceivingTarget.configurationStateHash; leave other arguments at defaults. It creates one equatorial planned node on an existing pristine Native layer, never delivered points or rockets. The enable-only mecha mode requires entityId=0, recipeId=0, expectedFactoryStateHash=the fresh player stateHash and all other arguments at defaults. It calls the normal native switch from OFF to ON and can schedule existing ordinary construction/repair; it does not create or instantly build anything. For ejector-orbit use recipeId=0, ejectorOrbitId and the detail ejector.configurationStateHash; leave the other mode parameters at defaults.")]
+        [Description("open-tank-input, close-tank-input, open-tank-output, close-tank-output (one valve with recipeId=0 and stack.stateHash), production, research, sorter-filter, storage-capacity, logistics-station-storage, logistics-station-belt, logistics-station-charge, logistics-station-delivery, ejector-orbit, dyson-structure, dyson-swarm-orbit, dyson-minimal-receiving-node, enable-mecha-construction-drones, disable-mecha-research-auto-supply, enable-mecha-research-auto-supply, or enable-mecha-warper-auto-supply. The warper mode requires entityId=0, recipeId=0, expectedFactoryStateHash=the fresh player stateHash and all other arguments at defaults, an owned grounded idle player and closed journey. It enables the native checkbox without moving items or directly replenishing a partial chamber; nullable plannedMechaWarperAutoSupplyEnabled=true is required from the Plugin. The research supply modes require entityId=0, recipeId=0, expectedFactoryStateHash=the fresh player stateHash, an empty mecha research point buffer and all other arguments at defaults. They toggle the ordinary native backpack research supply setting in a closed-journey home session; factory labs keep researching. Disabling never clears partial research points. For the minimal receiving node use one empty local2312 silo, recipeId=0 and expectedFactoryStateHash=silo.minimalReceivingTarget.configurationStateHash; leave other arguments at defaults. It creates one equatorial planned node on an existing pristine Native layer, never delivered points or rockets. The enable-only mecha mode requires entityId=0, recipeId=0, expectedFactoryStateHash=the fresh player stateHash and all other arguments at defaults. It calls the normal native switch from OFF to ON and can schedule existing ordinary construction/repair; it does not create or instantly build anything. For ejector-orbit use recipeId=0, ejectorOrbitId and the detail ejector.configurationStateHash; leave the other mode parameters at defaults.")]
         string mode = BuildingConfigurationModes.Production,
         int techId = 0,
         int filterItemId = 0,
@@ -547,7 +612,18 @@ public static partial class SpherewrightTools
                 BridgeErrorCodes.InvalidRequest, dysonRequestError, false,
                 "Use one exact Dyson structure request with the fresh selected-layer design hash.")), string.Empty);
         request.DysonStructure = dysonStructure?.Copy();
+        if (TankValvePolicy.IsMode(mode) && !TankValvePolicy.ValidRequest(request))
+            return ToToolResult(BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
+                BridgeErrorCodes.InvalidRequest, "Choose only one tank valve and its stack.stateHash.", false,
+                "Use the built tank entity ID and recipeId=0.")), string.Empty);
         var result = await bridgeClient.PrepareConfigureBuildingAsync(sessionId, request, cancellationToken).ConfigureAwait(false);
+        if (TankValvePolicy.IsMode(mode) && result.Success
+            && (result.Value is not { Prepared: true, ActionKind: NormalActionKinds.ConfigureBuilding }
+                || result.Value.TargetObjectId != entityId || result.Value.PlannedTankValveMode != mode
+                || result.Value.PlannedTankStackHash != expectedFactoryStateHash))
+            result = BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
+                "The Plugin did not bind the selected tank, stack and valve.", false,
+                "Use matching Plugin/MCP builds and a fresh tank inspection."));
         if (mode == BuildingConfigurationModes.DysonSwarmOrbit && result.Success
             && !Spherewright.Bridge.Core.Celestial.DysonSwarmOrbitPolicy.ConfirmsPreparedEcho(sessionId, request, result.Value))
             result = BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
@@ -637,6 +713,7 @@ public static partial class SpherewrightTools
         string sessionId,
         int planetId,
         int buildingItemId,
+        [Description("Use the exact stateHash, or workPlayerStateHash to tolerate craft progress and drone scheduling for ordinary builds, handcrafts and player/warehouse transfers only.")]
         string expectedPlayerStateHash,
         float preferredDistance = 12f,
         float? preferredPositionX = null,
@@ -805,7 +882,7 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description("Re-reads one exact completed resource miner, ordinary2011/2012 sorter, empty default2101 storage, or isolated empty2001 chain head and the settled local player; verifies endpoint identity, native build range, idle manual build UI and conservative package capacity. Storage requires all30 grids completely empty/default, no layers or add-on, and no outgoing/incoming entity/prebuild or cached references; native identity/content are bound and rechecked. Belt head requires a complete same-tick empty open independent path of at most16 basic2001 belts/512 cells, a simple reciprocal chain, no external entity/prebuild/cached references or add-ons; complete native geometry/cargo/topology are bound and rechecked. Middle/tail, cargo, joins and higher belt grades reject. Sorters require native recoverable cargo, bounded inbound-reference checks and reciprocity of every PRESENT edge. Missing sorter ends are allowed; mismatched present edges, advanced stacking, prebuild targets and native instant-dismantle are rejected. Wind2203 binds the complete bounded native power topology. The windTurbineDismantle preview reports generation capacity loss, projected network components, affected consumers and readiness conditions. Set previewOnly=true for a tokenless read-only assessment. Ordinary wind recovery verifies the exact refund, native node/generator removal, surviving world data and unrelated power networks. Rebuilding uses a separate fresh build request. Prepare removes nothing and returns no item; no automatic rebuild.")]
+    [Description("Re-reads one exact completed resource miner, isolated2306 water pump with no linked objects, ordinary2011/2012 sorter, empty default2101 storage, or isolated empty2001 chain head and the settled local player; verifies endpoint identity, native build range, idle manual build UI and conservative package capacity. Storage requires all30 grids completely empty/default, no layers or add-on, and no outgoing/incoming entity/prebuild or cached references; native identity/content are bound and rechecked. Belt head requires a complete same-tick empty open independent path of at most16 basic2001 belts/512 cells, a simple reciprocal chain, no external entity/prebuild/cached references or add-ons; complete native geometry/cargo/topology are bound and rechecked. Middle/tail, cargo, joins and higher belt grades reject. Sorters require native recoverable cargo, bounded inbound-reference checks and reciprocity of every PRESENT edge. Missing sorter ends are allowed; mismatched present edges, advanced stacking, prebuild targets and native instant-dismantle are rejected. Wind2203 binds the complete bounded native power topology. The windTurbineDismantle preview reports generation capacity loss, projected network components, affected consumers and readiness conditions. Set previewOnly=true for a tokenless read-only assessment. Ordinary wind recovery verifies the exact refund, native node/generator removal, surviving world data and unrelated power networks. Rebuilding uses a separate fresh build request. Prepare removes nothing and returns no item; no automatic rebuild.")]
     public static async Task<CallToolResult> PrepareDismantleAsync(
         IBridgeClient bridgeClient,
         string sessionId,
@@ -840,7 +917,7 @@ public static partial class SpherewrightTools
         Destructive = true,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Calls DSP's normal PlayerAction_Build.DoDismantleObject once for the approved miner, ordinary2011/2012 sorter, isolated empty default2101 storage, or isolated empty2001 chain head. Poll actionId to terminal; proves exact disappearance and building/cargo recovery without unexplained inventory deltas. Sorter removal verifies cargo inc and surviving endpoints. Empty storage requires no layers/add-on/entity/prebuild/cached references, returns exactly one2101, preserves inventory inc and all surviving native entities/prebuilds/connections. Empty belt head returns exactly one2001, preserves inventory inc, the complete remaining empty chain and all unrelated entities/prebuilds/connections; only the removed head edge clears and touched belt rotations require exact native renderer/collider proof. It never writes connections directly and has no automatic rebuild. Wind2203 returns windTurbineDismantleReadback with exact recovery and power-connectivity evidence bound to the prepared topology. Missing outcome evidence quarantines writes; never repeat the dismantle under a new key.")]
+    [Description("Calls DSP's normal PlayerAction_Build.DoDismantleObject once for the approved miner or isolated2306 water pump, ordinary2011/2012 sorter, isolated empty default2101 storage, or isolated empty2001 chain head. Poll actionId to terminal; proves exact disappearance and building/cargo recovery without unexplained inventory deltas. Sorter removal verifies cargo inc and surviving endpoints. Empty storage requires no layers/add-on/entity/prebuild/cached references, returns exactly one2101, preserves inventory inc and all surviving native entities/prebuilds/connections. Empty belt head returns exactly one2001, preserves inventory inc, the complete remaining empty chain and all unrelated entities/prebuilds/connections; only the removed head edge clears and touched belt rotations require exact native renderer/collider proof. It never writes connections directly and has no automatic rebuild. Wind2203 returns windTurbineDismantleReadback with exact recovery and power-connectivity evidence bound to the prepared topology. Missing outcome evidence quarantines writes; never repeat the dismantle under a new key.")]
     public static async Task<CallToolResult> CommitDismantleAsync(
         IBridgeClient bridgeClient,
         string sessionId,
@@ -861,7 +938,7 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description("The belt-cargo-to-player subset returns all cargo on one complete independent path and its associated sorter-held cargo; an active remote journey uses the normal landed-session and return-reserve admission. The player-to-belt-cargo subset places exactly one owned zero-inc item through Native CargoTraffic.PutItemOnBelt on an empty bounded independent path. Require beltCargoInsertion and exact same-tick package/path conservation. It requires a stationary empty-hand player, idle forge, closed journey and at most4096 cells/64 belts within build range. Subsequent transport and consumption remain normal simulation. Re-reads the player and one exact storage, verifies source count, destination capacity, range, and bilateral conservation without moving any item. The explicit station-storage-to-player subset binds one local built2103/2104 station and one unique zero-inc physical slot with no pending selected-slot orders, count1..100, empty hand, build range and package capacity. Require stationCargoWithdrawal; unpowered stations are supported and orders never count as stock. Native TakeItem/AddItemStacked must prove same-tick count/inc conservation and preserve every unrelated slot, setting and package item. The separate production-reset-to-player direction uses storageEntityId for the exact idle assembler or unstacked lab, itemId=0/count=0, and fresh full player/device hashes. Review productionReset and all returned items/inc: Native TakeBackItems resets its recipe/function and returns every unconsumed whole item to proven dedicated package slots. Main/bonus work and fractional research points/inc are rejected; committed technology is unchanged. Remote active journeys cannot return research matrices. The player-to-assembler-input direction inserts 1..100 carried items into an exact current recipe input using Native PlanetFactory.InsertInto; require assemblerInput and same-tick package/input count and proliferator conservation. The separate player-to-generator-fuel direction accepts only a fully empty unlit thermal2204 or fusion2211 generator, exact zero-inc package fuel1..10, empty hand and fresh full generator stateHash. It binds Native fuelNeeds membership and PlanetFactory.InsertInto; require generatorColdStartFuel echo. It never removes hot fuel, refills a running generator, writes energy or advances simulation.")]
+    [Description("Use product-to-player for finished assembler or unstacked production lab products and player-to-lab-input for recipe inputs or required active research matrices in one unstacked lab. Both use storageEntityId, full player and entity stateHash, itemId and count 1..100. Check productionSlot before commit and productionSlotReadback afterwards. The belt-cargo-to-player subset returns all cargo on one complete independent path and its associated sorter-held cargo; an active remote journey uses the normal landed-session and return-reserve admission. The player-to-belt-cargo subset places exactly one owned zero-inc item through Native CargoTraffic.PutItemOnBelt on an empty bounded independent path. Require beltCargoInsertion and exact same-tick package/path conservation. It requires a stationary empty-hand player, idle forge, closed journey and at most4096 cells/64 belts within build range. Subsequent transport and consumption remain normal simulation. Re-reads the player and one exact storage, verifies source count, destination capacity, range, and bilateral conservation without moving any item. The explicit station-storage-to-player subset binds one local built2103/2104 station and one unique zero-inc physical slot with no pending selected-slot orders, count1..100, empty hand, build range and package capacity. Require stationCargoWithdrawal; unpowered stations are supported and orders never count as stock. Native TakeItem/AddItemStacked must prove same-tick count/inc conservation and preserve every unrelated slot, setting and package item. The separate production-reset-to-player direction uses storageEntityId for the exact idle assembler or unstacked lab, itemId=0/count=0, and fresh full player/device hashes. Review productionReset and all returned items/inc: Native TakeBackItems resets its recipe/function and returns every unconsumed whole item to proven dedicated package slots. Main/bonus work and fractional research points/inc are rejected; committed technology is unchanged. Remote active journeys cannot return research matrices. The player-to-assembler-input direction inserts 1..100 carried items into an exact current recipe input using Native PlanetFactory.InsertInto; require assemblerInput and same-tick package/input count and proliferator conservation. The separate player-to-generator-fuel direction accepts only a fully empty unlit thermal2204 or fusion2211 generator, exact zero-inc package fuel1..10, empty hand and fresh full generator stateHash. It binds Native fuelNeeds membership and PlanetFactory.InsertInto; require generatorColdStartFuel echo. It never removes hot fuel, refills a running generator, writes energy or advances simulation.")]
     public static async Task<CallToolResult> PrepareTransferAsync(
         IBridgeClient bridgeClient,
         string sessionId,
@@ -870,6 +947,7 @@ public static partial class SpherewrightTools
         int storageEntityId,
         int itemId,
         int count,
+        [Description("Use the exact stateHash, or workPlayerStateHash to tolerate craft progress and drone scheduling for ordinary builds, handcrafts and player/warehouse transfers only.")]
         string expectedPlayerStateHash,
         string expectedStorageStateHash,
         int stateHashVersion = 1,
@@ -877,6 +955,7 @@ public static partial class SpherewrightTools
     {
         if (direction is not (TransferDirections.PlayerToStorage or TransferDirections.StorageToPlayer
             or TransferDirections.PlayerToGeneratorFuel or TransferDirections.PlayerToAssemblerInput or TransferDirections.ProductionResetToPlayer
+            or TransferDirections.ProductToPlayer or TransferDirections.PlayerToLabInput
             or TransferDirections.StationStorageToPlayer or TransferDirections.BeltCargoToPlayer or TransferDirections.PlayerToBeltCargo))
             return ToToolResult(BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.InvalidRequest,
                 "Transfer direction must use an exact supported lower-case value.",false,"Use the documented transfer direction; do not normalize an unknown mode.")),"Unsupported transfer direction.");
@@ -907,6 +986,11 @@ public static partial class SpherewrightTools
             result = BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
                 "The Plugin did not bind the exact empty generator and Native fuel insertion; no transfer token is exposed.",
                 false, "Use matching Plugin/MCP bytes and inspect the actual unlit generator and package fuel."));
+        if (ProductionSlotPolicy.IsDirection(direction) && result.Success
+            && !ProductionSlotPolicy.Matches(result.Value, direction, storageEntityId, itemId, count))
+            result = BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
+                "The Plugin did not bind the exact product or lab input slot.", false,
+                "Use matching Plugin/MCP builds and inspect the exact machine and player again."));
         if (direction == TransferDirections.PlayerToAssemblerInput && result.Success
             && !AssemblerInputPolicy.HasMatchingEcho(storageEntityId, itemId, count, result.Value))
             result = BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
@@ -1462,6 +1546,7 @@ public static partial class SpherewrightTools
         int planetId,
         int recipeId,
         int count,
+        [Description("Use the exact stateHash, or workPlayerStateHash to tolerate craft progress and drone scheduling for ordinary builds, handcrafts and player/warehouse transfers only.")]
         string expectedPlayerStateHash,
         int stateHashVersion = 1,
         CancellationToken cancellationToken = default)
@@ -1518,8 +1603,13 @@ public static partial class SpherewrightTools
         int stateHashVersion = 1,
         bool prioritizeQueued = false,
         CancellationToken cancellationToken = default,
-        bool? researchPaused = null)
+        bool? researchPaused = null,
+        [Description("Remove one unique pending non-head technology with no queued dependants. Exclusive with pause and priority.")] bool removeQueued = false)
     {
+        if (removeQueued && (prioritizeQueued || researchPaused.HasValue))
+            return ToToolResult(BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
+                BridgeErrorCodes.InvalidRequest, "Removal is exclusive with pause and priority.", false,
+                "Request a single queue operation.")), string.Empty);
         var result = await bridgeClient.PrepareSelectResearchAsync(
             sessionId,
             new PrepareSelectResearchRequest
@@ -1528,10 +1618,16 @@ public static partial class SpherewrightTools
                 TechId = techId,
                 ExpectedSelectionStateHash = expectedSelectionStateHash,
                 PrioritizeQueued = prioritizeQueued,
+                RemoveQueued = removeQueued,
                 ResearchPaused = researchPaused,
                 StateHashVersion = stateHashVersion,
             },
             cancellationToken).ConfigureAwait(false);
+        if (removeQueued && result.Success && (result.Value?.PlannedRemovedTechId != techId
+            || result.Value.ResearchQueueReadbackVersion != 1 || result.Value.PlannedResearchPaused.HasValue))
+            return ToToolResult(BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
+                BridgeErrorCodes.BridgeNotReady, "The Plugin did not bind the requested technology removal.", false,
+                "Use matching Plugin and MCP builds.")), string.Empty);
         if (researchPaused.HasValue && result.Success
             && (result.Value is null || result.Value.PlannedResearchPaused != researchPaused
                 || result.Value.ResearchQueueReadbackVersion != 1))
@@ -1576,11 +1672,34 @@ public static partial class SpherewrightTools
     public static async Task<CallToolResult> GetActionResultAsync(
         [Description("Injected authenticated bridge client.")] IBridgeClient bridgeClient,
         [Description("Action ID returned by a Spherewright commit.")] string actionId,
-        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default)
+        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default,
+        [Description("Optional extra wait for this exact action to become terminal, 0 to 5000 ms. Returns the latest observation at timeout.")] int waitMilliseconds = 0)
     {
-        var result = await bridgeClient.GetActionResultAsync(
-            new GetActionResultRequest { ActionId = actionId },
-            cancellationToken).ConfigureAwait(false);
+        if (waitMilliseconds is < 0 or > 5000)
+            return ToToolResult(BridgeCallResult<ActionResultSnapshot>.Failed(BridgeError.Create(
+                BridgeErrorCodes.InvalidRequest, "waitMilliseconds must be in [0, 5000].", false,
+                "Use zero for an immediate observation.")), string.Empty);
+
+        var request = new GetActionResultRequest { ActionId = actionId };
+        var result = await bridgeClient.GetActionResultAsync(request, cancellationToken).ConfigureAwait(false);
+        if (waitMilliseconds > 0 && result.Value is { Terminal: false })
+        {
+            // Poll retained receipts on the MCP side only. Never block Unity or issue a second commit.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(waitMilliseconds);
+            try
+            {
+                while (result.Value is { Terminal: false })
+                {
+                    await Task.Delay(150, deadline.Token).ConfigureAwait(false);
+                    result = await bridgeClient.GetActionResultAsync(request, deadline.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+            {
+                // Return the last successful read, including its original nonterminal state.
+            }
+        }
         return ToToolResult(result, "Retained action state captured without repeating the action.");
     }
 
@@ -2041,6 +2160,10 @@ public static partial class SpherewrightTools
 
         return new Vector3Snapshot { X = x.Value, Y = y.Value, Z = z.Value };
     }
+
+    private static CallToolResult InvalidSurvey(string message) =>
+        ToToolResult(BridgeCallResult<object>.Failed(BridgeError.Create(BridgeErrorCodes.InvalidRequest,
+            message, false, "Check survey parameters and client compatibility.")), string.Empty);
 
     private static CallToolResult ToToolResult<T>(BridgeCallResult<T> result, string successText)
     {

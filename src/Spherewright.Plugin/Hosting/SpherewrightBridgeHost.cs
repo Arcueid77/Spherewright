@@ -287,6 +287,7 @@ internal sealed class SpherewrightGameplay : IDisposable
             NormalActionCoordinator.PreflightVerifiedVoyagerRemoteResumeOnMainThread,
             NormalActionCoordinator.ObserveVerifiedRemoteResumeUniverseOnMainThread,
             NormalActionCoordinator.ContinueVerifiedRemoteInitializationOnMainThread);
+        GameStateReader.MatchesActiveNavigation = NormalActionCoordinator.MatchesActiveNavigation;
         TestWorldCoordinator = new TestWorldCoordinator(
             configuration.AllowWrites,
             configuration.PlanTokenLifetimeSeconds,

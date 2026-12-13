@@ -107,7 +107,7 @@ Prepare 不接受确认。展示具体披露并获得之后明确回复，再 co
 - 普通操作只 prepare 下一个已批准动作，要求 `prepared=true`、新 token、`commitAllowedNow=true`、无 blocker。只读预览是独立无 token 契约，不能囤令牌或扫候选。
 - 重新授权 prepare 有意返回 `commitAllowedNow=false` 与 `USER_CONFIRMATION_REQUIRED`。仅在没有其他 blocker，且精确披露模式要求的明确会话授权已满足时，才可用确认标志和精确 digest commit 同一个仍有效的计划。该模式要求之后明确回复时必须先取得回复；在固定 AutoSave0 各模式中，只有规定的有效模式和预先授权的过期模式可使用已有匹配授权，其他模式按各自的授权规则处理。不能等待另一次 prepare 返回 true，也不能伪造 true 预检。确认只满足已披露的确认要求，绝不绕过其他 blocker。
 - 直连 Bridge 脚本在同一受保护调用上下文保留 prepare/commit，不能打印、持久化 `planToken` 用于跨进程。普通 MCP prepare/commit 可按协议传递计划。只有证明零接受、零进行中操作，才能丢弃孤儿计划；可能接受就必须对账原 action。
-- 使用正确哈希域。研究采用 `selectionStateHash` 的 `expectedSelectionStateHash`，不是通用 progression `stateHash`。Sorter-filter 使用根 `configurationStateHash`。仓容 `set-bans` 使用 `storageCapacityStateHash`，过滤操作用完整 `stateHash`。普通移动采用 `ordinaryMoveStateHash`，升级采用 `upgradePlayerStateHash`，被动漂移和原生导航继续使用各自的观察哈希。诊断过期前先检查实际 payload 和哈希来源。
+- 使用正确哈希域。研究采用 `selectionStateHash` 的 `expectedSelectionStateHash`，不是通用 progression `stateHash`。Sorter-filter 使用根 `configurationStateHash`。仓容 `set-bans` 使用 `storageCapacityStateHash`，过滤操作可选完整 `stateHash` 严格绑定库存，或用 `storageCapacityStateHash` 允许期间继续进出货。提交时每格的过滤设置都必须与预览一致。普通移动采用 `ordinaryMoveStateHash`，升级采用 `upgradePlayerStateHash`，被动漂移和原生导航继续使用各自的观察哈希。诊断过期前先检查实际 payload 和哈希来源。
 - 现有 Lab 调用器如 `Invoke-SpherewrightNormalAction` 必须同时绑定 commit 的 `sessionId`、`planetId`，不能临时手写新 payload。同阶段两次拒绝 commit 要停止调用器诊断；格式错误、响应丢失不证明拒绝。
 - 每次 `spherewright_commit_*` 后，用 `spherewright_get_action_result` 轮询返回的每个原 `actionId`，直到 `terminal=true`。接受 commit 或 Host 超时均不等于完成。同步 commit 没有 `actionId` 时使用其规定终态再新读。核对 terminal/succeeded、身份、真实 ID、材料与增产点、双向边。可能接受后的丢响应、观察错误、格式断言、超时都冻结新写，不能换 key 重放。
 - 普通 configure 计划的 `targetObjectId` 可选，返回绑定不是请求哈希回显。保留明确的模式专用检查。分拣器配置返回请求绑定的 `expectedStateHash`；`plannedSorterFilterItemId`、可空 target 不是配置必需字段，配置终态 `targetObjectIds` 可为空。独立验证时复用当前 Core 规范哈希，不编造回显，也不因调用器断言失败重放接受操作。
@@ -120,6 +120,16 @@ Prepare 不接受确认。展示具体披露并获得之后明确回复，再 co
 直连检查字段是 **objectId，不是 entityId**（正实体、负预建造）；玩家用新 localPlanetId，配置用 entityId，转移用 storageEntityId。仍有 nextCursor 时，前 100 条缺少 ID 不证明消失。先修 schema 错误，不能重放成功建造。
 
 <a id="research-buffers-and-inventory-accounting"></a>
+## 本地操作与轻量观察
+
+- 在 `spherewright_list_factory_entities` 或 `spherewright_list_resource_nodes` 同时传入 `centerX`、`centerY`、`centerZ`、`radius`，翻页时保留相同条件。`compact=true` 精简行内容，写入前仍须单独检查目标。实体用 `warningsOnly=true` 查询有 DSP 告警或未接入电网的设备。资源用 `kind=vein-group` 查看矿组余量和方向。
+- `spherewright_get_player_state` 可设 `includeNativePhysics=false` 跳过物理报告，或设 `groundItemRadius=30` 查看 30 米内已落地的物品。掉落物仅供观察。若 `nativeNavigationTask.matchesActiveAction=false`，先暂停移动，请玩家检查原生导航任务。读档不会自动取消任务。
+- 普通建造、手搓、玩家与普通仓库间的转移，可把 `workPlayerStateHash` 传给 `expectedPlayerStateHash`，容许手搓进度和无人机调度变化。库存、配方、队列余量、存活无人机和位置仍须匹配。生产槽等其他转移继续使用完整哈希。
+- 科研移除用 `removeQueued=true`，仅限队列中唯一、非队首、没有后续依赖的科技。核对 `plannedRemovedTechId` 与 `researchQueueReadback`。不要同时传置顶或暂停参数。
+- `product-to-player` 从制造台或独立生产实验室取成品。`player-to-lab-input` 向独立实验室投入配方原料或当前科研所需的矩阵。将建筑 ID 和完整哈希分别传入 `storageEntityId`、`expectedStorageStateHash`。每次 1 至 100 件，先核对 `productionSlot`，提交一次后查看 `productionSlotReadback`。取成品无需重置配方。
+- 储液罐在 `spherewright_prepare_configure_building` 选 `open-tank-input`、`close-tank-input`、`open-tank-output` 或 `close-tank-output`，传 `recipeId=0` 和 `expectedFactoryStateHash=stack.stateHash`。核对 `plannedTankValveMode`、`plannedTankStackHash` 和最终的 `tankValveReadback`。孤立的 2306 水泵在重新检查、确认背包可全量回收后可拆除。
+- `spherewright_get_action_result` 的 `waitMilliseconds` 最多为 5000。超时仍可能未完成，继续查询原动作 ID。查看完工时的 `builtEntities` 和 `energyObservedAtGameTick` 时刻的 `observedCoreEnergy`。遇到 `outcome_unknown` 保留原回执及 `failureKind`，不要重试写入。
+
 ## 研究缓冲与库存对账
 
 `attached_existing_save`、`historicalCoverageComplete=false` 下，缺少首事件不证明从未制造。保留完整旧条目前缀、`durableThroughSequence`、无 pending、无 persistence error。操作不必新增 Journal，不能强求每次 +1。不能重放完成制造或补造跟踪前历史满足断言。
@@ -203,7 +213,7 @@ Prepare 不接受确认。展示具体披露并获得之后明确回复，再 co
 
 `tankFluidCount` 显式零证明空，null、缺失是未知，空 `buffers` 本身不是零。液体缓冲和标量是同份库存；单次排空不是持续氢汇证明。
 
-Storage-capacity 绑定完整状态：`set-bans` 禁尾部输入，`lock-occupied` 保留已占格，`filter-empty-or-matching` 保留真空或同物品格，`clear-filters` 清预留而非物品。混合输入开供前先预留容量：filter0 不证明格子为空，lock-occupied 不预留空格。两次成功配置之间的到货可占据预期空间；`storage_configuration_unchanged` 不证明目标预留已存在。新查投影过滤，不能重放相同请求或改用仅配置哈希。公共缓冲不是原生格号，保留精确数量、增产点、拓扑、投影过滤。
+仓储预览逐格绑定过滤设置。`set-bans` 禁尾部输入，`lock-occupied` 保留已占格，`filter-empty-or-matching` 保留真空或同物品格，`clear-filters` 清预留而非物品。混合输入开供前先预留容量：filter0 不证明格子为空，lock-occupied 不预留空格。两次成功配置之间的到货可占据预期空间；`storage_configuration_unchanged` 不证明目标预留已存在。重新检查过滤预览，不能重放相同请求或使用分拣器配置哈希。公共缓冲不是原生格号，保留精确数量、增产点、拓扑、投影过滤。
 
 若批准有限容量调整，声明移动精确物品数及要恢复的原 bans。Bans 不是全局冻结：TakeItem 向前搜索，全部禁格仍可被普通分拣器取出。转移后重查，若声明恰一保留输出格就证明恰一个匹配投影过滤，保留其他格，仅规划未完成步骤。不能反复移库存或加有限仓储假装持续需求。
 

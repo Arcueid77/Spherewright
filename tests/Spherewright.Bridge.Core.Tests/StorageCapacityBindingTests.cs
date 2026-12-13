@@ -65,14 +65,36 @@ public sealed class StorageCapacityBindingTests
     }
 
     [Fact]
-    public void FilterPlansRequireTheFullApprovedOccupancyAndNeverUseTheCapacityCut()
+    public void FullFilterPlansStayStrictAndCapacityPlansRequireTheSameOrderedFilters()
     {
         var before = Observe(false, 9);
         var changed = Observe(false, 10);
         Assert.True(StorageConfigurationSelectionPolicy.MatchesInspection(before, StorageConfigurationOperations.LockOccupied, before.StateHash));
         Assert.False(StorageConfigurationSelectionPolicy.MatchesInspection(changed, StorageConfigurationOperations.LockOccupied, before.StateHash));
-        Assert.False(StorageConfigurationSelectionPolicy.MatchesInspection(changed,
+        Assert.True(StorageConfigurationSelectionPolicy.MatchesInspection(changed,
             StorageConfigurationOperations.LockOccupied, before.StorageCapacityStateHash!));
+        Assert.False(StorageConfigurationSelectionPolicy.UsesLiveContents(before,
+            StorageConfigurationOperations.LockOccupied, before.StateHash));
+        Assert.False(StorageConfigurationSelectionPolicy.MatchesInspection(
+            Observe(false, 9, "topology"), StorageConfigurationOperations.ClearFilters, before.StorageCapacityStateHash!));
+
+        var preview = StorageConfigurationPolicy.Project(Grids(9), StorageConfigurationOperations.LockOccupied, 0, -1, Sizes);
+        var fresh = StorageConfigurationPolicy.Project(Grids(10), StorageConfigurationOperations.LockOccupied, 0, -1, Sizes);
+        Assert.True(StorageConfigurationPolicy.SameConfiguration(preview, fresh));
+        Assert.Equal(StorageConfigurationPolicy.ConfigurationFingerprint(preview),
+            StorageConfigurationPolicy.ConfigurationFingerprint(fresh));
+        var changedSlots = new StorageUiState("default", 0,
+            new[] { new StorageUiGrid(0, 0, 0, 0, 0), new StorageUiGrid(1101, 10, 3, 0, 100) });
+        var different = StorageConfigurationPolicy.Project(changedSlots, StorageConfigurationOperations.LockOccupied, 0, -1, Sizes);
+        Assert.False(StorageConfigurationPolicy.SameConfiguration(preview, different));
+        Assert.NotEqual(StorageConfigurationPolicy.ConfigurationFingerprint(preview),
+            StorageConfigurationPolicy.ConfigurationFingerprint(different));
+        var receipt = StorageConfigurationPolicy.CreateReadback(8, 300, Grids(10), fresh,
+            StorageConfigurationOperations.LockOccupied, 0, -1, Sizes, 1);
+        Assert.Equal(10, Assert.Single(receipt.BuffersAfter).Count);
+        Assert.Equal(3, Assert.Single(receipt.BuffersAfter).Inc);
+        Assert.Throws<ArgumentException>(() => StorageConfigurationPolicy.CreateReadback(8, 300,
+            Grids(10), preview, StorageConfigurationOperations.LockOccupied, 0, -1, Sizes, 1));
     }
 
     private static FactoryEntitySnapshot Observe(bool distributor, int count, string? fault = null)

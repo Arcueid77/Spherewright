@@ -45,6 +45,8 @@ public static class TransferDirections
     public const string ProductionResetToPlayer = "production-reset-to-player";
     public const string PlayerToGeneratorFuel = "player-to-generator-fuel";
     public const string PlayerToAssemblerInput = "player-to-assembler-input";
+    public const string ProductToPlayer = "product-to-player";
+    public const string PlayerToLabInput = "player-to-lab-input";
     public const string PlayerToStorage = "player-to-storage";
     public const string StorageToPlayer = "storage-to-player";
 }
@@ -69,6 +71,10 @@ public static class BuildingConfigurationModes
     public const string Research = "research";
     public const string SorterFilter = "sorter-filter";
     public const string StorageCapacity = "storage-capacity";
+    public const string OpenTankInput = "open-tank-input";
+    public const string CloseTankInput = "close-tank-input";
+    public const string OpenTankOutput = "open-tank-output";
+    public const string CloseTankOutput = "close-tank-output";
     public const string LogisticsStationStorage = "logistics-station-storage";
     public const string LogisticsStationBelt = "logistics-station-belt";
     public const string LogisticsStationCharge = "logistics-station-charge";
@@ -168,6 +174,8 @@ public sealed class PrepareSelectResearchRequest
     public string ExpectedSelectionStateHash { get; set; } = string.Empty;
 
     public bool PrioritizeQueued { get; set; }
+
+    public bool RemoveQueued { get; set; }
 
     public bool? ResearchPaused { get; set; }
 
@@ -405,6 +413,7 @@ public sealed class PreparedNormalAction
     public int? PlannedStationVesselDeliveryMinimumPercent { get; set; }
     public GeneratorColdStartFuelPlan? GeneratorColdStartFuel { get; set; }
     public AssemblerInputPlan? AssemblerInput { get; set; }
+    public ProductionSlotPlan? ProductionSlot { get; set; }
     public ProductionResetPlan? ProductionReset { get; set; }
     public VoyagerMechaWorkSnapshot? VoyagerMechaWork { get; set; }
 
@@ -456,6 +465,9 @@ public sealed class PreparedNormalAction
     // queue control's same-tick queue, research-progress and material readback.
     public int ResearchQueueReadbackVersion { get; set; }
     public bool? PlannedResearchPaused { get; set; }
+    public int? PlannedRemovedTechId { get; set; }
+    public string? PlannedTankValveMode { get; set; }
+    public string? PlannedTankStackHash { get; set; }
     public int HandcraftReadbackVersion { get; set; }
 
     public double EstimatedDistance { get; set; }

@@ -311,7 +311,7 @@ internal sealed partial class NormalGameActionCoordinator
         }
 
         var player = playerResult.Value;
-        if (!MatchesPlayerInteraction(request.ExpectedPlayerStateHash, player, out var interactionInspection))
+        if (!MatchesPlayerInteraction(request.ExpectedPlayerStateHash, player, out var interactionInspection, allowWork: true))
         {
             return StalePlan("Player inventory or forge state changed after inspection; inspect and prepare again.");
         }
@@ -325,7 +325,7 @@ internal sealed partial class NormalGameActionCoordinator
                 "Harvest or produce the missing ingredients, ensure dependency recipes are unlocked, then inspect and prepare again."));
         }
 
-        var playerActionHash = CanonicalStateHash.PlayerAction(player);
+        var playerActionHash = BindWorkPlayer(request.ExpectedPlayerStateHash, player);
         var expectedHash = CanonicalStateHash.Combine(
             NormalActionKinds.Handcraft,
             _sessions.SessionId,
@@ -393,10 +393,18 @@ internal sealed partial class NormalGameActionCoordinator
             return InvalidPlan("The requested technology is already unlocked.");
         }
 
-        if (request.PrioritizeQueued && request.ResearchPaused.HasValue)
-            return InvalidPlan("Choose queue priority or pause control in one prepared operation.");
+        if ((request.PrioritizeQueued && request.ResearchPaused.HasValue)
+            || (request.RemoveQueued && (request.PrioritizeQueued || request.ResearchPaused.HasValue)))
+            return InvalidPlan("Choose only one of queue removal, priority and pause control.");
         int[]? researchOrder = null;
-        if (request.ResearchPaused.HasValue)
+        int? removal = null;
+        if (request.RemoveQueued)
+        {
+            removal = ResearchRemovalIndex(request.TechId);
+            if (removal < 1)
+                return InvalidPlan("Choose one unique pending non-head technology with no queued dependants. The remaining queue must pass native validation.");
+        }
+        else if (request.ResearchPaused.HasValue)
         {
             if (!CanPrepareResearchPause(request.TechId, request.ResearchPaused.Value))
                 return InvalidPlan("Research pause control requires the exact queued head, a valid queue, completed prerequisites and a changed pause state.");
@@ -416,7 +424,10 @@ internal sealed partial class NormalGameActionCoordinator
                 "Complete prerequisite technology or free a research queue slot, then inspect and prepare again."));
         }
 
-        var expectedHash = request.ResearchPaused.HasValue
+        var expectedHash = request.RemoveQueued
+            ? CanonicalStateHash.Combine("research-remove-pending-v1", _sessions.SessionId,
+                request.PlanetId, progression.SelectionStateHash, request.TechId, removal)
+            : request.ResearchPaused.HasValue
             ? CanonicalStateHash.Combine("research-pause-control-v1", _sessions.SessionId,
                 request.PlanetId, progression.SelectionStateHash, request.TechId, request.ResearchPaused.Value)
             : CanonicalStateHash.Combine(
@@ -433,12 +444,15 @@ internal sealed partial class NormalGameActionCoordinator
             progression.SelectionStateHash,
             request.TechId,
             researchOrder,
-            request.ResearchPaused);
+            request.ResearchPaused,
+            removal);
         var prepared = AddPreparedPlan(
             payload,
             common.Session!,
-            request.ResearchPaused.HasValue ? 1 : techState.HashRequired - techState.HashUploaded,
-            request.ResearchPaused.HasValue
+            request.RemoveQueued || request.ResearchPaused.HasValue ? 1 : techState.HashRequired - techState.HashUploaded,
+            request.RemoveQueued
+                ? "Remove exactly one pending technology, preserving the head, other entries, pause state, progress and materials."
+                : request.ResearchPaused.HasValue
                 ? "DSP's normal research pause control changes the current head state while preserving the complete queue, progress and materials."
                 : request.PrioritizeQueued
                 ? "Native queue priority only: requested technology becomes head; all other order, research progress and inventory remain unchanged. This does not complete research."
@@ -447,7 +461,8 @@ internal sealed partial class NormalGameActionCoordinator
         {
             if (!request.PrioritizeQueued) prepared.Value.ResearchQueueReadbackVersion = 1;
             prepared.Value.PlannedResearchPaused = request.ResearchPaused;
-            if (request.ResearchPaused.HasValue) return prepared;
+            if (request.RemoveQueued) prepared.Value.PlannedRemovedTechId = request.TechId;
+            if (request.ResearchPaused.HasValue || request.RemoveQueued) return prepared;
             foreach (var requirement in techState.ItemRequirements)
             {
                 prepared.Value.ItemBudget.Add(new ActionItemBudget
@@ -493,7 +508,9 @@ internal sealed partial class NormalGameActionCoordinator
             ? PrepareGeneratorColdStartFuelOnMainThread(requestedSessionId, request)
             : request.Direction == TransferDirections.PlayerToAssemblerInput
             ? PrepareAssemblerInputOnMainThread(requestedSessionId, request)
-            : PrepareStorageTransferOnMainThread(requestedSessionId, request);
+            : ProductionSlotPolicy.IsDirection(request.Direction)
+                ? PrepareProductionSlot(requestedSessionId, request)
+                : PrepareStorageTransferOnMainThread(requestedSessionId, request);
 
     public GameCallResult<PreparedNormalAction> PrepareLogisticsStationFleetTransferOnMainThread(
         string? requestedSessionId,
@@ -712,8 +729,16 @@ internal sealed partial class NormalGameActionCoordinator
                 action.FailureKind = action.UpgradeFailure.Stage;
                 action.Message = $"Native upgrade outcome could not be proven ({action.FailureKind}). Inspect the original action for details.";
             }
+            else if (exception is StartCheckException check)
+            {
+                action.FailureKind = check.Stage;
+                action.Message = $"Action start unproved ({check.Stage}). {check.Message}";
+            }
             else
-                action.Message = $"The action start outcome could not be proven after {exception.GetType().Name}.";
+            {
+                action.FailureKind = "start_" + action.ActionKind;
+                action.Message = $"The {action.ActionKind} start outcome could not be proven after {exception.GetType().Name}.";
+            }
             action.OriginalOutcomeMessage = action.Message;
             action.CompletedAtGameTick = GameMain.gameTick;
             _sessions.QuarantineWritesOnMainThread(action.ActionId, action.Message);
@@ -769,6 +794,14 @@ internal sealed partial class NormalGameActionCoordinator
             ReconcileVoyagerCoverSave(action);
         if (IsStructuredConstruction(action.Plan)) ReconcileStructuredConstructionOriginalAction(action);
         result = CreateActionSnapshot(action);
+        if (_sessions.IsCurrentSessionOwned && _sessions.SessionId == action.SessionId
+            && GameMain.mainPlayer?.mecha is { } mecha && mecha.coreEnergyCap > 0
+            && mecha.coreEnergy >= 0 && !double.IsInfinity(mecha.coreEnergy) && !double.IsInfinity(mecha.coreEnergyCap))
+        {
+            result.ObservedCoreEnergy = mecha.coreEnergy;
+            result.ObservedCoreEnergyCapacity = mecha.coreEnergyCap;
+            result.EnergyObservedAtGameTick = GameMain.gameTick;
+        }
         return true;
     }
 
@@ -810,6 +843,14 @@ internal sealed partial class NormalGameActionCoordinator
         {
             Fail(action, "The exact bound pre-flight checkpoint reload was accepted; this flight attempt is superseded.");
         }
+    }
+
+    // Only fixed, public diagnostics may enter a retained receipt. Native
+    // exceptions can carry player names, file paths or private identifiers.
+    private sealed class StartCheckException : InvalidOperationException
+    {
+        internal StartCheckException(string stage, string publicReason) : base(publicReason) => Stage = stage;
+        internal string Stage { get; }
     }
 
     private void StartActionOnMainThread(ActionRecord action)
@@ -886,6 +927,11 @@ internal sealed partial class NormalGameActionCoordinator
                     ExecuteResearchPauseOnMainThread(action);
                     break;
                 }
+                if (plan.ResearchRemovalIndex.HasValue)
+                {
+                    ExecuteResearchRemovalOnMainThread(action);
+                    break;
+                }
                 if (plan.ResearchQueueOrder is not null)
                 {
                     ExecuteResearchPriorityOnMainThread(action);
@@ -921,6 +967,7 @@ internal sealed partial class NormalGameActionCoordinator
                 else if (action.Plan.TransferDirection == TransferDirections.ProductionResetToPlayer) ExecuteProductionResetOnMainThread(action);
                 else if (action.Plan.TransferDirection == TransferDirections.PlayerToGeneratorFuel) ExecuteGeneratorColdStartFuelOnMainThread(action);
                 else if (action.Plan.TransferDirection == TransferDirections.PlayerToAssemblerInput) ExecuteAssemblerInputOnMainThread(action);
+                else if (ProductionSlotPolicy.IsDirection(plan.TransferDirection)) ExecuteProductionSlot(action);
                 else ExecuteStorageTransferOnMainThread(action);
                 break;
             case NormalActionKinds.LogisticsStationFleetTransfer:
@@ -957,6 +1004,11 @@ internal sealed partial class NormalGameActionCoordinator
                 if (plan.ConfigureMode == BuildingConfigurationModes.EnableMechaConstructionDrones)
                 {
                     ExecuteEnableMechaConstructionOnMainThread(action);
+                    break;
+                }
+                if (TankValvePolicy.IsMode(plan.ConfigureMode))
+                {
+                    ExecuteTankValve(action);
                     break;
                 }
                 if (plan.ConfigureMode == BuildingConfigurationModes.StorageCapacity)
@@ -1476,6 +1528,10 @@ internal sealed partial class NormalGameActionCoordinator
                     return progression.Error;
                 }
 
+                if (plan.ResearchRemovalIndex.HasValue)
+                    return progression.Value.SelectionStateHash == plan.ProgressionSelectionStateHash
+                        && ResearchRemovalIndex(plan.TechId) == plan.ResearchRemovalIndex
+                        ? null : Stale("Research queue or dependencies changed after prepare.");
                 if (plan.ResearchPaused.HasValue)
                     return progression.Value.SelectionStateHash == plan.ProgressionSelectionStateHash
                         && CanPrepareResearchPause(plan.TechId, plan.ResearchPaused.Value)
@@ -1507,7 +1563,9 @@ internal sealed partial class NormalGameActionCoordinator
                     : plan.TransferDirection == TransferDirections.PlayerToGeneratorFuel
                     ? RevalidateGeneratorColdStartFuelOnMainThread(plan)
                     : plan.TransferDirection == TransferDirections.PlayerToAssemblerInput
-                    ? RevalidateAssemblerInputOnMainThread(plan) : RevalidateStorageTransferOnMainThread(plan);
+                    ? RevalidateAssemblerInputOnMainThread(plan)
+                    : ProductionSlotPolicy.IsDirection(plan.TransferDirection)
+                        ? RevalidateProductionSlot(plan) : RevalidateStorageTransferOnMainThread(plan);
             case NormalActionKinds.LogisticsStationFleetTransfer:
                 return RevalidateStationFleetTransferOnMainThread(plan);
             case NormalActionKinds.Refuel:
@@ -1525,6 +1583,8 @@ internal sealed partial class NormalGameActionCoordinator
                     return RevalidateDysonSwarmOrbitOnMainThread(plan);
                 if (plan.ConfigureMode == BuildingConfigurationModes.ReverseBeltPath)
                     return RevalidateBeltReversal(plan);
+                if (TankValvePolicy.IsMode(plan.ConfigureMode))
+                    return ReadTankValve(plan) is null ? Stale("The selected tank, stack or valves changed.") : null;
                 if (plan.ConfigureMode == BuildingConfigurationModes.StorageCapacity)
                     return RevalidateStorageConfigurationOnMainThread(plan);
                 if (plan.ConfigureMode == BuildingConfigurationModes.EnableMechaWarperAutoSupply)
@@ -1812,6 +1872,7 @@ internal sealed partial class NormalGameActionCoordinator
             AfterStateHash = action.AfterStateHash,
             TargetObjectId = action.TargetObjectId,
             TargetObjectIds = action.TargetObjectIds.ToList(),
+            BuiltEntities = action.BuiltEntities?.ToList(),
             TargetItemId = action.TargetItemId,
             RequestedCount = action.RequestedCount,
             BeforeTargetAmount = action.BeforeTargetAmount,
@@ -1833,10 +1894,12 @@ internal sealed partial class NormalGameActionCoordinator
             DysonStructureReadback = action.DysonStructureReadback,
             DysonSwarmOrbitReadback = action.DysonSwarmOrbitReadback,
             StorageConfigurationReadback = action.StorageConfigurationReadback,
+            TankValveReadback = action.TankValveReadback,
             BeltPathReversalReadback = action.BeltPathReversalReadback,
             StackConstructionReadback = action.StackConstructionReadback,
             StationCargoWithdrawalReadback = action.StationCargoWithdrawalReadback,
             AssemblerInputReadback = action.AssemblerInputReadback,
+            ProductionSlotReadback = action.ProductionSlotReadback,
             WindTurbineDismantleReadback = action.WindTurbineDismantleReadback,
             MechaWarperSupplyReadback = action.MechaWarperSupplyReadback,
             NativeHomeReturnFirstEffect=action.NativeHomeReturnFirstEffect,
@@ -2587,6 +2650,7 @@ internal sealed partial class NormalGameActionCoordinator
         public string? AfterStateHash { get; set; }
         public int? TargetObjectId { get; set; }
         public List<int> TargetObjectIds { get; set; } = new List<int>();
+        public List<BuildCompletionObservation>? BuiltEntities { get; set; }
         public int? TargetItemId { get; set; }
         public int? RequestedCount { get; set; }
         public int? BeforeTargetAmount { get; set; }
@@ -2597,10 +2661,12 @@ internal sealed partial class NormalGameActionCoordinator
         public ResearchQueueReadback? ResearchQueueReadback { get; set; }
         public Spherewright.Contracts.Celestial.DysonStructureReadback? DysonStructureReadback { get; set; }
         public StorageConfigurationReadback? StorageConfigurationReadback { get; set; }
+        public TankValveReadback? TankValveReadback { get; set; }
         public BeltPathReversalReadback? BeltPathReversalReadback { get; set; }
         public NativeStackSnapshot? StackConstructionReadback { get; set; }
         public StationCargoWithdrawalReadback? StationCargoWithdrawalReadback { get; set; }
         public AssemblerInputReadback? AssemblerInputReadback { get; set; }
+        public ProductionSlotReadback? ProductionSlotReadback { get; set; }
         public WindTurbineDismantleReadback? WindTurbineDismantleReadback { get; set; }
         public MechaWarperSupplyReadback? MechaWarperSupplyReadback { get; set; }
         public MechaWarperAutoSupplyReadback? MechaWarperAutoSupplyReadback { get; set; }
@@ -2679,6 +2745,7 @@ internal sealed partial class NormalGameActionCoordinator
         public int TechId { get; private set; }
         public int[]? ResearchQueueOrder { get; private set; }
         public bool? ResearchPaused { get; private set; }
+        public int? ResearchRemovalIndex { get; private set; }
         public int BuildingItemId { get; private set; }
         public string BuildKind { get; private set; } = string.Empty;
         public string BuildResourceStateHash { get; private set; } = string.Empty;
@@ -2815,7 +2882,8 @@ internal sealed partial class NormalGameActionCoordinator
             string progressionSelectionStateHash,
             int techId,
             int[]? researchQueueOrder = null,
-            bool? researchPaused = null) => new NormalActionPlanPayload
+            bool? researchPaused = null,
+            int? removalIndex = null) => new NormalActionPlanPayload
             {
                 ActionKind = NormalActionKinds.SelectResearch,
                 SessionId = sessionId,
@@ -2825,6 +2893,7 @@ internal sealed partial class NormalGameActionCoordinator
                 TechId = techId,
                 ResearchQueueOrder = researchQueueOrder?.ToArray(),
                 ResearchPaused = researchPaused,
+                ResearchRemovalIndex = removalIndex,
             };
 
         public static NormalActionPlanPayload Build(

@@ -79,10 +79,15 @@ public static class CanonicalStateHash
     // displacement; every other PlayerAction field stays bound to the same hash.
     public static string PlayerActionAtObservedPosition(
         PlayerStateSnapshot snapshot,
-        Vector3Snapshot observedPosition)
+        Vector3Snapshot observedPosition) => ActionProjection(snapshot, observedPosition, work: false);
+
+    public static string WorkPlayer(PlayerStateSnapshot snapshot) =>
+        ActionProjection(snapshot, snapshot.Position, work: true);
+
+    private static string ActionProjection(PlayerStateSnapshot snapshot, Vector3Snapshot observedPosition, bool work)
     {
         var value = new StringBuilder();
-        Append(value, "player-action-v1", snapshot.SessionId, snapshot.PlanetId,
+        Append(value, work ? "work-player-v1" : "player-action-v1", snapshot.SessionId, snapshot.PlanetId,
             snapshot.IsAlive, snapshot.IsOnPlanet, snapshot.MovementState,
             Q(observedPosition.X), Q(observedPosition.Y), Q(observedPosition.Z),
             snapshot.CoreEnergy > 0d, snapshot.CoreEnergyCapacity > 0d,
@@ -109,13 +114,27 @@ public static class CanonicalStateHash
         foreach (var task in snapshot.HandcraftQueue.OrderBy(task => task.QueueIndex))
         {
             Append(value, "forge", task.QueueIndex, task.RecipeId, task.RemainingCraftCount,
-                task.Progress, task.ProgressRequired, task.ParentTaskIndex, task.IngredientsReserved);
+                work ? 0 : task.Progress, task.ProgressRequired, task.ParentTaskIndex, task.IngredientsReserved);
+            if (work)
+            {
+                foreach (var input in task.Inputs)
+                    Append(value, "ingredient", input.ItemId, input.Count, input.BufferedCount);
+                foreach (var output in task.Outputs)
+                    Append(value, "product", output.ItemId, output.Count, output.BufferedCount);
+            }
         }
 
-        Append(value, "drones", snapshot.ConstructionDrones.Enabled,
-            snapshot.ConstructionDrones.ConstructionEnabled, snapshot.ConstructionDrones.Total,
-            snapshot.ConstructionDrones.Alive, snapshot.ConstructionDrones.Idle,
-            snapshot.ConstructionDrones.PendingBuildTargets, snapshot.ConstructionDrones.PendingRepairTargets);
+        var drones = snapshot.ConstructionDrones;
+        if (work)
+        {
+            Append(value, "work", F(snapshot.BuildArea), snapshot.IsSailing,
+                drones.Enabled, drones.ConstructionEnabled, drones.Total, drones.Alive);
+        }
+        else
+        {
+            Append(value, "drones", drones.Enabled, drones.ConstructionEnabled, drones.Total,
+                drones.Alive, drones.Idle, drones.PendingBuildTargets, drones.PendingRepairTargets);
+        }
         AppendSpaceTransit(value,snapshot);
         return Hash(value);
     }

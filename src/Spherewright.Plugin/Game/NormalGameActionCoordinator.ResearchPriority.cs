@@ -1,11 +1,50 @@
 using Spherewright.Bridge.Core.Progression;
 using Spherewright.Contracts.Actions;
 using Spherewright.Contracts.Sessions;
+using Spherewright.Plugin.Hosting;
 
 namespace Spherewright.Plugin.Game;
 
 internal sealed partial class NormalGameActionCoordinator
 {
+    private static int ResearchRemovalIndex(int techId)
+    {
+        NativeCompatibility.RequireMethod(typeof(GameHistoryData), nameof(GameHistoryData.RemoveTechInQueue),
+            false, typeof(void), typeof(int));
+        var history = GameMain.history;
+        if (history is null || history.TechUnlocked(techId) || LDB.techs.Select(techId) is null)
+            return -1;
+        return ResearchQueuePolicy.RemovalIndex(history.techQueue, history.currentTech, techId, (id, index) =>
+        {
+            // VerifyTechQueue checks the original indexes before compacting. No
+            // survivor may rely on the removed entry, even as an implicit prerequisite.
+            var tech = LDB.techs.Select(id);
+            return tech?.PreTechs is not null && tech.PreTechsImplicit is not null
+                && !tech.PreTechs.Contains(techId) && !tech.PreTechsImplicit.Contains(techId)
+                && history.CheckTechAtQueueIndex(id, index);
+        });
+    }
+
+    private void ExecuteResearchRemovalOnMainThread(ActionRecord action)
+    {
+        var request = new LocalPlanetRequest { PlanetId = action.PlanetId };
+        var before = _reader.GetProgressionStateOnMainThread(action.SessionId, request).Value;
+        var player = _reader.GetPlayerStateOnMainThread(action.SessionId, request).Value;
+        var index = ResearchRemovalIndex(action.Plan.TechId);
+        if (before is null || player is null || before.SelectionStateHash != action.Plan.ProgressionSelectionStateHash
+            || index < 1 || index != action.Plan.ResearchRemovalIndex)
+            throw new StartCheckException("research_removal_target", "The approved pending technology or its dependencies changed.");
+
+        GameMain.history.RemoveTechInQueue(index);
+        var after = _reader.GetProgressionStateOnMainThread(action.SessionId, request).Value;
+        var playerAfter = _reader.GetPlayerStateOnMainThread(action.SessionId, request).Value;
+        if (after is null || playerAfter is null)
+            throw new StartCheckException("research_removal_readback", "Removal readback unavailable. Retain the original action.");
+        action.ResearchQueueReadback = ResearchQueuePolicy.ProveRemoval(
+            before, after, player, playerAfter, action.Plan.TechId);
+        Complete(action, "Removed one pending technology. Verified the remaining order, head, pause state, progress and materials.");
+    }
+
     private static int[]? TryPrepareResearchPriority(int techId)
     {
         var history = GameMain.history;

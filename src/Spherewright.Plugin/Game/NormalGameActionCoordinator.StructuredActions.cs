@@ -77,7 +77,7 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(playerResult.Error!);
         }
 
-        if (!string.Equals(request.ExpectedPlayerStateHash, playerResult.Value.StateHash, StringComparison.Ordinal))
+        if (!MatchesWorkPlayer(request.ExpectedPlayerStateHash, playerResult.Value))
         {
             return StalePlan("Player inventory, construction queue, or position changed after inspection.");
         }
@@ -145,7 +145,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (request.BeltEndpointPreview is not null)
             return PrepareBeltEndpointPreviewOnMainThread(request, preparation, playerResult.Value);
 
-        var playerActionHash = CanonicalStateHash.PlayerAction(playerResult.Value);
+        var playerActionHash = BindWorkPlayer(request.ExpectedPlayerStateHash, playerResult.Value);
         var buildFingerprint = BuildPlanFingerprint(preparation);
         var expectedHash = CanonicalStateHash.Combine(
             NormalActionKinds.Build,
@@ -1423,7 +1423,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (item?.prefabDesc is null || factory is null || player?.package is null
             || !GameMain.history.ItemUnlocked(plan.BuildingItemId)
             || player.package.GetItemCount(plan.BuildingItemId) < plan.BuildSteps.Count
-            || !string.Equals(CanonicalStateHash.PlayerAction(playerResult.Value), plan.PlayerStateHash, StringComparison.Ordinal))
+            || !MatchesWorkPlayer(plan.PlayerStateHash, playerResult.Value))
         {
             return Stale("Building unlock, owned item count, player, or construction queue changed after prepare.");
         }
@@ -1545,7 +1545,7 @@ internal sealed partial class NormalGameActionCoordinator
                 if (!TryAttachDestinationCover(factory, item, action.Plan.BuildSteps, previews, tool, out destinationCover, out var destinationRejection))
                     throw new InvalidOperationException("The prepared destination cover is no longer valid: " + destinationRejection);
                 if (!tool.CheckFullPathConditions() || !PreviewsExactlyMatch(action.Plan.BuildSteps, previews))
-                    throw new InvalidOperationException("DSP rejected or changed the exact prepared belt path at commit.");
+                    throw new StartCheckException("build_belt_rejected", "DSP rejected or changed the exact prepared belt path at commit.");
                 if (!SourceCoverMatches(sourceCover, action.Plan.BuildSteps[0].SourceBeltAnchor))
                     throw new InvalidOperationException("DSP changed the exact prepared non-removing source cover.");
                 if (!DestinationCoverMatches(destinationCover, action.Plan.BuildSteps[action.Plan.BuildSteps.Count - 1].DestinationBeltAnchor, previews))
@@ -1590,7 +1590,7 @@ internal sealed partial class NormalGameActionCoordinator
                 tool.buildPreviews.Clear();
                 tool.ReleaseSnapshot();
                 tool._Free();
-                throw new InvalidOperationException("DSP rejected or changed the exact prepared inserter at commit.");
+                throw new StartCheckException("build_sorter_rejected", "DSP rejected or changed the exact prepared inserter at commit.");
             }
 
             create = tool.CreatePrebuilds;
@@ -1619,7 +1619,7 @@ internal sealed partial class NormalGameActionCoordinator
                 tool.ReleaseSnapshot();
                 tool.buildPreviews.Clear();
                 tool._Free();
-                throw new InvalidOperationException("Native addon geometry changed before creation.");
+                throw new StartCheckException("build_addon_geometry", "Native addon geometry changed before creation.");
             }
             create = tool.CreatePrebuilds;
             cleanup = () =>
@@ -1647,7 +1647,7 @@ internal sealed partial class NormalGameActionCoordinator
                 tool.buildPreviews.Clear();
                 tool.ReleaseSnapshot();
                 tool._Free();
-                throw new InvalidOperationException("DSP rejected or changed the exact prepared building at commit.");
+                throw new StartCheckException("build_placement_rejected", "DSP rejected or changed the exact prepared building at commit.");
             }
 
             create = tool.CreatePrebuilds;
@@ -1735,7 +1735,7 @@ internal sealed partial class NormalGameActionCoordinator
             {
                 if (preview.objId >= 0)
                 {
-                    throw new InvalidOperationException("DSP did not return an ordinary prebuild object ID for every step.");
+                    throw new StartCheckException("build_prebuild_identity", "DSP did not return an ordinary prebuild object ID for every step.");
                 }
 
                 if (action.Plan.BuildKind == NormalBuildKinds.Inserter)
@@ -1747,7 +1747,7 @@ internal sealed partial class NormalGameActionCoordinator
                         || factory.prebuildPool[prebuildId].filterId != action.Plan.BuildSteps[0].FilterItemId
                         || factory.prebuildPool[prebuildId].pickOffset != action.Plan.BuildSteps[0].InputOffset
                         || factory.prebuildPool[prebuildId].insertOffset != action.Plan.BuildSteps[0].OutputOffset)
-                        throw new InvalidOperationException("Native sorter prebuild identity or initial filter readback failed; do not replay construction.");
+                        throw new StartCheckException("build_sorter_identity", "Native sorter prebuild identity or initial filter readback failed; do not replay construction.");
                     var step = action.Plan.BuildSteps[0];
                     var prebuild = factory.prebuildPool[prebuildId];
                     if (step.AttachmentGeometryHash is not null
@@ -1755,7 +1755,7 @@ internal sealed partial class NormalGameActionCoordinator
                             || Vector3.Distance(prebuild.pos2, step.Position2) > .01f
                             || Quaternion.Angle(prebuild.rot, step.Rotation) > .1f
                             || Quaternion.Angle(prebuild.rot2, step.Rotation2) > .1f))
-                        throw new InvalidOperationException("Native sorter prebuild attachment poses changed; do not replay construction.");
+                        throw new StartCheckException("build_sorter_attachment", "Native sorter prebuild attachment poses changed; do not replay construction.");
                 }
 
                 if (!action.PrebuildIds.Contains(-preview.objId)) action.PrebuildIds.Add(-preview.objId);
@@ -1763,7 +1763,7 @@ internal sealed partial class NormalGameActionCoordinator
 
             if (player.package.GetItemCount(item.ID) != baseline - previews.Count)
             {
-                throw new InvalidOperationException("The accepted prebuild set did not consume exactly the planned owned items.");
+                throw new StartCheckException("build_inventory_debit", "The accepted prebuild set did not consume exactly the planned owned items.");
             }
         }
         finally
@@ -2069,7 +2069,7 @@ internal sealed partial class NormalGameActionCoordinator
         }
 
         var storageSnapshot = storageResult.Value;
-        if (!MatchesPlayerInteraction(request.ExpectedPlayerStateHash, playerResult.Value, out var interactionInspection)
+        if (!MatchesPlayerInteraction(request.ExpectedPlayerStateHash, playerResult.Value, out var interactionInspection, allowWork: true)
             || !string.Equals(storageSnapshot.StateHash, request.ExpectedStorageStateHash, StringComparison.Ordinal))
         {
             return StalePlan("Player inventory or exact storage contents changed after inspection.");
@@ -2114,7 +2114,7 @@ internal sealed partial class NormalGameActionCoordinator
                 "Adjust the count or free destination capacity, then inspect and prepare again."));
         }
 
-        var playerActionHash = CanonicalStateHash.PlayerAction(playerResult.Value);
+        var playerActionHash = BindWorkPlayer(request.ExpectedPlayerStateHash, playerResult.Value);
         var expectedHash = CanonicalStateHash.Combine(
             NormalActionKinds.Transfer,
             _sessions.SessionId,
@@ -2209,7 +2209,7 @@ internal sealed partial class NormalGameActionCoordinator
         var plan = action.Plan;
         if (!TryGetStorage(factory, plan.TransferStorageEntityId, out var storage))
         {
-            throw new InvalidOperationException("The exact storage component disappeared.");
+            throw new StartCheckException("transfer_target", "The exact storage component disappeared.");
         }
 
         var playerBefore = player.package.GetItemCount(plan.TransferItemId);
@@ -2219,13 +2219,13 @@ internal sealed partial class NormalGameActionCoordinator
         var removed = source.TakeItem(plan.TransferItemId, plan.Count, out var removedInc);
         if (removed != plan.Count)
         {
-            throw new InvalidOperationException("The exact transfer source did not remove the prepared count.");
+            throw new StartCheckException("transfer_source_debit", "The exact transfer source did not remove the prepared count.");
         }
 
         var added = destination.AddItemStacked(plan.TransferItemId, removed, removedInc, out var remainingInc);
         if (added != removed || remainingInc != 0)
         {
-            throw new InvalidOperationException("The exact transfer destination did not accept the prepared count.");
+            throw new StartCheckException("transfer_destination_credit", "The exact transfer destination did not accept the prepared count.");
         }
 
         if (ReferenceEquals(destination, player.package))
@@ -2240,7 +2240,7 @@ internal sealed partial class NormalGameActionCoordinator
             || storageAfter - storageBefore != -expectedPlayerDelta
             || playerBefore + storageBefore != playerAfter + storageAfter)
         {
-            throw new InvalidOperationException("Post-transfer readback did not prove exact bilateral conservation.");
+            throw new StartCheckException("transfer_conservation", "Post-transfer readback did not prove exact bilateral conservation.");
         }
 
         action.TargetObjectId = plan.TransferStorageEntityId;
@@ -2300,6 +2300,8 @@ internal sealed partial class NormalGameActionCoordinator
         if (!string.IsNullOrEmpty(request.StorageOperation) || request.StorageBannedGridCount != -1)
             return InvalidPlan("Storage operation parameters require storage-capacity mode.");
 
+        if (TankValvePolicy.IsMode(request.Mode))
+            return PrepareTankValve(requestedSessionId, request, common.Session!);
         if (request.Mode != BuildingConfigurationModes.Production
             && request.Mode != BuildingConfigurationModes.Research
             && request.Mode != BuildingConfigurationModes.SorterFilter
@@ -3218,6 +3220,20 @@ internal sealed partial class NormalGameActionCoordinator
                     action.SessionId,
                     new InspectFactoryEntityRequest { PlanetId = action.PlanetId, ObjectId = objectId });
                 hashes.Add(snapshot.Value?.StateHash);
+                if (action.Succeeded && objectId > 0 && snapshot.Value is { } entity)
+                {
+                    // Reuse completion evidence. VerifyBuiltTopology has already
+                    // checked both reciprocal slots for an ordinary sorter.
+                    var sorter = action.Plan.BuildKind == NormalBuildKinds.Inserter;
+                    (action.BuiltEntities ??= new()).Add(new BuildCompletionObservation
+                    {
+                        EntityId = objectId, ItemId = entity.ItemId,
+                        PowerNetworkId = entity.PowerNetworkId, PowerServeRatio = entity.PowerServeRatio,
+                        BothEndsConnected = sorter ? true : null,
+                        SourceObjectId = sorter ? action.Plan.SourceObjectId : null,
+                        DestinationObjectId = sorter ? action.Plan.DestinationObjectId : null,
+                    });
+                }
             }
 
             return CanonicalStateHash.Combine(NormalActionKinds.Build, hashes.ToArray());

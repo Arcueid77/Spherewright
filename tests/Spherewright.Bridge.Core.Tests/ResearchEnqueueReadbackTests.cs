@@ -143,6 +143,55 @@ public sealed class ResearchEnqueueReadbackTests
         Assert.Throws<InvalidOperationException>(() => ResearchQueuePolicy.ProveEnqueue(before, after, Player(), Player(), 1001));
     }
 
+    [Theory]
+    [InlineData(1001)]
+    [InlineData(0)]
+    public void RemovalPreservesPausedOrActiveQueueAndRejectsCascades(int current)
+    {
+        var before = Progress();
+        var after = Progress();
+        before.TechQueue = new() { 1001, 1002, 1003 };
+        after.TechQueue = new() { 1001, 1003 };
+        before.CurrentTechId = after.CurrentTechId = current;
+        var raw = new[] { 1001, 1002, 1003, 0 };
+        Assert.Equal(1, ResearchQueuePolicy.RemovalIndex(raw, current, 1002, (id, i) => id == raw[i]));
+        Assert.Equal(-1, ResearchQueuePolicy.RemovalIndex(raw, current, 1001, (_, _) => true));
+        Assert.Equal(-1, ResearchQueuePolicy.RemovalIndex(raw, current, 1002, (id, _) => id != 1003));
+        Assert.Equal(-1, ResearchQueuePolicy.RemovalIndex(new[] { 1001, 0, 1002 }, current, 1002, (_, _) => true));
+        Assert.Equal(-1, ResearchQueuePolicy.RemovalIndex(new[] { 1001, 1002, 1002 }, current, 1002, (_, _) => true));
+        var proof = ResearchQueuePolicy.ProveRemoval(before, after, Player(), Player(), 1002);
+        Assert.True(proof.InventoryPreserved && proof.ResearchProgressPreserved);
+        Assert.Equal(current, proof.CurrentTechId);
+        after.TechQueue.RemoveAt(1);
+        Assert.Equal(new[] { 1001, 1003 }, proof.AfterQueue);
+        Assert.Throws<InvalidOperationException>(() => ResearchQueuePolicy.ProveRemoval(before, after, Player(), Player(), 1002));
+    }
+
+    [Theory]
+    [InlineData("head")] [InlineData("pause")] [InlineData("order")] [InlineData("progress")]
+    [InlineData("inc")] [InlineData("buffer")] [InlineData("tick")] [InlineData("session")]
+    public void RemovalRejectsUndisclosedSideEffects(string field)
+    {
+        var before = Progress();
+        var after = Progress();
+        var player = Player();
+        before.TechQueue = new() { 1001, 1002, 1003, 1004 };
+        after.TechQueue = new() { 1001, 1003, 1004 };
+        before.CurrentTechId = after.CurrentTechId = 1001;
+        switch (field)
+        {
+            case "head": after.CurrentTechId = 1003; break;
+            case "pause": after.CurrentTechId = 0; break;
+            case "order": after.TechQueue.Reverse(1, 2); break;
+            case "progress": after.Technologies[0].HashUploaded++; break;
+            case "inc": player.Inventory[0].Inc++; break;
+            case "buffer": player.MechaResearchItemBuffer[0].PointCount--; break;
+            case "tick": player.CapturedAtGameTick++; break;
+            case "session": player.SessionId += "2"; break;
+        }
+        Assert.Throws<InvalidOperationException>(() => ResearchQueuePolicy.ProveRemoval(before, after, Player(), player, 1002));
+    }
+
     private static ProgressionStateSnapshot Progress() => new()
     {
         SessionId = "synthetic-session", PlanetId = 104, CapturedAtGameTick = 42,
