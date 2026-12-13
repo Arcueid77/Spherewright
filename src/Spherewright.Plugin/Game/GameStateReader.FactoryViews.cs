@@ -44,6 +44,13 @@ internal sealed partial class GameStateReader
             List<FactoryProductionRow>? rows = null;
             if (string.IsNullOrWhiteSpace(request.Cursor))
             {
+                if (request.ItemId is int selected)
+                {
+                    if (LDB.items.Select(selected) is null)
+                        return GameCallResult<ListFactoryEntitiesResult>.Failed(InvalidRequest(
+                            "Unknown production item.", "Use a known local item ID."));
+                    result.SelectedItemStock = ObserveItemStock(f, selected, result.CapturedAtGameTick);
+                }
                 var pool = GameMain.data?.statistics?.production?.factoryStatPool;
                 if (pool is null || f.index < 0 || f.index >= pool.Length || pool[f.index] is not { } stats
                     || stats.productPool is null || stats.productIndices is null

@@ -34,6 +34,7 @@ public sealed class ListFactoryEntitiesResult
     public string? View { get; set; }
     public int? PrebuildCount { get; set; }
     public List<FactoryProductionRow>? Production { get; set; }
+    public FactoryItemStock? SelectedItemStock { get; set; }
     public List<BeltLineRow>? BeltLines { get; set; }
     public List<CompactFactoryEntity>? CompactEntities { get; set; }
 

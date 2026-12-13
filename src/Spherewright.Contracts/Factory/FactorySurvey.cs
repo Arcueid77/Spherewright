@@ -13,6 +13,18 @@ public static class FactoryViews
         && (r.View != PrebuildCount || string.IsNullOrWhiteSpace(r.Cursor));
 }
 
+// Observed independently of the statistics UI, including for items without a ProductStat.
+public sealed class FactoryItemStock
+{
+    public int ItemId { get; set; }
+    public long CapturedAtGameTick { get; set; }
+    public long? WarehousesAndTanks { get; set; }
+    public long? StationSlots { get; set; }
+    public long? BeltCargo { get; set; }
+    public long? PlayerPackage { get; set; }
+    public List<string> UnavailableReasons { get; set; } = new();
+}
+
 public sealed class FactoryProductionRow
 {
     public int ItemId { get; set; }

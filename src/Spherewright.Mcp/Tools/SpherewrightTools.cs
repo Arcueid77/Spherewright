@@ -335,7 +335,7 @@ public static partial class SpherewrightTools
         [Description("Planet-local straight-line radius in metres, greater than zero and at most 1000. Repeat the same area with a cursor.")] float? radius = null,
         [Description("Return short survey rows. Inspect an individual object for current action hashes.")] bool compact = false,
         [Description("Only built objects with a nonzero DSP warning sign or an uncovered power consumer.")] bool warningsOnly = false,
-        [Description("Separate local view: production (optional itemId), belt-lines (up to 8 paths per page), or prebuild-count. Omit entity filters.")] string view = "",
+        [Description("Separate local view: production (pass itemId for current selectedItemStock by location, null means unknown, nativeUiCache may be stale), belt-lines (up to 8 paths per page), or prebuild-count. Omit entity filters.")] string view = "",
         [Description("Wait for at most this many live prebuilds on the local planet. Implies prebuild-count.")] int? waitForPrebuildCountAtMost = null,
         [Description("Bounded extra wait for the prebuild threshold, 0 to 5000 ms.")] int waitMilliseconds = 0)
     {
