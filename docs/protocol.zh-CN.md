@@ -158,7 +158,7 @@ spherewright_commit_reload_flight_checkpoint
 - 仅已审查的启动检查显示受限的阶段和原因。外部异常报告经过筛选的调用位置、类型及类别，省略原始路径、堆栈与外部错误正文。
 - 普通建造、采集、补充机甲燃料、手搓、玩家与仓库间的转移可选 `workPlayerStateHash`，独立计算哈希，排除手搓进度、空闲无人机数量和待建待修数量。准备和提交仍绑定队列、库存、位置与建造能力。其他操作沿用原校验。
 - 科研选择的 `removeQueued=true` 与置顶、暂停互斥。须证明只移除一项唯一的非队首科技，不连带移除依赖项，不改变队首。检查 `plannedRemovedTechId`、版本 1 队列回读、研究进度、材料与暂停状态。
-- `product-to-player` 与 `player-to-lab-input` 需要完整哈希、空手、旅程已结束、处于建造范围内且槽位唯一。先在背包副本模拟。`productionSlot` 和 `productionSlotReadback` 分别用背包件数和槽位原始单位表示数量。一份科研矩阵为 3600 点，零头计入 100 件上限。原生取成品要求产物增产点为零。同帧验证数量、增产点、配方、进度与其他库存。
+- `product-to-player` 与 `player-to-lab-input` 需要完整玩家 `stateHash`、匹配的机器哈希、空手、旅程已结束、处于建造范围内且槽位唯一。仅这两个方向的 `expectedStorageStateHash` 可使用完整 `stateHash` 或本地详情的 `productionSlotStateHash`。后者只容许调用间的生产进度变化，仍绑定组件、模式、配方、运行状态、连接及所有缓冲数量与增产点。先在背包副本模拟。`productionSlot` 和 `productionSlotReadback` 分别用背包件数和槽位原始单位表示数量。一份科研矩阵为 3600 点，零头计入 100 件上限。原生取成品要求产物增产点为零。同帧验证数量、增产点、配方、进度与其他库存。
 - 储液罐配置支持 `open-tank-input`、`close-tank-input`、`open-tank-output`、`close-tank-output`，使用 `recipeId=0` 和 `stack.stateHash`。计划绑定一个阀门与完整堆叠，`tankValveReadback` 证明同帧液量与增产点守恒。仅当原生身份、有限产物、全量回收空间均已验证，才允许拆除孤立 2306 水泵。
 - `waitMilliseconds` 在首次读取后增加 0 至 5000 毫秒的 MCP 端轮询。超时不会改变动作状态。普通建造的 `builtEntities` 可带电网编号、供电比例和分拣器连接信息。用电设备电网编号为零表示未覆盖，缺失读数表示未知。`observedCoreEnergy` 与容量对应独立的观察时刻。启动失败用 `failureKind` 标明阶段，结果未知时仍隔离写入。
 

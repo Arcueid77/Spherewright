@@ -179,13 +179,28 @@ public static class CanonicalStateHash
         return Hash(value);
     }
 
-    public static string Factory(FactoryEntitySnapshot snapshot)
+    public static string Factory(FactoryEntitySnapshot snapshot) => FactoryProjection(snapshot, null);
+
+    // Separate domain for production transfers. Exclude only the advancing cycle counter
+    // between calls. The same-tick native readback still proves exact progress.
+    public static string ProductionSlot(FactoryEntitySnapshot snapshot, int componentId) =>
+        FactoryProjection(snapshot, componentId);
+
+    private static string FactoryProjection(FactoryEntitySnapshot snapshot, int? slotComponentId)
     {
         var value = new StringBuilder();
+        if (slotComponentId.HasValue)
+        {
+            Append(value, "production-slot-inspection-v1", slotComponentId, snapshot.ModelIndex,
+                F(snapshot.Rotation.X), F(snapshot.Rotation.Y), F(snapshot.Rotation.Z), F(snapshot.Rotation.W),
+                snapshot.Stack?.StateHash);
+            foreach (var buffer in snapshot.Buffers)
+                Append(value, buffer.Role, buffer.ItemId, buffer.UnitsPerItem);
+        }
         Append(value, "factory-v1", snapshot.SessionId, snapshot.PlanetId, snapshot.ObjectId,
             snapshot.ObjectKind, snapshot.ItemId, snapshot.ComponentKind, F(snapshot.Position.X),
             F(snapshot.Position.Y), F(snapshot.Position.Z), snapshot.RecipeId, snapshot.IsWorking,
-            snapshot.Progress, snapshot.ProgressRequired, snapshot.PowerNetworkId,
+            slotComponentId.HasValue ? 0 : snapshot.Progress, snapshot.ProgressRequired, snapshot.PowerNetworkId,
             snapshot.PickTargetObjectId, snapshot.InsertTargetObjectId,
             snapshot.FilterItemId, snapshot.InserterStage, snapshot.InserterStackCount,
             snapshot.RequiredBuildItemCount, snapshot.ConstructionProgress.HasValue ? F(snapshot.ConstructionProgress.Value) : string.Empty);

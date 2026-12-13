@@ -136,7 +136,7 @@ Prepare 不接受确认。展示具体披露并获得之后明确回复，再 co
 - 要等本星球全部待建数量降到阈值，在 `spherewright_list_factory_entities` 传 `waitForPrebuildCountAtMost` 和 0 至 5000 的 `waitMilliseconds`。超时也要看 `prebuildCount` 和 `thresholdMet`，具体动作仍查原回执。
 - 普通建造、采集、补充机甲燃料、手搓、玩家与普通仓库间的转移，可把 `workPlayerStateHash` 传给 `expectedPlayerStateHash`，容许手搓进度和无人机调度变化。库存、配方、队列余量、存活无人机和位置仍须匹配。生产槽等其他转移继续使用完整哈希。
 - 科研移除用 `removeQueued=true`，仅限队列中唯一、非队首、没有后续依赖的科技。核对 `plannedRemovedTechId` 与 `researchQueueReadback`。不要同时传置顶或暂停参数。
-- `product-to-player` 从制造台或独立生产实验室取成品。`player-to-lab-input` 向独立实验室投入配方原料或当前科研所需的矩阵。将建筑 ID 和完整哈希分别传入 `storageEntityId`、`expectedStorageStateHash`。每次 1 至 100 件，先核对 `productionSlot`，提交一次后查看 `productionSlotReadback`。取成品无需重置配方。
+- `product-to-player` 从制造台或独立生产实验室取成品。`player-to-lab-input` 向独立实验室投入配方原料或当前科研所需的矩阵。将建筑 ID 传入 `storageEntityId`。机器运行时，将本地详情的 `productionSlotStateHash` 传入 `expectedStorageStateHash`，只允许两次调用间的生产进度变化。传完整建筑 `stateHash` 时连进度也要一致。玩家始终使用完整 `stateHash`。每次 1 至 100 件，先核对 `productionSlot`，提交一次后查看 `productionSlotReadback`。取成品无需重置配方。
 - 储液罐在 `spherewright_prepare_configure_building` 选 `open-tank-input`、`close-tank-input`、`open-tank-output` 或 `close-tank-output`，传 `recipeId=0` 和 `expectedFactoryStateHash=stack.stateHash`。核对 `plannedTankValveMode`、`plannedTankStackHash` 和最终的 `tankValveReadback`。孤立的 2306 水泵在重新检查、确认背包可全量回收后可拆除。
 - `spherewright_get_action_result` 的 `waitMilliseconds` 最多为 5000。超时仍可能未完成，继续查询原动作 ID。查看完工时的 `builtEntities` 和 `energyObservedAtGameTick` 时刻的 `observedCoreEnergy`。遇到 `outcome_unknown` 保留原回执及 `failureKind`，不要重试写入。
 

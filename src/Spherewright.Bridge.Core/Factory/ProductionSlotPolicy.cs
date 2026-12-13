@@ -8,6 +8,10 @@ public static class ProductionSlotPolicy
     public static bool IsDirection(string direction) =>
         direction is TransferDirections.ProductToPlayer or TransferDirections.PlayerToLabInput;
 
+    public static bool MatchesMachine(FactoryEntitySnapshot current, string? expected) =>
+        !string.IsNullOrEmpty(expected)
+        && (expected == current.StateHash || expected == current.ProductionSlotStateHash);
+
     public static bool Valid(ProductionSlotPlan p)
     {
         if (!IsDirection(p.Direction) || p.EvidenceVersion != 1 || p.EntityId <= 0 || p.ItemId <= 0

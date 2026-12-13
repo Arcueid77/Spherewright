@@ -174,15 +174,16 @@ internal sealed partial class NormalGameActionCoordinator
             new InspectFactoryEntityRequest { PlanetId = request.PlanetId, ObjectId = request.StorageEntityId });
         if (player.Value is null) return GameCallResult<PreparedNormalAction>.Failed(player.Error!);
         if (entity.Value is null) return GameCallResult<PreparedNormalAction>.Failed(entity.Error!);
-        if (player.Value.StateHash != request.ExpectedPlayerStateHash || entity.Value.StateHash != request.ExpectedStorageStateHash)
-            return StalePlan("Use the full current player and machine state hashes.");
+        if (player.Value.StateHash != request.ExpectedPlayerStateHash
+            || !ProductionSlotPolicy.MatchesMachine(entity.Value, request.ExpectedStorageStateHash))
+            return StalePlan("Refresh the full player stateHash and the machine stateHash or productionSlotStateHash.");
         var error = BindProductionSlot(entity.Value, request.Direction, request.ItemId, request.Count, out var binding);
         if (error is not null) return InvalidPlan(error);
         var slot = binding!.Slot;
         var hash = CanonicalStateHash.Combine("production-slot-v1", sessionId, request.PlanetId,
-            player.Value.StateHash, entity.Value.StateHash, binding.ComponentId, PluginJson.Serialize(slot));
+            player.Value.StateHash, request.ExpectedStorageStateHash, binding.ComponentId, PluginJson.Serialize(slot));
         var payload = NormalActionPlanPayload.Transfer(sessionId!, request.PlanetId, hash, player.Value.StateHash,
-            entity.Value.StateHash, slot.EntityId, slot.Direction, slot.ItemId, slot.Count);
+            request.ExpectedStorageStateHash, slot.EntityId, slot.Direction, slot.ItemId, slot.Count);
         payload.ProductionSlot = binding;
         var prepared = AddPreparedPlan(payload, common.Session!, 1,
             "Transfer one exact production slot, preserving recipe, progress, other buffers and all item and proliferator totals.");
@@ -203,7 +204,8 @@ internal sealed partial class NormalGameActionCoordinator
         var entity = _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
             new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.TransferStorageEntityId });
         if (prior is null || player.Value?.StateHash != plan.PlayerStateHash || entity.Value is null
-            || entity.Value.StateHash != plan.TransferStorageStateHash) return Stale("Player or machine changed.");
+            || !ProductionSlotPolicy.MatchesMachine(entity.Value, plan.TransferStorageStateHash))
+            return Stale("Player or machine changed.");
         var error = BindProductionSlot(entity.Value, plan.TransferDirection, plan.TransferItemId, plan.Count, out var current);
         return error is null && current is not null && ReferenceEquals(current.Player, prior.Player)
             && ReferenceEquals(current.Factory, prior.Factory) && ReferenceEquals(current.Package, prior.Package)
@@ -219,7 +221,7 @@ internal sealed partial class NormalGameActionCoordinator
         var p = binding.Slot;
         var target = new InspectFactoryEntityRequest { PlanetId = action.PlanetId, ObjectId = p.EntityId };
         var before = _reader.InspectFactoryEntityOnMainThread(action.SessionId, target).Value;
-        if (before is null || before.StateHash != action.Plan.TransferStorageStateHash)
+        if (before is null || !ProductionSlotPolicy.MatchesMachine(before, action.Plan.TransferStorageStateHash))
             throw new StartCheckException("slot_binding", "Production slot changed before transfer.");
         var component = binding.Pool.GetValue(binding.ComponentId)!;
         var oldPackage = ProductionResetPackage(binding.Package);

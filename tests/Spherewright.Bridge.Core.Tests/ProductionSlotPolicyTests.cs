@@ -1,4 +1,5 @@
 using Spherewright.Bridge.Core.Factory;
+using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Actions;
 using Spherewright.Contracts.Factory;
 using Xunit;
@@ -54,6 +55,60 @@ public sealed class ProductionSlotPolicyTests
             case "duplicate": after.Buffers.Add(after.Buffers[0]); before.Buffers.Add(before.Buffers[0]); break;
         }
         Assert.False(ProductionSlotPolicy.Conserved(p, before, after, Package(p, false), stock));
+    }
+
+    [Fact]
+    public void OnlyAnExplicitSlotHashSurvivesNormalProgressBetweenCalls()
+    {
+        var machine = Machine(Plan(false, false), false);
+        var full = CanonicalStateHash.Factory(machine);
+        var slot = CanonicalStateHash.ProductionSlot(machine, 3);
+        Assert.NotEqual(full, slot);
+        Assert.False(ProductionSlotPolicy.MatchesMachine(machine, null));
+        Assert.False(ProductionSlotPolicy.MatchesMachine(machine, ""));
+        machine.Progress++;
+        machine.StateHash = CanonicalStateHash.Factory(machine);
+        Assert.False(ProductionSlotPolicy.MatchesMachine(machine, slot));
+        machine.ProductionSlotStateHash = CanonicalStateHash.ProductionSlot(machine, 3);
+        Assert.False(ProductionSlotPolicy.MatchesMachine(machine, full));
+        Assert.True(ProductionSlotPolicy.MatchesMachine(machine, machine.StateHash));
+        Assert.True(ProductionSlotPolicy.MatchesMachine(machine, slot));
+        Assert.Equal(43, machine.Progress);
+    }
+
+    [Theory]
+    [InlineData("session")] [InlineData("component")] [InlineData("model")] [InlineData("rotation")]
+    [InlineData("working")] [InlineData("duration")] [InlineData("network")] [InlineData("connection")]
+    [InlineData("recipe")] [InlineData("mode")] [InlineData("output")] [InlineData("other")]
+    [InlineData("inc")] [InlineData("units")] [InlineData("acceleration")] [InlineData("object")]
+    public void SlotBindingStillRejectsChangedMachineOrInventory(string change)
+    {
+        var machine = Machine(Plan(false, false), false);
+        machine.Stack = new() { StateHash = "production" };
+        var slot = CanonicalStateHash.ProductionSlot(machine, 3);
+        var component = 3;
+        switch (change)
+        {
+            case "session": machine.SessionId = "other"; break;
+            case "component": component++; break;
+            case "model": machine.ModelIndex = 11; break;
+            case "rotation": machine.Rotation.X = 0.25f; break;
+            case "working": machine.IsWorking = false; break;
+            case "duration": machine.ProgressRequired++; break;
+            case "network": machine.PowerNetworkId = 4; break;
+            case "connection": machine.Connections.Add(new() { OtherObjectId = 10 }); break;
+            case "recipe": machine.RecipeId++; break;
+            case "mode": machine.Stack.StateHash = "research"; break;
+            case "output": machine.Buffers[0].Count++; break;
+            case "other": machine.Buffers[1].Count++; break;
+            case "inc": machine.Buffers[1].Inc++; break;
+            case "units": machine.Buffers[1].UnitsPerItem = 3600; break;
+            case "acceleration": machine.ForceAccelerationMode = true; break;
+            case "object": machine.ObjectId++; break;
+        }
+        machine.StateHash = CanonicalStateHash.Factory(machine);
+        machine.ProductionSlotStateHash = CanonicalStateHash.ProductionSlot(machine, component);
+        Assert.False(ProductionSlotPolicy.MatchesMachine(machine, slot));
     }
 
     [Fact]
