@@ -210,6 +210,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             UserConfirmationRequired = payload.RequiresConfirmation,
             SourceGameVersion = ticket.GameVersion,
             TargetGameVersion = _tickets.CurrentGameVersion,
+            TrialGameVersion = _tickets.Admission.IsTrial ? _tickets.CurrentGameVersion : null,
             ConfirmationPrompt = (payload.RemoteEvidence?.RenamedLastExitIdentityRestoration == true
                 ? "The exact fixed LastExit was normally saved under a different name. Its full-file hash, Native world-creation identity and current tick match the selected owned world; after the exact native load, the original managed name is restored in memory before adoption. The user-named save and original action outcome remain unchanged. " : string.Empty)
                 + (payload.Request.SurfaceRecoveryTarget is { } surfaceTarget
@@ -247,7 +248,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 : payload.HomePrimaryDiscard
                 ? $"Load the latest protected Home primary at tick {payload.MinimumGameTick} and start a fresh ordinary owned session after discarding {payload.SavedOpenKnownProgressTick - payload.MinimumGameTick} observed ticks. Confirm only the owner's exact discard and continuation grant. The original quarantined action and all travel records are retained."
                 : payload.VersionChangedPrimary ? OwnedWorldPrimaryMigrationPolicy.ConfirmationPromptFor(ticket.GameVersion, _tickets.CurrentGameVersion)
-                : payload.FixedAutosaveRecovery ? OwnedWorldAutosaveRecoveryPolicy.ConfirmationPromptFor(payload.Request.RecoveryMode)
+                : payload.FixedAutosaveRecovery ? OwnedWorldAutosaveRecoveryPolicy.ConfirmationPromptFor(payload.Request.RecoveryMode,
+                    _tickets.Admission.IsTrial ? _tickets.CurrentGameVersion : null)
                 : payload.Reauthorizing ? OwnedWorldReauthorizationPolicy.ConfirmationPrompt : string.Empty),
             ConfirmationDigest = payload.RequiresConfirmation ? payload.Fingerprint : string.Empty,
             CommitAllowedNow = blockers.Count == 0,
@@ -476,7 +478,9 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 payload.RemoteContinuation ? action.ActionId : null, payload.ResumeSource, recoveryAuthorization,
                 payload.SavedWorldOpenOnly, payload.SavedWorldOpenOnly ? action.ActionId : null,
                 payload.SavedWorldOpenOnly ? payload.SavedOpenKnownProgressTick : (long?)null, payload.ExactLastExitOpen,
-                homePrimaryDiscard: payload.HomePrimaryDiscard);
+                homePrimaryDiscard: payload.HomePrimaryDiscard,
+                trialRestart: _tickets.Admission.IsTrial && payload.Request.RecoveryMode == OwnedWorldResumeModes.Default
+                    && !payload.RemoteContinuation);
             sourceLease = null; // Tracker owns the lease through adoption/Journal confirmation.
             journalLease = null;
             primaryLease = null;
@@ -765,8 +769,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
             { rejection = "Another source game is running; exact LastExit opening requires one writer and an idle menu."; return false; }
             try
             {
-                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName);
-                primaryLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName);
+                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName, _tickets.Admission);
+                primaryLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
                 var known = Math.Max(ticket.MinimumGameTick,Math.Max(ticket.ObservedProgressGameTickFloor ?? 0,primaryLease.Prefix.GameTick));
                 rejection = OwnedLastExitOpenPolicy.ValidateCandidate(request,known,_tickets.CurrentGameVersion,lease.Prefix) ?? string.Empty;
                 if (rejection.Length != 0) { lease.Dispose();lease=null;primaryLease.Dispose();primaryLease=null;return false; }
@@ -775,7 +779,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 return true;
             }
             catch(Exception exception)
-            { lease?.Dispose();lease=null;primaryLease?.Dispose();primaryLease=null;rejection="exact_lastexit_open_full_evidence_unavailable:"+exception.GetType().Name;return false; }
+            { lease?.Dispose();lease=null;primaryLease?.Dispose();primaryLease=null;rejection="exact_lastexit_open_full_evidence_unavailable:"+OwnedSavePrefixReader.FailureReason(exception);return false; }
         }
         if (request.RecoveryMode == OwnedWorldResumeModes.AuthorizeFailedLandingLastExit)
             return TryResolveFailedLandingPayload(ticket, request, provenance, out payload, out lease, out primaryLease, out rejection);
@@ -794,13 +798,13 @@ internal sealed partial class OwnedWorldResumeCoordinator
             { rejection = "Home recovery requires the stopped quarantined owner and no open travel or checkpoint operation."; return false; }
             try
             {
-                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName);
+                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
                 var lastExitPath = GameSave.SavePath(GameSave.LastExit);
                 if (File.Exists(lastExitPath))
                 {
                     using var prefixStream = new FileStream(lastExitPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    var prefix = OwnedSavePrefixReader.Read(prefixStream, ticket.OwnedSaveName);
-                    if (prefix.MatchesExpectedIdentity) primaryLease = OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName);
+                    var prefix = OwnedSavePrefixReader.Read(prefixStream, ticket.OwnedSaveName, _tickets.Admission);
+                    if (prefix.MatchesExpectedIdentity) primaryLease = OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName, _tickets.Admission);
                 }
                 var knownProgress = Math.Max(ticket.MinimumGameTick, primaryLease?.Prefix.GameTick ?? 0);
                 if (homeDiscard)
@@ -821,7 +825,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 return true;
             }
             catch (Exception exception)
-            { lease?.Dispose(); lease = null; primaryLease?.Dispose(); primaryLease = null; rejection = "saved_primary_open_full_evidence_unavailable:" + exception.GetType().Name; return false; }
+            { lease?.Dispose(); lease = null; primaryLease?.Dispose(); primaryLease = null; rejection = "saved_primary_open_full_evidence_unavailable:" + OwnedSavePrefixReader.FailureReason(exception); return false; }
         }
         var hasRecoveryWindow = request.RecoveryDeadlineUtc.HasValue || !string.IsNullOrEmpty(request.RecoveryScope)
             || request.MaximumChargeGameTicks != 0 || request.MaximumChargeWallSeconds != 0d;
@@ -844,8 +848,10 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 RemoteResumeCredentialLease? credentialLease = null;
                 try
                 {
-                    lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName);
-                    primaryLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName);
+                    lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName, _tickets.Admission);
+                    primaryLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
+                    if (_tickets.Admission.IsTrial && !ValidateTrialRestart(ticket, source, lease, out rejection))
+                        return false;
                     remoteJournal = _tickets.OpenRemoteResumeJournalLease(ticket, out var journalFingerprint,
                         failedRemoteReauthorization || completedRemoteContinuation || legacyLocalMoveUnknown);
                     string credentialFingerprint;
@@ -887,7 +893,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
                     return true;
                 }
                 catch (Exception exception)
-                { rejection = "remote_resume_full_evidence_unavailable:" + exception.GetType().Name; return false; }
+                { rejection = "remote_resume_full_evidence_unavailable:" + OwnedSavePrefixReader.FailureReason(exception); return false; }
                 finally
                 {
                     remoteEvidence?.Dispose(); remoteJournal?.Dispose(); priorConsumedProof?.Dispose(); credentialLease?.Dispose();
@@ -899,7 +905,23 @@ internal sealed partial class OwnedWorldResumeCoordinator
             if (legacyLocalMoveUnknown) { rejection = "legacy_local_move_active_quarantined_remote_last_exit_required"; return false; }
             if (hasRecoveryWindow) { rejection = "remote_resume_recovery_window_quarantined_remote_only"; return false; }
             if (hasPriorFailedProof) { rejection = "remote_resume_prior_failed_quarantined_remote_only"; return false; }
-            payload = new OwnedWorldResumePlanPayload(ticket, source, request, null, provenance, _sessions.Revision);
+            if (_tickets.Admission.IsTrial)
+            {
+                try
+                {
+                    lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ResolveNativeResumeSource(source, ticket.OwnedSaveName)),
+                        ticket.OwnedSaveName, _tickets.Admission);
+                    if (!ValidateTrialRestart(ticket, source, lease, out rejection))
+                    { lease.Dispose(); lease = null; return false; }
+                }
+                catch (Exception error)
+                {
+                    lease?.Dispose(); lease = null;
+                    rejection = "Trial restart source verification failed. " + OwnedSavePrefixReader.FailureReason(error);
+                    return false;
+                }
+            }
+            payload = new OwnedWorldResumePlanPayload(ticket, source, request, lease, provenance, _sessions.Revision);
             return true;
         }
         if (IsLiveDspProcess(ticket.SourceProcessId))
@@ -923,10 +945,10 @@ internal sealed partial class OwnedWorldResumeCoordinator
                     rejection = "Fixed AutoSave0 recovery requires the recorded and current game versions to match.";
                     return false;
                 }
-                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.AutoSave0), ticket.OwnedSaveName);
+                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.AutoSave0), ticket.OwnedSaveName, _tickets.Admission);
                 // The eventual overwrite target must itself be the exact original
                 // owned primary, not merely a filename or an unreadable header.
-                primaryLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName);
+                primaryLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
                 if (primaryLease.Prefix.GameVersion != ticket.GameVersion || !primaryLease.Prefix.Peaceful)
                     throw new InvalidDataException("The protected primary changed native version or peaceful state.");
                 rejection = OwnedWorldAutosaveRecoveryPolicy.ValidateCandidate(request, ticket.MinimumGameTick,
@@ -947,7 +969,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             if (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeExpiredPrimary
                 || request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeVersionChangedPrimary)
             {
-                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName);
+                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
                 rejection = (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeVersionChangedPrimary
                     ? OwnedWorldPrimaryMigrationPolicy.ValidateCandidate(ticket.MinimumGameTick,
                         ticket.GameVersion, _tickets.CurrentGameVersion, lease.Prefix)
@@ -963,8 +985,16 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 lease = null;
                 return false;
             }
-            lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName);
-            TryReadSaveEvidence(ticket.OwnedSaveName, out _, out var primaryTick);
+            lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName, _tickets.Admission);
+            long? primaryTick;
+            if (_tickets.Admission.IsTrial)
+            {
+                using var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName),
+                    ticket.OwnedSaveName, _tickets.Admission);
+                if (!primary.Prefix.Peaceful) throw new InvalidDataException("The existing primary must be peaceful.");
+                primaryTick = primary.Prefix.GameTick;
+            }
+            else TryReadSaveEvidence(ticket.OwnedSaveName, out _, out primaryTick);
             rejection = OwnedWorldRecoveryPolicy.ValidateCandidate(request,
                 string.IsNullOrWhiteSpace(ticket.QuarantineActionId), ticket.GameplayJournalCheckpoint is not null,
                 ticket.MinimumGameTick, ticket.IssuedAtUtc, ticket.GameVersion,
@@ -980,7 +1010,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             || exception is NotSupportedException || exception is System.Security.SecurityException
             || exception is System.Security.Cryptography.CryptographicException)
         {
-            rejection = $"The exact recovery source could not prove bounded protected evidence ({exception.GetType().Name}).";
+            rejection = $"The exact recovery source could not prove bounded protected evidence ({OwnedSavePrefixReader.FailureReason(exception)}).";
         }
         lease?.Dispose();
         lease = null;
@@ -989,7 +1019,29 @@ internal sealed partial class OwnedWorldResumeCoordinator
         return false;
     }
 
-    private static bool TryResolveResumeSource(
+    // The legacy default uses only a native header on researched builds. A
+    // trial must bind the entire selected file at prepare and again at commit,
+    // preserving the source selector's progress and freshness constraints.
+    private static bool ValidateTrialRestart(OwnedWorldResumeTicket ticket, OwnedWorldResumeSourceKind source,
+        OwnedSaveRecoveryLease lease, out string rejection)
+    {
+        var lastExit = source == OwnedWorldResumeSourceKind.LastExit;
+        var selected = OwnedWorldResumeSourceSelector.Select(!string.IsNullOrWhiteSpace(ticket.QuarantineActionId),
+            ticket.MinimumGameTick, ticket.IssuedAtUtc,
+            lastExit ? lease.WrittenAtUtc : null, lastExit ? lease.Prefix.GameTick : null,
+            lastExit ? null : lease.WrittenAtUtc, lastExit ? null : lease.Prefix.GameTick, TimeSpan.FromSeconds(2));
+        GameSave.ReadHeader(ResolveNativeResumeSource(source, ticket.OwnedSaveName), false, out var header);
+        if (ticket.GameplayJournalCheckpoint is null || selected != source || !lease.Prefix.Peaceful
+            || lease.Prefix.GameVersion != ticket.GameVersion || header?.gameTick != lease.Prefix.GameTick)
+        {
+            rejection = "Trial restart needs the original Journal, matching peaceful version, fresh file and exact native tick.";
+            return false;
+        }
+        rejection = string.Empty;
+        return true;
+    }
+
+    private bool TryResolveResumeSource(
         OwnedWorldResumeTicket ticket,
         out OwnedWorldResumeSourceKind resumeSource,
         out string rejection)
@@ -1000,6 +1052,15 @@ internal sealed partial class OwnedWorldResumeCoordinator
         {
             rejection = "The source DSP process is still running; no restart source can yet prove a completed shutdown.";
             return false;
+        }
+
+        if (_tickets.Admission.IsTrial)
+        {
+            // No speculative ReadHeader on an unknown layout or unrelated slot.
+            // ValidateTrialRestart checks the selected lease before any dispatch.
+            resumeSource = string.IsNullOrWhiteSpace(ticket.QuarantineActionId)
+                ? OwnedWorldResumeSourceKind.OwnedPrimary : OwnedWorldResumeSourceKind.LastExit;
+            return true;
         }
 
         TryReadSaveEvidence(GameSave.LastExit, out var lastExitWrittenAt, out var lastExitGameTick);
@@ -1048,14 +1109,14 @@ internal sealed partial class OwnedWorldResumeCoordinator
             var primaryPath = GameSave.SavePath(ticket.OwnedSaveName);
             if (request.RestoreRenamedLastExitIdentity && (File.GetAttributes(primaryPath) & FileAttributes.ReparsePoint) != 0)
             { rejection = "remote_primary_renamed_primary_not_regular"; return false; }
-            source = OwnedSaveRecoveryLease.Open(primaryPath, ticket.OwnedSaveName);
-            primary = OwnedSaveRecoveryLease.Open(primaryPath, ticket.OwnedSaveName);
+            source = OwnedSaveRecoveryLease.Open(primaryPath, ticket.OwnedSaveName, _tickets.Admission);
+            primary = OwnedSaveRecoveryLease.Open(primaryPath, ticket.OwnedSaveName, _tickets.Admission);
             var lastExitPath = GameSave.SavePath(GameSave.LastExit);
             if (request.RestoreRenamedLastExitIdentity)
             {
                 if (!File.Exists(lastExitPath))
                 { rejection = "remote_primary_renamed_last_exit_missing"; return false; }
-                progress = OwnedSaveRecoveryLease.OpenForRenamedLastExit(lastExitPath, ticket.OwnedSaveName);
+                progress = OwnedSaveRecoveryLease.OpenForRenamedLastExit(lastExitPath, ticket.OwnedSaveName, _tickets.Admission);
                 if (progress.Prefix.MatchesExpectedIdentity || !progress.IsBoundToIdentity(ticket.OwnedSaveName)
                     || progress.ContentFingerprint != request.ExpectedRenamedLastExitContentHash
                     || progress.Prefix.GameTick != request.SurfaceRecoveryExpectedSourceGameTick
@@ -1066,8 +1127,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
             else if (File.Exists(lastExitPath))
             {
                 using var prefix = new FileStream(lastExitPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                if (OwnedSavePrefixReader.Read(prefix, ticket.OwnedSaveName).MatchesExpectedIdentity)
-                    progress = OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName);
+                if (OwnedSavePrefixReader.Read(prefix, ticket.OwnedSaveName, _tickets.Admission).MatchesExpectedIdentity)
+                    progress = OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName, _tickets.Admission);
             }
             var knownProgress = Math.Max(ticket.MinimumGameTick, progress?.Prefix.GameTick ?? 0);
             if(request.AcceptUnstoredProgressLoss && request.MinimumRecoveryGameTick is { } disclosed)
@@ -1084,8 +1145,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
             {
                 source.Dispose();
                 source = request.RestoreRenamedLastExitIdentity
-                    ? OwnedSaveRecoveryLease.OpenForRenamedLastExit(lastExitPath, ticket.OwnedSaveName)
-                    : OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName);
+                    ? OwnedSaveRecoveryLease.OpenForRenamedLastExit(lastExitPath, ticket.OwnedSaveName, _tickets.Admission)
+                    : OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName, _tickets.Admission);
                 sourceKind = OwnedWorldResumeSourceKind.LastExit;
             }
             journal = _tickets.OpenReauthorizationJournalLease(ticket, provenance, savedWorldOpenOnly: true);
@@ -1102,7 +1163,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
         }
         catch (Exception exception)
         {
-            rejection = "remote_primary_full_evidence_unavailable:" + exception.GetType().Name;
+            rejection = "remote_primary_full_evidence_unavailable:" + OwnedSavePrefixReader.FailureReason(exception);
             _sessions.RecordRemotePrimarySourceFailure(rejection, "complete_primary_source_and_journal_leases", exception.GetType().Name);
             return false;
         }

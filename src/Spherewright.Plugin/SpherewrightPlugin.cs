@@ -36,7 +36,7 @@ public sealed class SpherewrightPlugin : BaseUnityPlugin
                     ?? throw new InvalidOperationException("Spherewright assembly directory is unavailable."),
                 Paths.BepInExRootPath);
             var configuration = SpherewrightConfiguration.Load(Config);
-            _host = SpherewrightBridgeHost.Create(configuration, Logger, PluginVersion);
+            _host = new SpherewrightBridgeHost(configuration, Logger, PluginVersion);
             Logger.LogInfo($"Spherewright writes configured: {(configuration.AllowWrites ? "enabled" : "disabled")}");
             Logger.LogInfo($"Spherewright user-save import configured: {(configuration.AllowUserSaveImport ? "enabled" : "disabled")}");
 

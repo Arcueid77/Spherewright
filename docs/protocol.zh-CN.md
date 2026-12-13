@@ -3,7 +3,9 @@
 
 [English](protocol.md) | [简体中文](protocol.zh-CN.md)
 
-在受支持的 `0.10.35.29151` 原生版本及自有世界中，`get_session_state.performance` 于主线程复制游戏平滑后的当前和平均帧率、更新率、配置的 FPS 目标及垂直同步设置。其他版本、非自有世界、菜单会话或尚无正有限速率时返回 `null`；其他不可用速率也为 `null`。启用垂直同步时，配置的 FPS 目标不一定实际生效。这些计数在暂停时可能滞后，不代表完整选址帧耗或实际产量，也不会改变游戏设置或时间；游戏 tick 和墙钟应另行比较。
+支持试跑的开发构建通过已认证的 `spherewright_get_status` 返回 `gameVersionStatus`（`supported`、`blocked` 或 `trial`）和可选的 `compatibilityNotice`。旧版插件可能不含这两个字段。未批准时游戏请求在分派前返回 `UNSUPPORTED_GAME_VERSION`，缺少必要接口可返回 `BRIDGE_NOT_READY`。状态查询只读。符合试跑条件时，`trialPrompt` 要求 Agent 主动询问并等待用户明确同意。`spherewright_decide_game_version_trial` 使用 `gameVersion`、`decision`（`approve` 或 `revoke`）、`trialDecisionToken`、`userConfirmedInConversation=true`。[批准和撤销](release-installation.zh-CN.md#手动批准新版-dsp-试跑)即时生效。一次性令牌绑定当前插件进程、精确版本和决定方向，十分钟后失效（`trialDecisionExpiresAtUtc`）。用户拒绝或未回答就停止。
+
+在受支持的 `0.10.35.29151` 或已批准且具备所需接口的精确试跑版本中，进入自有世界后，`get_session_state.performance` 于主线程复制游戏平滑后的当前和平均帧率、更新率、配置的 FPS 目标及垂直同步设置。接口不可用时可返回 `performanceWarning` 并停发可用于写入的配置哈希。其他版本、非自有世界、菜单会话或尚无正有限速率时返回 `null`；其他不可用速率也为 `null`。启用垂直同步时，配置的 FPS 目标不一定实际生效。这些计数在暂停时可能滞后，不代表完整选址帧耗或实际产量，也不会改变游戏设置或时间；游戏 tick 和墙钟应另行比较。
 
 可逆的 `enable-session-vsync` 和 `disable-session-vsync` 配置模式绑定新鲜的 `performance.configurationStateHash`、当前自有会话和本地星球。设 `entityId=0`、`recipeId=0`，其他模式参数保持默认；核对准确的 `plannedSessionVSyncEnabled` 回显，再只提交一次令牌。这两种模式只更改当前游戏进程的原生控制器标志，不写入保存的玩家选项、配置 FPS 目标或模拟时间。原生控制器在后续帧应用设置；须读取原动作终态与新鲜性能状态，再分别测量帧率和实际 tick 吞吐。读取其他存档前应恢复原先观察到的标志；重新启动游戏会重新应用玩家持久选项。
 
@@ -20,7 +22,7 @@ Lab 从原始启动请求计时，直到首笔真实游戏操作。2026-11-16 �
 新出航预览还可选填 `plannedSurfaceWorkGameTicks`，范围为 0 至 5184000。它加入受保护旅程总时长，原去程及返程飞行上限不变；该值绑定航线哈希并在旅程记录中保持不可变，返航不能追加。未显式设置墙钟时，按现场工作量推导不超过 24 小时的有限时钟。填 0 保留旧航线哈希及存档记录形状；这只是时间预算，不会推进游戏，也不提供能源、物品或施工。 非零现场时长写入活动旅程后，需要匹配或更新的运行版本；只支持 108000 tick 的旧版本可能拒绝该记录，因此旅程关闭前保留匹配运行文件及完整备份。
 
 
-0.7 开发线在 DSP `0.10.35.29151` 上使用 Bridge 协议 `1`。MCP 服务注册 76 个工具和 1 份 Markdown 指南资源。已发布的 0.6.0 说明保留该版本的发行记录。 [0.6.0 发行说明](release-notes/v0.6.0.zh-CN.md) · [安全模型](safety-model.zh-CN.md) · [Agent 指南](agent-playbook.zh-CN.md)
+0.7 开发线在 DSP `0.10.35.29151` 上使用 Bridge 协议 `1`。MCP 服务注册 77 个工具和 1 份 Markdown 指南资源。已发布的 0.6.0 说明保留该版本的发行记录。 [0.6.0 发行说明](release-notes/v0.6.0.zh-CN.md) · [安全模型](safety-model.zh-CN.md) · [Agent 指南](agent-playbook.zh-CN.md)
 
 晋升 1.0.0 前，从最后一个通过验收的 0.7.x 归档和拟晋升的 1.0.0 归档分别采集 MCP 初始化、完整工具和资源目录及各资源内容，并比较两边的公共 Contracts 程序集。比较器先核对两端的源码戳、预期版本和证据 SHA-256，再对产品版本字段作归一化。其余初始化字段、工具和资源信息、公共契约类型及常量须零差异。行为兼容、存档与迁移另行验证。 [公共接口比较器](../scripts/compare-public-interface.ps1)
 

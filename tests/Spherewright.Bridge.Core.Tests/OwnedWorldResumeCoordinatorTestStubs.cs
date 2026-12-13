@@ -18,23 +18,25 @@ internal static partial class GameSave
     internal const string LastExit = "_lastexit_";
     internal const string AutoSave0 = "_autosave_0";
     internal static string Root = string.Empty;
-    internal static string SavePath(string name) => Path.Combine(Root, name + ".dsv");
-    internal static void ReadHeader(string name, bool unused, out Header? header)
+    public static string SavePath(string name) => Path.Combine(Root, name + ".dsv");
+    public static void ReadHeader(string name, bool unused, out GameSaveHeader? header)
     {
         using var stream = File.OpenRead(SavePath(name));
         using var reader = new BinaryReader(stream);
-        stream.Position = 36;
-        header = new Header { gameTick = reader.ReadInt64() };
+        stream.Position = 14;
+        stream.Position = reader.ReadInt32() == 8 ? 37 : 36;
+        header = new GameSaveHeader { gameTick = reader.ReadInt64() };
     }
-    internal sealed class Header { internal long gameTick; }
 }
+
+internal sealed class GameSaveHeader { internal long gameTick; }
 
 internal static partial class DSPGame
 {
     internal static int LoadCalls;
     internal static string? LoadedName;
     internal static Action? BeforeLoad;
-    internal static void StartGame(string name)
+    public static void StartGame(string name)
     {
         DispatchCalls++;
         BeforeLoad?.Invoke();
@@ -130,7 +132,7 @@ internal sealed partial class GameSessionTracker : IDisposable
         VoyagerRecoveryAuthorization? recoveryAuthorization = null,
         bool savedWorldOpenOnly = false, string? savedWorldOpenActionId = null,
         long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
-        bool homePrimaryDiscard = false)
+        bool homePrimaryDiscard = false, bool trialRestart = false)
     {
         if (FailBeforeRemoteLeaseHandoffForTest) throw new InvalidOperationException("synthetic_pre_dispatch_failure");
         if (homePrimaryDiscard && (!CanResumeHomePrimaryAfterDiscard(ticket) || sourceLease is null

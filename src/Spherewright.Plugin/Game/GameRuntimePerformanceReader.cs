@@ -4,21 +4,36 @@ using Spherewright.Contracts.Sessions;
 
 namespace Spherewright.Plugin.Game;
 
-// Main-thread, read-only copy of the FPSController values in the exact
-// supported native build. The game's smoothed counters can lag during pauses
+// Main-thread, read-only copy of the FPSController values on supported builds
+// or a locally admitted trial. The game's smoothed counters can lag during pauses
 // and are not a wall-clock throughput or whole-frame acceptance measurement.
 internal static class GameRuntimePerformanceReader
 {
-    public static SessionPerformanceSnapshot? Capture(string nativeVersion, string? sessionId, int? planetId)
+    public static SessionPerformanceSnapshot? Capture(string nativeVersion, string? sessionId, int? planetId,
+        GameVersionAdmission? admission = null) => Capture(nativeVersion, sessionId, planetId, admission, out _);
+
+    public static SessionPerformanceSnapshot? Capture(string nativeVersion, string? sessionId, int? planetId,
+        GameVersionAdmission? admission, out string? unavailableReason)
     {
-        if (!string.Equals(nativeVersion, OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion, StringComparison.Ordinal))
+        unavailableReason = null;
+        if (nativeVersion != OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion
+            && !(admission?.IsTrial == true && admission.GameVersion == nativeVersion))
             return null;
         try
         {
-            return CaptureCurrentNative(nativeVersion, sessionId, planetId);
+            var sample = CaptureCurrentNative(nativeVersion, sessionId, planetId);
+            if (sample is not null && admission?.IsTrial == true
+                && typeof(FPSController).GetField("vSync") is not { IsStatic: true, IsInitOnly: false, IsLiteral: false })
+            {
+                sample.ConfigurationStateHash = null;
+                sample.ConfigurationStateHashVersion = null;
+                unavailableReason = "FPSController.vSync cannot be confirmed writable. Session vSync changes are blocked.";
+            }
+            return sample;
         }
         catch (Exception exception) when (exception is MissingMemberException || exception is TypeLoadException)
         {
+            unavailableReason = "DSP performance interface unavailable. " + exception.Message;
             return null;
         }
     }

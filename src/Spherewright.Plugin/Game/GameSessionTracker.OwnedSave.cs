@@ -8,6 +8,11 @@ internal sealed partial class GameSessionTracker
     public bool TrySaveOwnedWorldNowOnMainThread(out string? error, PausedOwnedSaveBinding? preservation = null)
     {
         error = null;
+        if (!_writesConfigured && _flightCheckpoints.Admission.IsTrial)
+        {
+            error = "Trial approval does not enable Safety.AllowWrites.";
+            return false;
+        }
         if (preservation is not null && !ValidatePausedOwnedSave(preservation, out error)) return false;
         if (preservation is null && !RemoteResumeAllowsPrimaryResave())
         { error = "remote_resume_strict_idle_admission_pending_or_unproved"; return false; }
@@ -50,7 +55,7 @@ internal sealed partial class GameSessionTracker
                 var path = GameSave.SavePath(_ownedSaveName);
                 if (File.Exists(path))
                 {
-                    using var existing = OwnedSaveRecoveryLease.Open(path, _ownedSaveName!);
+                    using var existing = OwnedSaveRecoveryLease.Open(path, _ownedSaveName!, _flightCheckpoints.Admission);
                     if (existing.Prefix.GameTick > preservation.GameTick)
                     {
                         saveEvidence?.Require(failedPredicate, false);
@@ -61,7 +66,9 @@ internal sealed partial class GameSessionTracker
             }
             failedPredicate = "native_save_returned_true";
             GameMain.gameName = _ownedSaveName;
-            nativeReturned = GameSave.SaveCurrentGame(_ownedSaveName);
+            nativeReturned = _flightCheckpoints.Admission.IsTrial
+                ? TrialSave.Save(_flightCheckpoints.Admission, _ownedSaveName!, _ownedSaveName!, replaceOwnedPrimary: true, out _)
+                : GameSave.SaveCurrentGame(_ownedSaveName);
             saveEvidence?.Require("native_save_returned_true", nativeReturned);
             if (nativeReturned != true)
             {
@@ -78,7 +85,7 @@ internal sealed partial class GameSessionTracker
             failedPredicate = "native_save_complete_prefix";
             using (var savedStream = new FileStream(GameSave.SavePath(_ownedSaveName), FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                var savedPrefix = OwnedSavePrefixReader.Read(savedStream, _ownedSaveName!);
+                var savedPrefix = OwnedSavePrefixReader.Read(savedStream, _ownedSaveName!, _flightCheckpoints.Admission);
                 saveEvidence?.Require("native_save_complete_prefix", true);
                 saveEvidence?.Number("native_file_tick", savedPrefix.GameTick);
                 bool Required(string name, bool value)
@@ -95,7 +102,7 @@ internal sealed partial class GameSessionTracker
             if (preservation is not null)
             {
                 failedPredicate = "native_save_complete_file_hash";
-                using var complete = OwnedSaveRecoveryLease.Open(GameSave.SavePath(_ownedSaveName), _ownedSaveName!);
+                using var complete = OwnedSaveRecoveryLease.Open(GameSave.SavePath(_ownedSaveName), _ownedSaveName!, _flightCheckpoints.Admission);
                 saveEvidence?.Require("native_save_complete_file_hash", true);
                 failedPredicate = "native_save_bound_progress_and_quarantine";
                 if (complete.Prefix.GameTick != preservation.GameTick || complete.Prefix.GameTick != GameMain.gameTick
@@ -167,7 +174,7 @@ internal sealed partial class GameSessionTracker
                 saveEvidence!.Require(failedPredicate, null);
             RetainSaveFailure(failedPredicate, exception.GetType().Name);
             _ownedSaveState = OwnedSaveStates.SaveFailed;
-            _ownedSaveError = exception.GetType().Name;
+            _ownedSaveError = TrialSave.FailureReason(exception);
             error = _ownedSaveError;
             _logger.LogError($"Spherewright owned-world save failed ({_ownedSaveError})");
             return false;

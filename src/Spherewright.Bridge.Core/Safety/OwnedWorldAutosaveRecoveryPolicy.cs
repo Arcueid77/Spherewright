@@ -58,6 +58,15 @@ public static class OwnedWorldAutosaveRecoveryPolicy
         _ => throw new ArgumentException("Unsupported fixed AutoSave0 mode.", nameof(mode)),
     };
 
+    public static string ConfirmationPromptFor(string mode, string? trialVersion)
+    {
+        var prompt = ConfirmationPromptFor(mode);
+        if (trialVersion is null) return prompt;
+        return $"DSP {trialVersion} is an unverified trial. "
+            + prompt.Replace("same supported native version", "same approved trial version")
+                .Replace("the supported version", "the approved trial version");
+    }
+
     public static string? ValidateRequest(PrepareOwnedWorldResumeRequest request)
     {
         if (request.UserConfirmedInConversation)
@@ -78,9 +87,9 @@ public static class OwnedWorldAutosaveRecoveryPolicy
         var invalid = ValidateRequest(request);
         if (invalid is not null) return invalid;
 
-        if (!IsSupportedSameVersion(sourceGameVersion, currentGameVersion)
+        if (!IsAdmittedSameVersion(sourceGameVersion, currentGameVersion, evidence.Trial ? evidence.GameVersion : null)
             || !string.Equals(evidence.GameVersion, currentGameVersion, StringComparison.Ordinal))
-            return "Fixed-AutoSave0 recovery requires matching supported source, runtime and candidate game versions; migration is unavailable.";
+            return "Fixed-AutoSave0 recovery requires the same admitted source, runtime and candidate game version. Migration is unavailable.";
         if (!evidence.MatchesExpectedIdentity || !evidence.Peaceful)
             return "Fixed-AutoSave0 recovery requires complete owned identity and peaceful evidence.";
         if (request.MinimumRecoveryGameTick < ticketMinimumGameTick
@@ -109,11 +118,13 @@ public static class OwnedWorldAutosaveRecoveryPolicy
         && plan.MinimumGameTick == expected
         && plan.UserConfirmationRequired
         && !plan.CommitAllowedNow
-        && plan.ConfirmationPrompt == ConfirmationPromptFor(request.RecoveryMode)
+        && plan.ConfirmationPrompt == ConfirmationPromptFor(request.RecoveryMode, plan.TrialGameVersion)
         && !string.IsNullOrWhiteSpace(plan.ConfirmationDigest)
-        && IsSupportedSameVersion(plan.SourceGameVersion, plan.TargetGameVersion);
+        && IsAdmittedSameVersion(plan.SourceGameVersion, plan.TargetGameVersion, plan.TrialGameVersion);
 
-    private static bool IsSupportedSameVersion(string sourceGameVersion, string currentGameVersion) =>
+    private static bool IsAdmittedSameVersion(string sourceGameVersion, string currentGameVersion, string? trialGameVersion) =>
         string.Equals(sourceGameVersion, currentGameVersion, StringComparison.Ordinal)
-        && OwnedWorldVersionCompatibilityPolicy.IsResearchedTarget(currentGameVersion);
+        && (trialGameVersion is null
+            ? OwnedWorldVersionCompatibilityPolicy.IsResearchedTarget(currentGameVersion)
+            : trialGameVersion == currentGameVersion && GameVersionAdmission.IsTrialCandidate(currentGameVersion));
 }

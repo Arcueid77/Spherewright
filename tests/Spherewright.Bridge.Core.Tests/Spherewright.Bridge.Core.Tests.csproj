@@ -6,6 +6,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\..\src\Spherewright.Plugin\Game\OverseerLogisticsProgressStore.cs" Link="PluginGame\OverseerLogisticsProgressStore.cs" />
+    <Compile Include="..\..\src\Spherewright.Plugin\Game\TrialSave.cs" Link="PluginGame\TrialSave.cs" />
+    <Compile Include="..\..\src\Spherewright.Plugin\Hosting\BridgeStatusSnapshotProvider.cs" Link="PluginHosting\BridgeStatusSnapshotProvider.cs" />
+    <Compile Include="..\..\src\Spherewright.Plugin\Game\GameVersionSnapshotProvider.cs" Link="PluginGame\GameVersionSnapshotProvider.cs" />
+    <Compile Include="..\..\src\Spherewright.Plugin\Hosting\NativeCompatibility.cs" Link="PluginHosting\NativeCompatibility.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\Game\GameRuntimePerformanceReader.cs" Link="PluginGame\GameRuntimePerformanceReader.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\Game\NativeResourceCursorContext.cs" Link="PluginGame\NativeResourceCursorContext.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\Game\GameStateReader.DysonSwarmOrbits.cs" Link="PluginGame\GameStateReader.DysonSwarmOrbits.cs" />

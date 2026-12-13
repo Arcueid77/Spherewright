@@ -67,6 +67,11 @@ internal sealed class NamedPipeBridgeClient : IBridgeClient
         string sessionId, GetFoundryPlanRequest request, CancellationToken cancellationToken) =>
         CallAsync<GetFoundryPlanRequest, FoundryPlanSnapshot>(BridgeMethods.GetFoundryPlan, sessionId, request, cancellationToken);
 
+    public Task<BridgeCallResult<BridgeStatus>> DecideGameVersionTrialAsync(
+        GameVersionTrialRequest request, CancellationToken cancellationToken) =>
+        CallAsync<GameVersionTrialRequest, BridgeStatus>(
+            BridgeMethods.DecideGameVersionTrial, null, request, cancellationToken);
+
     public async Task<BridgeCallResult<SessionState>> GetSessionStateAsync(CancellationToken cancellationToken)
     {
         return await CallAsync<EmptyPayload, SessionState>(

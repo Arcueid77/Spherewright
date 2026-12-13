@@ -1030,7 +1030,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (!session.OwnedBySpherewright || session.SessionId != action.SessionId || session.SaveName != journey.OwnedSaveName
             || session.LocalPlanetId != journey.HomePlanetId || !session.LastOwnedSaveGameTick.HasValue)
             throw new InvalidOperationException("The normally saved session does not prove this journey's home return.");
-        using (var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(journey.OwnedSaveName), journey.OwnedSaveName))
+        using (var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(journey.OwnedSaveName), journey.OwnedSaveName, _flightCheckpoints.Admission))
         {
             if (!lease.Prefix.Peaceful || lease.Prefix.GameVersion != journey.GameVersion
                 || lease.Prefix.GameTick != session.LastOwnedSaveGameTick.Value)

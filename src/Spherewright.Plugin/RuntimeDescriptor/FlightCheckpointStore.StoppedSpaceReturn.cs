@@ -71,7 +71,7 @@ internal sealed partial class FlightCheckpointStore
             var j=VoyagerJourney;
             if(j is null || PluginJson.Serialize(j)!=record.OriginalLedger || landedTick<record.SourceTick
                 || landedTick-record.SourceTick>record.MaximumTicks || DateTimeOffset.UtcNow>=record.DeadlineUtc)return false;
-            using var proof=OwnedSaveRecoveryLease.Open(primaryPath,j.OwnedSaveName);
+            using var proof=OwnedSaveRecoveryLease.Open(primaryPath,j.OwnedSaveName, Admission);
             if(!proof.Prefix.MatchesExpectedIdentity || !proof.Prefix.Peaceful || proof.Prefix.GameVersion!=j.GameVersion
                 || proof.Prefix.GameTick!=landedTick)return false;
             var completed=new {record.ActionId,record.SourceFailedActionId,record.SourceTick,landedTick,

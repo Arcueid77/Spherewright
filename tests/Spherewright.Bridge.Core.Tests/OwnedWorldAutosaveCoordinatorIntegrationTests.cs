@@ -641,7 +641,8 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         internal string Mode { get; }
         private readonly bool _latestMigration;
         private readonly bool _currentNativeMigration;
-        private string SourceVersion => _currentNativeMigration ? "0.10.35.29145"
+        private readonly int? _trialBuild;
+        private string SourceVersion => _trialBuild.HasValue ? $"0.10.35.{_trialBuild}" : _currentNativeMigration ? "0.10.35.29145"
             : Mode == MigrationMode ? (_latestMigration ? "0.10.35.29131" : "0.10.35.29104") : Version;
         private string _runtimeVersion = Version;
         internal OwnedWorldResumeTicketStore Store { get; private set; } = null!;
@@ -649,10 +650,11 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         internal GameSessionTracker Sessions { get; } = new();
         internal OwnedWorldResumeCoordinator Coordinator { get; }
 
-        internal Fixture(string mode = ExpiredMode, bool latestMigration = false, bool currentNativeMigration = false)
+        internal Fixture(string mode = ExpiredMode, bool latestMigration = false, bool currentNativeMigration = false, int? trialBuild = null)
         {
             if (currentNativeMigration && (mode != PrimaryExpiredMode || latestMigration))
                 throw new InvalidOperationException("The current-native fixture represents only exact expired-primary provenance.");
+            _trialBuild = trialBuild;
             Mode = mode;
             _latestMigration = latestMigration;
             _currentNativeMigration = currentNativeMigration;
@@ -675,7 +677,7 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
             Token = Store.CurrentResumeToken!;
             WriteJournal("original");
             var now = DateTimeOffset.UtcNow;
-            var active = Mode is ActiveMode or MigrationMode;
+            var active = Mode is ActiveMode or MigrationMode or OwnedWorldResumeModes.Default;
             var issuedAt = active ? now.AddMinutes(-1) : now.AddDays(-2);
             var expiresAt = active ? now.AddDays(1) : issuedAt.AddDays(1);
             foreach (var directory in new[] { Runtime, Handoff })
@@ -689,8 +691,8 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
             if (_currentNativeMigration) _runtimeVersion = "0.10.35.29151";
             else if (Mode == MigrationMode) _runtimeVersion = _latestMigration ? "0.10.35.29145" : "0.10.35.29131";
             ReopenStore();
-            WriteSave(CandidatePath, Identity, CandidateTick);
-            WriteSave(PrimaryPath, Identity, SavedTick, _currentNativeMigration ? 29145 : Mode == MigrationMode ? (_latestMigration ? 29131 : 29104) : 29088);
+            WriteSave(CandidatePath, Identity, CandidateTick, _trialBuild ?? 29088);
+            WriteSave(PrimaryPath, Identity, SavedTick, _currentNativeMigration ? 29145 : Mode == MigrationMode ? (_latestMigration ? 29131 : 29104) : _trialBuild ?? 29088);
             Coordinator = NewCoordinator();
         }
 
@@ -707,7 +709,8 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
             File.WriteAllBytes(path, stream.ToArray());
         }
 
-        internal void ReopenStore() => Store = new(Runtime, Handoff, "synthetic-bridge", _runtimeVersion, new ManualLogSource());
+        internal void ReopenStore() => Store = new(Runtime, Handoff, "synthetic-bridge", _runtimeVersion, new ManualLogSource(),
+            _trialBuild.HasValue ? GameVersionAdmission.Evaluate(_runtimeVersion, SourceVersion) : null);
         internal OwnedWorldResumeCoordinator NewCoordinator() => new(true, 60, 10, 16, Sessions, Store);
         internal bool HasActiveProvenance() => Store.TryGetFixedAutosaveProvenance(Token, out _, out _, out _);
         internal bool HasExpiredProvenance() => Store.TryGetExpiredPrimaryProvenance(Token, out _, out _, out _);

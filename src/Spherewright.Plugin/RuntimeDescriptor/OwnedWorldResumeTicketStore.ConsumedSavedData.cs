@@ -43,8 +43,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
                     if(!p.HasExited && p.ProcessName.Equals("DSPGAME",StringComparison.OrdinalIgnoreCase))return false;}
                 catch(ArgumentException) { }
             }
-            using var source=OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit),previous.OwnedSaveName);
-            using var primary=OwnedSaveRecoveryLease.Open(GameSave.SavePath(previous.OwnedSaveName),previous.OwnedSaveName);
+            using var source=OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit),previous.OwnedSaveName, Admission);
+            using var primary=OwnedSaveRecoveryLease.Open(GameSave.SavePath(previous.OwnedSaveName),previous.OwnedSaveName, Admission);
             var floor=Math.Max(previous.MinimumGameTick,previous.ObservedProgressGameTickFloor??previous.MinimumGameTick);
             if(!source.Prefix.MatchesExpectedIdentity || !primary.Prefix.MatchesExpectedIdentity
                 || !source.Prefix.Peaceful || !primary.Prefix.Peaceful || source.Prefix.GameVersion!=_gameVersion

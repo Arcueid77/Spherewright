@@ -11,6 +11,7 @@ namespace Spherewright.Plugin.RuntimeDescriptor;
 
 internal sealed partial class FlightCheckpointStore
 {
+    internal GameVersionAdmission Admission { get; }
     private const int TicketVersion = 2;
     private static readonly TimeSpan TicketLifetime = TimeSpan.FromHours(24);
     private readonly string _ticketPath;
@@ -22,8 +23,8 @@ internal sealed partial class FlightCheckpointStore
     public FlightCheckpointStore(
         string bridgeInstanceId,
         string gameVersion,
-        ManualLogSource logger)
-        : this(bridgeInstanceId, gameVersion, logger, DefaultHandoffDirectory())
+        ManualLogSource logger, GameVersionAdmission admission)
+        : this(bridgeInstanceId, gameVersion, logger, DefaultHandoffDirectory(), admission)
     {
     }
 
@@ -31,8 +32,11 @@ internal sealed partial class FlightCheckpointStore
         string bridgeInstanceId,
         string gameVersion,
         ManualLogSource logger,
-        string handoffDirectory)
+        string handoffDirectory, GameVersionAdmission? admission = null)
     {
+        Admission = admission ?? GameVersionAdmission.Evaluate(gameVersion, null);
+        if (Admission.GameVersion != gameVersion && admission is not null)
+            throw new ArgumentException("Runtime version differs from admission.", nameof(admission));
         WindowsCurrentUserSecurity.EnsureSecureDirectory(handoffDirectory);
         _ticketPath = Path.Combine(handoffDirectory, "flight-checkpoint.json");
         _bridgeInstanceId = bridgeInstanceId;
@@ -152,7 +156,7 @@ internal sealed partial class FlightCheckpointStore
         }
 
         ticket.SavedGameTick = savedGameTick;
-        using (var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.CheckpointSaveName), ticket.OwnedSaveName))
+        using (var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.CheckpointSaveName), ticket.OwnedSaveName, Admission))
         {
             if (lease.Prefix.GameTick != savedGameTick || !lease.Prefix.Peaceful
                 || !string.Equals(lease.Prefix.GameVersion, _gameVersion, StringComparison.Ordinal))
@@ -357,7 +361,7 @@ internal sealed partial class FlightCheckpointStore
             || exception is System.Security.SecurityException
             || exception is CryptographicException)
         {
-            rejection = "The exact pre-flight save could not be verified; recovery is unavailable.";
+            rejection = "The exact pre-flight save could not be verified. " + OwnedSavePrefixReader.FailureReason(exception);
             return false;
         }
 
@@ -368,7 +372,7 @@ internal sealed partial class FlightCheckpointStore
     {
         if (!IsReloadEligible(ticket) || !TryValidatePrimaryCoverage(ticket, out _))
             throw new InvalidDataException("The checkpoint is expired, retired or covered by a newer primary.");
-        var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.CheckpointSaveName), ticket.OwnedSaveName);
+        var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.CheckpointSaveName), ticket.OwnedSaveName, Admission);
         if (lease.Prefix.GameTick != ticket.SavedGameTick || !lease.Prefix.Peaceful
             || !string.Equals(lease.Prefix.GameVersion, _gameVersion, StringComparison.Ordinal)
             || !string.Equals(lease.Fingerprint, ticket.CheckpointFileFingerprint, StringComparison.Ordinal))
@@ -531,8 +535,11 @@ internal sealed partial class FlightCheckpointStore
         rejection = string.Empty;
         try
         {
+            using var primary = Admission.IsTrial
+                ? OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, Admission)
+                : null;
             GameSave.ReadHeader(ticket.OwnedSaveName, false, out var header);
-            if (header is null || header.gameTick < 0)
+            if (header is null || header.gameTick < 0 || primary is not null && (!primary.Prefix.Peaceful || primary.Prefix.GameTick != header.gameTick))
             {
                 rejection = "The exact primary save timeline is unavailable; checkpoint rollback safety is unknown.";
                 return false;
@@ -558,12 +565,12 @@ internal sealed partial class FlightCheckpointStore
             return false;
         }
         catch (Exception exception) when (
-            exception is IOException
+            exception is InvalidDataException || exception is IOException
             || exception is UnauthorizedAccessException
             || exception is ArgumentException)
         {
             _logger.LogWarning($"Spherewright could not compare the exact primary save with its flight checkpoint ({exception.GetType().Name})");
-            rejection = "The exact primary save timeline could not be verified; checkpoint rollback safety is unknown.";
+            rejection = "The exact primary save timeline could not be verified. Checkpoint rollback safety is unknown. " + OwnedSavePrefixReader.FailureReason(exception);
             return false;
         }
     }

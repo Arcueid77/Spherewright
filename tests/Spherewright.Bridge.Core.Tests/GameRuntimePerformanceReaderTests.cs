@@ -93,6 +93,17 @@ namespace Spherewright.Bridge.Core.Tests
             Assert.Null(snapshot.ConfigurationStateHash);
         }
 
+        [Fact]
+        public void TrialPerformanceRequiresMatchingApprovalAndLiveCounters()
+        {
+            const string version = "0.11.0.12";
+            FPSController.currentFPS = 33;
+            var admission = GameVersionAdmission.Evaluate(version, version);
+            Assert.Equal(33, GameRuntimePerformanceReader.Capture(version, "owned", 104, admission)!.CurrentFramesPerSecond);
+            Assert.Null(GameRuntimePerformanceReader.Capture("0.11.0.13", "owned", 104, admission));
+            Assert.Null(GameRuntimePerformanceReader.Capture(version, "owned", 104, GameVersionAdmission.Evaluate(version, "")));
+        }
+
         [Theory]
         [InlineData("")]
         [InlineData("0.10.35.29145")]

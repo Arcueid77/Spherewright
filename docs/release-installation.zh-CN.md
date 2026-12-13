@@ -80,6 +80,19 @@ codex mcp list
 2. 启动带 Mod 的 DSP 并等到主菜单，让 Codex 调用 `spherewright_get_status`。将回执中的 Plugin 和游戏版本与所选包的清单核对。使用默认只读设置即可。
 3. 如果能读取指南但状态调用失败，核对 MCP 程序路径是否属于启动游戏的安装目录或管理器 profile，再查看该次调用返回的错误码和恢复提示。
 
+## 手动批准新版 DSP 试跑
+
+此功能需要包含 `ApprovedTrialGameVersion` 配置项的构建，请搭配同一构建的 Plugin 和 MCP。新版可能崩溃、丢失进度或改变存档格式。**请使用独立游戏目录和存档目录，只用新档或副本。** 单独切换模组管理器配置仍可能共用 DSP 存档、自动存档和 LastExit。
+
+1. 启动隔离的 DSP 并连接 Agent。对于尚未验证的新版，Agent 会从 `spherewright_get_status` 取得完整版本和风险，主动询问是否仅试跑这个版本。拒绝或不回答都会继续拦截。
+2. 想继续就明确回复，例如“同意试跑刚才显示的这个版本”。Agent 调用 `spherewright_decide_game_version_trial`，收到 `gameVersionStatus=trial` 后即可继续，无需重启。只允许当前精确版本，更新后需要重新同意。
+3. 随时对 Agent 说“撤销这个版本的试跑批准”。撤销立即阻止后续游戏请求，不会自动保存或退出当前世界。
+4. 批准记录保存在当前配置目录的 `BepInEx/config/dev.spherewright.bridge.cfg` 的 `[Safety] ApprovedTrialGameVersion`。也可关闭 DSP 后手动填写状态中显示的完整版本号，或清空撤销，重启后生效。不支持通配符。已支持版本照常运行，未识别和未验证的旧版仍被拦截。
+
+批准后兼容性仍未验证。`AllowWrites` 和 `AllowUserSaveImport` 保持原值。
+
+批准试跑不授权跨版本迁移。依赖接口不兼容或存档格式无法识别时，相关操作仍可能被拦截。试跑时先由游戏写入新文件。替换已核验的自有主存档或返回主菜单前，会将已核验的原主存档或 LastExit 保留为同目录下唯一的 `.trial-*.bak` 备份。校验失败的临时文件可能保留为 `.unverified`。请给这些副本留足磁盘空间。DSP 自行触发的自动保存和玩家手动退出仍由游戏控制。
+
 ## 开始会话
 
 Spherewright 默认仅观察。仅在确实准备授权结构化动作时设置 `Safety.AllowWrites=true`，然后正常重启 DSP 使配置生效。

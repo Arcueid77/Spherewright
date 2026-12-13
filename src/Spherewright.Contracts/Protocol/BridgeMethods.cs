@@ -2,6 +2,7 @@ namespace Spherewright.Contracts.Protocol;
 
 public static class BridgeMethods
 {
+    public const string DecideGameVersionTrial = "decide_game_version_trial";
     public const string GetBridgeStatus = "get_bridge_status";
     public const string GetSessionState = "get_session_state";
     public const string GetPlayerState = "get_player_state";

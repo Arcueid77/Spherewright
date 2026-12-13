@@ -40,11 +40,11 @@ internal sealed partial class FlightCheckpointStore
                 || PluginJson.Serialize(cp) != PluginJson.Serialize(_currentTicket)
                 || PluginJson.Serialize(j) != PluginJson.Serialize(_voyagerJourney))
             { e.Require("original_context", false); failure = e.Failure("failed_landing_original_context_changed"); return false; }
-            var source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName);
+            var source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName, Admission);
             leases.Add(source);
-            var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName);
+            var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, Admission);
             leases.Add(primary);
-            var checkpoint = OwnedSaveRecoveryLease.Open(GameSave.SavePath(cp.CheckpointSaveName), ticket.OwnedSaveName);
+            var checkpoint = OwnedSaveRecoveryLease.Open(GameSave.SavePath(cp.CheckpointSaveName), ticket.OwnedSaveName, Admission);
             leases.Add(checkpoint);
             var journal = credentials.OpenReauthorizationJournalLease(ticket, provenance, savedWorldOpenOnly: true);
             leases.Add(journal);

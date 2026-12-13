@@ -139,6 +139,9 @@ public sealed class PreparedOwnedWorldResumePlan
 
     public string TargetGameVersion { get; set; } = string.Empty;
 
+    // Authenticated Plugin disclosure only. No request field can grant a trial.
+    public string? TrialGameVersion { get; set; }
+
     public string ConfirmationPrompt { get; set; } = string.Empty;
 
     public string ConfirmationDigest { get; set; } = string.Empty;

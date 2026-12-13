@@ -21,6 +21,8 @@ public sealed class SessionState
     /// <summary>Native frame/update observations for a supported owned session; null when unavailable.</summary>
     public SessionPerformanceSnapshot? Performance { get; set; }
 
+    public string? PerformanceWarning { get; set; }
+
     public long Revision { get; set; }
 
     public int? LocalPlanetId { get; set; }

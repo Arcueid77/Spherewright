@@ -174,7 +174,10 @@ internal sealed partial class NormalGameActionCoordinator
                 action.Plan.VoyagerBudget?.DestinationStarId ?? 0,
                 action.Plan.VoyagerJourneyId);
             GameMain.gameName = session.SaveName;
-            if (!GameSave.SaveCurrentGame(ticket.CheckpointSaveName))
+            var saved = _flightCheckpoints.Admission.IsTrial
+                ? TrialSave.Save(_flightCheckpoints.Admission, ticket.CheckpointSaveName, session.SaveName!, replaceOwnedPrimary: false, out _)
+                : GameSave.SaveCurrentGame(ticket.CheckpointSaveName);
+            if (!saved)
             {
                 Fail(action, "Native launch was not started because DSP did not confirm the separate pre-flight save.");
                 return false;
@@ -195,7 +198,7 @@ internal sealed partial class NormalGameActionCoordinator
         }
         catch (Exception exception)
         {
-            Fail(action, $"Native launch was not started because the protected pre-flight checkpoint could not be completed ({exception.GetType().Name}).");
+            Fail(action, $"Native launch was not started because the protected pre-flight checkpoint could not be completed ({TrialSave.FailureReason(exception)}).");
             return false;
         }
     }
