@@ -30,6 +30,48 @@ public sealed class FactoryIssueTests
     private static void ThrowFromNativeAdapter() => throw new InvalidOperationException("private path or token");
 
     [Fact]
+    public void SelectedStockCountsOnlyTheRequestedItemAcrossSlotsAndNeverUsesUiCache()
+    {
+        var counter = new FactorySurveyPolicy.StockCounter(1001);
+        Assert.True(counter.Add(1001, 13));
+        Assert.True(counter.Add(1002, 240));
+        Assert.True(counter.Add(0, 0));
+        Assert.True(counter.Add(1001, int.MaxValue));
+        Assert.Equal(13L + int.MaxValue, counter.Total);
+        var payload = new ListFactoryEntitiesResult
+        {
+            SelectedItemStock = new() { ItemId = 1001, BeltCargo = 13, StationSlots = null, CapturedAtGameTick = 60 },
+            Production = new() { new() { ItemId = 1001, NativeUiCache = new() { Belts = 0 } } },
+        };
+        var copy = JsonSerializer.Deserialize<ListFactoryEntitiesResult>(JsonSerializer.Serialize(payload))!;
+        Assert.Equal(13L, copy.SelectedItemStock!.BeltCargo);
+        Assert.Null(copy.SelectedItemStock.StationSlots);
+        Assert.Equal(0L, copy.Production![0].NativeUiCache!.Belts);
+    }
+
+    [Theory]
+    [InlineData(0, 1)] [InlineData(-1, 0)] [InlineData(1002, -1)] [InlineData(1001, long.MaxValue)]
+    public void InvalidStockCannotBePresentedAsPartialOrZero(int item, long count)
+    {
+        var counter = new FactorySurveyPolicy.StockCounter(1001);
+        Assert.True(counter.Add(1001, 13));
+        Assert.False(counter.Add(item, count));
+        Assert.False(counter.Add(1001, 1));
+        Assert.Null(counter.Total);
+    }
+
+    [Fact]
+    public void IncompleteLocationAtSlotBudgetNeverReportsAPartialTotal()
+    {
+        var counter = new FactorySurveyPolicy.StockCounter(10);
+        for (var i = 0; i < FactorySurveyPolicy.StockCounter.Limit; i++)
+            Assert.True(counter.Add(10, 1));
+        Assert.Equal((long)FactorySurveyPolicy.StockCounter.Limit, counter.Total);
+        Assert.False(counter.Add(20, 0));
+        Assert.Null(counter.Total);
+    }
+
+    [Fact]
     public void WindowsUseMinuteTenMinuteHourAndTheirOwnConsumptionOffsets()
     {
         var totals = new long[] { 9, 12, 120, 720, 7, 2, 777, 8, 5, 50, 300, 17, 12, 999 };

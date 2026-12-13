@@ -27,6 +27,30 @@ public static class FactorySurveyPolicy
         return windows;
     }
 
+    // A counter is valid only after visiting a whole location. One invalid
+    // slot or budget failure poisons the subtotal, even for an unrelated item.
+    public sealed class StockCounter
+    {
+        public const int Limit = 65536;
+        private readonly int _selected;
+        private int _visited;
+        public long? Total { get; private set; } = 0;
+
+        public StockCounter(int selected) => _selected = selected;
+
+        public bool Add(int itemId, long count)
+        {
+            if (Total is null || _selected <= 0 || ++_visited > Limit || itemId < 0 || count < 0
+                || (count > 0 && itemId == 0) || (itemId == _selected && count > long.MaxValue - Total.Value))
+            {
+                Total = null;
+                return false;
+            }
+            if (itemId == _selected) Total += count;
+            return true;
+        }
+    }
+
     public static List<int>? OrderBelts(IEnumerable<(int ObjectId, int Segment)> members)
     {
         var ordered = members.OrderBy(m => m.Segment).ToList();
