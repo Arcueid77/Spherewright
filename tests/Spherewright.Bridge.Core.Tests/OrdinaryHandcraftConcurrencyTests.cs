@@ -98,6 +98,53 @@ public sealed class OrdinaryHandcraftConcurrencyTests
         Assert.Equal("native_mecha_work_unproved", result.BlockerCode);
     }
 
+    [Fact]
+    public void WorkHashIgnoresOnlyPassiveForgeAndDroneActivity()
+    {
+        var player = Player(10, 3, 1);
+        var strict = CanonicalStateHash.PlayerAction(player);
+        var work = CanonicalStateHash.WorkPlayer(player);
+        Assert.NotEqual(strict, work);
+        player.HandcraftQueue[0].Progress++;
+        player.ConstructionDrones.Idle++;
+        player.ConstructionDrones.PendingBuildTargets++;
+        player.ConstructionDrones.PendingRepairTargets++;
+        Assert.Equal(work, CanonicalStateHash.WorkPlayer(player));
+        Assert.NotEqual(strict, CanonicalStateHash.PlayerAction(player));
+    }
+
+    [Theory]
+    [InlineData("remaining")] [InlineData("recipe")] [InlineData("queue")]
+    [InlineData("alive")] [InlineData("total")] [InlineData("enabled")]
+    [InlineData("inventory")] [InlineData("inc")] [InlineData("input")] [InlineData("output")]
+    [InlineData("range")] [InlineData("position")] [InlineData("session")] [InlineData("planet")]
+    public void WorkHashStillBindsMaterialIdentityAndCapability(string field)
+    {
+        var player = Player(10, 3, 1);
+        var task = player.HandcraftQueue[0];
+        task.Inputs.Add(new() { ItemId = 1001, Count = 2 });
+        task.Outputs.Add(new() { ItemId = 1201, Count = 1 });
+        var work = CanonicalStateHash.WorkPlayer(player);
+        switch (field)
+        {
+            case "remaining": task.RemainingCraftCount--; break;
+            case "recipe": task.RecipeId++; break;
+            case "queue": player.HandcraftQueue.Clear(); break;
+            case "alive": player.ConstructionDrones.Alive++; break;
+            case "total": player.ConstructionDrones.Total++; break;
+            case "enabled": player.ConstructionDrones.Enabled = !player.ConstructionDrones.Enabled; break;
+            case "inventory": player.Inventory[0].Count++; break;
+            case "inc": player.Inventory[0].Inc++; break;
+            case "input": task.Inputs[0].BufferedCount++; break;
+            case "output": task.Outputs[0].BufferedCount++; break;
+            case "range": player.BuildArea--; break;
+            case "position": player.Position.Z++; break;
+            case "session": player.SessionId += "2"; break;
+            case "planet": player.PlanetId++; break;
+        }
+        Assert.NotEqual(work, CanonicalStateHash.WorkPlayer(player));
+    }
+
     private static PlayerStateSnapshot Player(int progress, int remaining, int output)
     {
         var player = new PlayerStateSnapshot

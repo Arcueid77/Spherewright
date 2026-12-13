@@ -86,6 +86,10 @@ public static class StorageConfigurationPolicy
         return CanonicalStateHash.Combine("native-storage-ui-v1", fields.ToArray());
     }
 
+    public static string ConfigurationFingerprint(StorageUiState state) =>
+        CanonicalStateHash.Combine("warehouse-filter-preview-v1", state.Mode, state.Bans, state.Grids.Count,
+            CanonicalStateHash.Combine("ordered-filters", state.Grids.Select(g => (object)g.Filter).ToArray()));
+
     public static bool SameConfiguration(StorageUiState a, StorageUiState b) =>
         a.Mode == b.Mode && a.Bans == b.Bans && a.Grids.Select(grid => grid.Filter)
             .SequenceEqual(b.Grids.Select(grid => grid.Filter));

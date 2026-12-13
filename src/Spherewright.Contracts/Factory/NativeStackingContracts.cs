@@ -89,6 +89,7 @@ public sealed class NativeStackDeviceState
     public int? BonusProgress { get; set; }
     public int? ResearchHashBytes { get; set; }
     public int? BonusResearchHashBytes { get; set; }
+    public int? TankId { get; set; }
     public int? FluidId { get; set; }
     public int? FluidInc { get; set; }
     public int? FluidCapacity { get; set; }

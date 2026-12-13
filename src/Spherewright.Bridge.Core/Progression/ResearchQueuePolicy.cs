@@ -19,6 +19,54 @@ public static class ResearchQueuePolicy
             && queue.Take(technologies.Length).SequenceEqual(technologies);
     }
 
+    // Only unique pending entries. Never let VerifyTechQueue cascade to another
+    // technology or change the active head. The caller checks native prerequisites.
+    public static int RemovalIndex(IReadOnlyList<int>? queue, int currentTech, int targetTech,
+        Func<int, int, bool> canKeep)
+    {
+        if (queue is null || queue.Count < 2 || targetTech <= 0
+            || !CanSetPaused(queue, currentTech, queue[0], currentTech != 0))
+            return -1;
+        var index = -1;
+        for (var i = 0; i < queue.Count && queue[i] > 0; i++)
+        {
+            if (queue[i] == targetTech) index = i;
+            else if (!canKeep(queue[i], i)) return -1;
+        }
+        return index > 0 ? index : -1;
+    }
+
+    public static ResearchQueueReadback ProveRemoval(ProgressionStateSnapshot before,
+        ProgressionStateSnapshot after, PlayerStateSnapshot playerBefore,
+        PlayerStateSnapshot playerAfter, int targetTech)
+    {
+        // As in enqueue, the shorter queue plus one exact insertion must explain
+        // the entire difference. Verify the original slot, head and materials.
+        if (before is null || after is null || playerBefore is null || playerAfter is null
+            || string.IsNullOrWhiteSpace(before.SessionId) || before.PlanetId <= 0
+            || after.SessionId != before.SessionId || playerBefore.SessionId != before.SessionId
+            || playerAfter.SessionId != before.SessionId || after.PlanetId != before.PlanetId
+            || playerBefore.PlanetId != before.PlanetId || playerAfter.PlanetId != before.PlanetId
+            || before.CapturedAtGameTick < 0 || after.CapturedAtGameTick != before.CapturedAtGameTick
+            || playerBefore.CapturedAtGameTick != before.CapturedAtGameTick
+            || playerAfter.CapturedAtGameTick != before.CapturedAtGameTick
+            || RemovalIndex(before.TechQueue, before.CurrentTechId, targetTech, (_, _) => true) < 1
+            || before.TechQueue.Any(id => id <= 0) || after.TechQueue is null
+            || !after.TechQueue.SequenceEqual(before.TechQueue.Where(id => id != targetTech))
+            || after.CurrentTechId != before.CurrentTechId
+            || ProgressHash(before.Technologies) != ProgressHash(after.Technologies)
+            || ResearchMaterialHash(playerBefore) != ResearchMaterialHash(playerAfter))
+            throw new InvalidOperationException("Research queue, progress or materials changed during removal.");
+
+        return new ResearchQueueReadback
+        {
+            CapturedAtGameTick = after.CapturedAtGameTick,
+            BeforeQueue = before.TechQueue.ToList(), AfterQueue = after.TechQueue.ToList(),
+            PreviousCurrentTechId = before.CurrentTechId, CurrentTechId = after.CurrentTechId,
+            ResearchProgressPreserved = true, InventoryPreserved = true,
+        };
+    }
+
     public static ResearchQueueReadback ProvePausedState(ProgressionStateSnapshot before,
         ProgressionStateSnapshot after, PlayerStateSnapshot playerBefore,
         PlayerStateSnapshot playerAfter, int targetTech, bool paused)

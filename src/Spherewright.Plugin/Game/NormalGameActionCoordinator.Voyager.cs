@@ -691,7 +691,10 @@ internal sealed partial class NormalGameActionCoordinator
 
     private static string? VoyagerRemoteResearchWorkBlocker(NormalActionPlanPayload plan, Player player)
     {
-        var enqueue = plan.ResearchPaused.HasValue || plan.ResearchQueueOrder is not null ? (int?)null : plan.TechId;
+        // Removing a unique non-head entry cannot add work or change the head.
+        // Keep the complete original queue in the remote safety check.
+        var enqueue = plan.ResearchPaused.HasValue || plan.ResearchQueueOrder is not null
+            || plan.ResearchRemovalIndex.HasValue ? (int?)null : plan.TechId;
         var work = VoyagerMechaWorkQuiescencePolicy.Evaluate(
             CaptureVoyagerMechaWork(player, enqueue, plan.ResearchPaused),
             allowFactoryOnlyDysonLatitudeResearch: true);

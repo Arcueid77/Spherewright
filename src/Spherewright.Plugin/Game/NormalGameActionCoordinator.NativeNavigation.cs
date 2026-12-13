@@ -189,12 +189,46 @@ internal sealed partial class NormalGameActionCoordinator
         action.NativeSurfaceNavigationReadback = new() { PlanBindingHash = binding.Plan.BindingHash };
         action.NavigationLastTick = GameMain.gameTick;
         action.NavigationDeadline = DateTimeOffset.UtcNow.AddSeconds(120);
-        binding.Navigation.Navigate(action.PlanetId, ToVector(binding.Plan.Target));
-        if (!OwnsNativeNavigation(binding)) throw new InvalidOperationException("Native planetary navigation did not bind its exact plan.");
+        var nav = binding.Navigation;
+        var wasIdle = !nav.navigating && !nav.hasTask;
+        if (!wasIdle)
+            throw new StartCheckException("navigation_busy", "Another navigation task appeared before dispatch.");
+        try
+        {
+            nav.Navigate(action.PlanetId, ToVector(binding.Plan.Target));
+            if (!OwnsNativeNavigation(binding))
+                throw new StartCheckException("navigation_binding", "Native navigation did not bind the exact flight plan.");
+        }
+        catch
+        {
+            // Navigate can leave a task even when it selects a different mode.
+            // A task found on load, a foreign destination or a replaced player
+            // is never ours to abort. Never force descent from this path.
+            var player = binding.Player;
+            var same = ReferenceEquals(GameMain.data, binding.World) && ReferenceEquals(GameMain.mainPlayer, player)
+                && ReferenceEquals(GameMain.localPlanet, binding.Planet) && ReferenceEquals(player.navigation, nav)
+                && ReferenceEquals(player.controller, binding.Controller) && _sessions.IsCurrentSessionOwned
+                && action.SessionId == _sessions.SessionId && player.planetId == action.PlanetId;
+            if (same && NavigationStartPolicy.CanRelease(wasIdle, same, nav.hasTask, action.PlanetId,
+                nav.naviAstroId, nav.naviTarget.Equals((VectorLF3)ToVector(binding.Plan.Target)),
+                player.currentOrder is null && player.orders?.orderCount == 0 && NativeNavigationInputsIdle(player),
+                player.movementState >= EMovementState.Sail))
+            {
+                nav.Abort();
+                action.NativeSurfaceNavigationReadback.NativeNavigationReleased = !nav.hasTask && !nav.navigating;
+            }
+            throw;
+        }
         action.NativeSurfaceNavigationReadback.NativeNavigationStarted = true;
         action.State = NormalActionStates.WaitingForGame;
         action.Message = "DSP accepted Native same-planet navigation with its current flight thresholds.";
     }
+
+    internal bool MatchesActiveNavigation(Player player) =>
+        _actions.ActiveValues.Any(action => !action.Terminal && action.SessionId == _sessions.SessionId
+            && action.Plan.NativeNavigation is { } binding && ReferenceEquals(binding.Player, player)
+            && ReferenceEquals(binding.World, GameMain.data) && ReferenceEquals(binding.Navigation, player.navigation)
+            && OwnsNativeNavigation(binding));
 
     private static bool OwnsNativeNavigation(NativeNavigationBinding binding) => binding.Navigation.navigating
         && binding.Navigation.naviAstroId == binding.Plan.PlanetId

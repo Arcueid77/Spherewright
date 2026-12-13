@@ -142,6 +142,18 @@ spherewright_commit_reload_flight_checkpoint
 无需活动 Bridge 即可读取文本资源 `spherewright://agent/playbooks/opening-movement-v1`，游戏操作前必须阅读。逻辑内嵌名保持 `Spherewright.Mcp.agent-playbook.md`。发现工具不授予执行权限；历史沙盒基础产线方法不注册。
 
 <a id="request-rules"></a>
+## 可选本地观察与操作
+
+已有工具保持默认行为。DSP 手动试跑仅解除精确版本门槛。固定槽位恢复仍持有只读文件租约，检查原生前缀、身份和全文件内容。超过 256 MiB 先拒绝。每个文件在 64 MiB 以内的校验预算为 2 秒，此后线性增加，到 256 MiB 为 4 秒。格式未知或校验超时仍会拦截。
+
+- 实体与资源列表可同时传入有限的本地坐标 `centerX`、`centerY`、`centerZ` 和 `radius`。按直线距离计算，单位米，范围 `0 < radius <= 1000`。区域和 `warningsOnly` 参与游标绑定。告警包括非零 `warningSign` 或 `uncoveredConsumer=true`。`compact=true` 在 MCP 端精简响应，省略动作哈希。资源 `kind=vein-group` 返回 `veinGroups`、原生单位方向和 64 位余量，支持 `resourceType` 与常规分页。矿组编号不能用于矿点操作。
+- 玩家 `includeNativePhysics` 默认开启。`groundItemRadius` 大于 0 且不超过 100 米时，返回本星球最多 64 堆已落地物品及截断标记，零表示不查询。`nativeNavigationTask` 说明原生导航状态。仅当同步启动失败且证明身份、输入、目标与刚获得的任务完全一致时，才可释放该任务。读档时不自动中止。
+- 普通建造、手搓、玩家与仓库间的转移可选 `workPlayerStateHash`，独立计算哈希，排除手搓进度、空闲无人机数量和待建待修数量。准备和提交仍绑定队列、库存、位置与建造能力。其他操作沿用原校验。
+- 科研选择的 `removeQueued=true` 与置顶、暂停互斥。须证明只移除一项唯一的非队首科技，不连带移除依赖项，不改变队首。检查 `plannedRemovedTechId`、版本 1 队列回读、研究进度、材料与暂停状态。
+- `product-to-player` 与 `player-to-lab-input` 需要完整哈希、空手、旅程已结束、处于建造范围内且槽位唯一。先在背包副本模拟。`productionSlot` 和 `productionSlotReadback` 分别用背包件数和槽位原始单位表示数量。一份科研矩阵为 3600 点，零头计入 100 件上限。原生取成品要求产物增产点为零。同帧验证数量、增产点、配方、进度与其他库存。
+- 储液罐配置支持 `open-tank-input`、`close-tank-input`、`open-tank-output`、`close-tank-output`，使用 `recipeId=0` 和 `stack.stateHash`。计划绑定一个阀门与完整堆叠，`tankValveReadback` 证明同帧液量与增产点守恒。仅当原生身份、有限产物、全量回收空间均已验证，才允许拆除孤立 2306 水泵。
+- `waitMilliseconds` 在首次读取后增加 0 至 5000 毫秒的 MCP 端轮询。超时不会改变动作状态。普通建造的 `builtEntities` 可带电网编号、供电比例和分拣器连接信息。用电设备电网编号为零表示未覆盖，缺失读数表示未知。`observedCoreEnergy` 与容量对应独立的观察时刻。启动失败用 `failureKind` 标明阶段，结果未知时仍隔离写入。
+
 ## 请求规则
 
 受管存档、玩家、工厂读取要求活动 `sessionId`，绑定星球的请求还要求 `planetId`。普通地面操作限当前本地星球；飞行及停止飞行请求在太空过渡中保留各自约定的出发地绑定。实体检查额外允许明确选择当前受管恒星中已创建、身份验证的模拟驻留工厂，但从不创建或加载工厂。玩家读取仍使用当前 `localPlanetId`。
@@ -356,7 +368,7 @@ Foundry 接收目标、速率、可选外部供给和显式配方、建筑选择
 
 <a id="blueprint-data-and-native-upgrades-04-development-slices"></a>
 <a id="blueprint-data-finite-construction-and-upgrades"></a>
-仓容 `set-bans` 优先使用仓库或配送器的 `storageCapacityStateHash` 作为 `expectedFactoryStateHash`，绑定准确仓层、连接、堆叠和配置。提交时按新鲜有序格投影，证明同帧库存守恒。过滤操作仍需完整 `stateHash` 并保留已批准格范围。
+仓容 `set-bans` 优先使用仓库或配送器的 `storageCapacityStateHash` 作为 `expectedFactoryStateHash`，绑定准确仓层、连接、堆叠和配置。提交时按新鲜有序格投影，证明同帧库存守恒。过滤操作沿用完整 `stateHash` 严格绑定库存，也可显式选择 `storageCapacityStateHash` 允许期间进出货。提交时用当前库存重新计算，模式、上限和逐格过滤 ID 必须与批准的预览一致，格位改变就拒绝。
 
 ## 蓝图数据、有限建造与升级
 

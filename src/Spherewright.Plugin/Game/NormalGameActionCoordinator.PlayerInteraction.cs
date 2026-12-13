@@ -1,14 +1,24 @@
 using Spherewright.Bridge.Core.Safety;
+using Spherewright.Contracts.Actions;
 using Spherewright.Contracts.Players;
 
 namespace Spherewright.Plugin.Game;
 
 internal sealed partial class NormalGameActionCoordinator
 {
+    // The selected digest has its own domain. A strict plan cannot silently
+    // switch to the work projection when the forge advances before commit.
+    private static bool MatchesWorkPlayer(string expected, PlayerStateSnapshot current) =>
+        expected == current.StateHash || (current.WorkPlayerStateHash is not null && expected == current.WorkPlayerStateHash);
+
+    private static string BindWorkPlayer(string expected, PlayerStateSnapshot current) =>
+        current.WorkPlayerStateHash is { } work && expected == work ? work : current.StateHash;
+
     private bool MatchesPlayerInteraction(string expectedHash, PlayerStateSnapshot current,
-        out PassiveDriftMoveInspection? inspection)
+        out PassiveDriftMoveInspection? inspection, bool allowWork = false)
     {
         inspection = null;
+        if (allowWork && current.WorkPlayerStateHash is { } work && expectedHash == work) return true;
         var observed = _reader.LastPlayerInteractionInspection;
         if (GameMain.mainPlayer.currentOrder is not null || GameMain.mainPlayer.navigation.hasTask
             || GameMain.mainPlayer.navigation.navigating || observed is null
@@ -24,7 +34,9 @@ internal sealed partial class NormalGameActionCoordinator
                 && GameMain.mainPlayer.currentOrder is null && !GameMain.mainPlayer.navigation.hasTask
                 && !GameMain.mainPlayer.navigation.navigating
                 && inspection.Allows(inspection.StateHash, current, GameStateReader.PassiveDriftClockSeconds())
-            : CanonicalStateHash.PlayerAction(current) == plan.PlayerStateHash;
+            : plan.ActionKind is NormalActionKinds.Handcraft or NormalActionKinds.Transfer
+                ? MatchesWorkPlayer(plan.PlayerStateHash, current)
+                : CanonicalStateHash.PlayerAction(current) == plan.PlayerStateHash;
 
     private static bool HasConflictingNativePlayerOrder(Player player) => player.currentOrder is not null
         || player.orders is null || player.orders.orderCount != 0

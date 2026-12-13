@@ -2946,10 +2946,10 @@ public sealed partial class SpherewrightToolsTests
         var description = ((System.ComponentModel.DescriptionAttribute)parameter.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false).Single()).Description;
         Assert.Contains("configurationStateHash, NOT stateHash", description);
         Assert.Contains("set-bans prefer the inspected storageCapacityStateHash", description);
-        Assert.Contains("Other storage operations require the full stateHash", description);
+        Assert.Contains("storageCapacityStateHash for live contents with identical planned filters", description);
         var guide = AgentPlaybookResources.GetOpeningMovementPlaybook().Text;
         Assert.Contains("sorter-filter uses root `configurationStateHash`", guide);
-        Assert.Contains("`set-bans` uses `storageCapacityStateHash` and filter operations use full `stateHash`", guide);
+        Assert.Contains("`set-bans` uses `storageCapacityStateHash` and filters accept either hash", guide);
         Assert.Contains("inspect the actual payload/hash source", guide, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -3918,6 +3918,228 @@ public sealed partial class SpherewrightToolsTests
         Z = z,
     };
 
+    [Fact]
+    public async Task SurveyOptionsForwardFiltersAndReturnOnlyReadOnlyRows()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        await SpherewrightTools.GetPlayerStateAsync(bridge, "session", 101);
+        Assert.True(bridge.LastPlayerRequest!.IncludeNativePhysics);
+        await SpherewrightTools.GetPlayerStateAsync(bridge, "session", 101, includeNativePhysics: false);
+        Assert.False(bridge.LastPlayerRequest!.IncludeNativePhysics);
+        var factories = await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "session", 101,
+            centerX: 1, centerY: 2, centerZ: 3, radius: 5, compact: true, warningsOnly: true);
+        Assert.True(bridge.LastFactoryListRequest!.WarningsOnly);
+        Assert.True(bridge.LastFactoryListRequest.Area!.Contains(1, 2, 3));
+        var page = factories.StructuredContent!.Value.GetProperty("result");
+        Assert.True(page.GetProperty("compact").GetBoolean());
+        Assert.Equal(7, page.GetProperty("entities")[0].GetProperty("warningSign").GetInt32());
+        Assert.False(page.GetProperty("entities")[0].TryGetProperty("stateHash", out _));
+        var resources = await SpherewrightTools.ListResourceNodesAsync(bridge, "session", 101,
+            centerX: 1, centerY: 2, centerZ: 3, radius: 5, compact: true);
+        Assert.Equal(5f, bridge.LastResourceListRequest!.Area!.Radius);
+        var node = resources.StructuredContent!.Value.GetProperty("result").GetProperty("nodes")[0];
+        Assert.Equal(8, node.GetProperty("nodeId").GetInt32());
+        Assert.False(node.TryGetProperty("stateHash", out _));
+        var full = await SpherewrightTools.ListResourceNodesAsync(bridge, "session", 101);
+        Assert.Equal("full", full.StructuredContent!.Value.GetProperty("result")
+            .GetProperty("nodes")[0].GetProperty("stateHash").GetString());
+    }
+
+    [Theory]
+    [InlineData(null)] [InlineData(0f)] [InlineData(-1f)] [InlineData(1001f)]
+    public async Task BadSurveyAreaNeverCallsTheGame(float? radius)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        Assert.True((await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "session", 101,
+            centerX: 1, centerY: 2, centerZ: 3, radius: radius)).IsError);
+        Assert.True((await SpherewrightTools.ListResourceNodesAsync(bridge, "session", 101,
+            centerX: 1, centerY: 2, centerZ: 3, radius: radius)).IsError);
+        Assert.Null(bridge.LastFactoryListRequest);
+        Assert.Null(bridge.LastResourceListRequest);
+    }
+
+    [Fact]
+    public async Task UnconfirmedSurveyFilterDoesNotReturnAnUnfilteredPage()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult()) { IgnoreSurveyFilters = true };
+        Assert.True((await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "session", 101, warningsOnly: true)).IsError);
+        Assert.True((await SpherewrightTools.ListResourceNodesAsync(bridge, "session", 101,
+            centerX: 1, centerY: 2, centerZ: 3, radius: 5)).IsError);
+    }
+
+    [Theory]
+    [InlineData(0, 1, false)]
+    [InlineData(20, 1, false)]
+    [InlineData(3000, 2, true)]
+    public async Task WaitOnlyPollsTheOriginalReceipt(int milliseconds, int calls, bool terminal)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult()) { PendingReads = 1 };
+        var result = await SpherewrightTools.GetActionResultAsync(bridge, "original", waitMilliseconds: milliseconds);
+        Assert.Equal(terminal, result.StructuredContent!.Value.GetProperty("result").GetProperty("terminal").GetBoolean());
+        Assert.Equal(Enumerable.Repeat("original", calls), bridge.ActionReadIds);
+    }
+
+    [Fact]
+    public async Task InvalidWaitAndHostCancellationDoNotRetry()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult()) { PendingReads = 10 };
+        foreach (var wait in new[] { -1, 5001 })
+            Assert.True((await SpherewrightTools.GetActionResultAsync(bridge, "original", waitMilliseconds: wait)).IsError);
+        Assert.Empty(bridge.ActionReadIds);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            SpherewrightTools.GetActionResultAsync(bridge, "original", cancellation.Token, 5000));
+        Assert.True(bridge.ActionReadIds.Count <= 1);
+    }
+
+    [Theory]
+    [InlineData(null, 1, true)] [InlineData(1001, 1, true)]
+    [InlineData(1002, 0, true)] [InlineData(1002, 1, false)]
+    public async Task PendingRemovalRequiresAnExactCohortEcho(int? echo, int version, bool error)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            ResearchPreparedOverride = new PreparedNormalAction
+            {
+                Prepared = true, PlanToken = "no-leaking-removal-token",
+                PlannedRemovedTechId = echo, ResearchQueueReadbackVersion = version,
+            },
+        };
+        var result = await SpherewrightTools.PrepareSelectResearchAsync(
+            bridge, "session", 101, 1002, "selection", removeQueued: true);
+        Assert.True(bridge.LastSelectResearchRequest!.RemoveQueued);
+        Assert.Equal(error, result.IsError);
+        if (error) Assert.DoesNotContain("no-leaking-removal-token", JsonSerializer.Serialize(result));
+    }
+
+    [Fact]
+    public async Task RemovalCannotBeMixedWithPriorityOrPause()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        Assert.True((await SpherewrightTools.PrepareSelectResearchAsync(
+            bridge, "session", 101, 1002, "selection", prioritizeQueued: true, removeQueued: true)).IsError);
+        Assert.True((await SpherewrightTools.PrepareSelectResearchAsync(
+            bridge, "session", 101, 1002, "selection", researchPaused: false, removeQueued: true)).IsError);
+        Assert.Null(bridge.LastSelectResearchRequest);
+    }
+
+    [Theory]
+    [InlineData("open-tank-input", 42, "stack", false)]
+    [InlineData("close-tank-input", 42, "stack", true)]
+    [InlineData("open-tank-input", 43, "stack", true)]
+    [InlineData("open-tank-input", 42, "other", true)]
+    [InlineData(null, 42, null, true)]
+    public async Task TankSwitchRequiresExactDirectionStackAndIdentity(string? echo, int id, string? hash, bool error)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            ConfigurePlan = new PreparedNormalAction
+            {
+                ActionKind = NormalActionKinds.ConfigureBuilding, TargetObjectId = id, Prepared = true,
+                PlanToken = "valve-token", PlannedTankStackHash = hash, PlannedTankValveMode = echo,
+            },
+        };
+        var result = await SpherewrightTools.PrepareConfigureBuildingAsync(
+            bridge, "session", 101, 42, 0, "stack", mode: BuildingConfigurationModes.OpenTankInput);
+        Assert.Equal(error, result.IsError);
+        if (error) Assert.DoesNotContain("valve-token", JsonSerializer.Serialize(result));
+    }
+
+    [Fact]
+    public async Task TankValveCannotBeMixedWithRecipeSelection()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var result = await SpherewrightTools.PrepareConfigureBuildingAsync(
+            bridge, "session", 101, 42, 1, "stack", mode: BuildingConfigurationModes.CloseTankOutput);
+        Assert.True(result.IsError);
+        Assert.Null(bridge.LastConfigureRequest);
+    }
+
+    [Theory]
+    [InlineData("product-to-player", 8, 2, false)]
+    [InlineData("player-to-lab-input", 8, 2, false)]
+    [InlineData("player-to-lab-input", 9, 2, true)]
+    [InlineData("product-to-player", 8, 3, true)]
+    [InlineData("product-to-player", 8, 0, true)]
+    public async Task ProductOrLabTransferNeedsExactBudgetAndSlot(string direction, int target, int count, bool error)
+    {
+        var output = direction == TransferDirections.ProductToPlayer;
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            TransferPlan = new PreparedNormalAction
+            {
+                Prepared = true, ActionKind = NormalActionKinds.Transfer, PlanToken = "production-slot-token",
+                SourceObjectId = output ? 8 : null, DestinationObjectId = output ? null : 8,
+                ItemBudget = new() { new() { Direction = direction, ItemId = 1101, Count = 2 } },
+                ProductionSlot = count == 0 ? null : new()
+                {
+                    EntityId = target, EvidenceVersion = 1, Direction = direction, RecipeId = 3,
+                    Count = count, ItemId = 1101, SlotCountBefore = 4, UnitsPerItem = 1,
+                },
+            },
+        };
+        var result = await SpherewrightTools.PrepareTransferAsync(
+            bridge, "session", 101, direction, 8, 1101, 2, "player", "machine");
+        Assert.Equal(error, result.IsError);
+        if (error) Assert.DoesNotContain("production-slot-token", JsonSerializer.Serialize(result));
+    }
+
+    [Fact]
+    public async Task BuildReceiptSeparatesCompletionPowerFromCurrentEnergy()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            ActionResult = new ActionResultSnapshot
+            {
+                ActionId = "build", ActionKind = NormalActionKinds.Build, Terminal = true, Succeeded = true,
+                CompletedAtGameTick = 42, EnergyObservedAtGameTick = 99, ObservedCoreEnergy = 125,
+                BuiltEntities = new() { new() { EntityId = 9, PowerNetworkId = 0, BothEndsConnected = true } },
+            },
+        };
+        var result = await SpherewrightTools.GetActionResultAsync(bridge, "build", waitMilliseconds: 1000);
+        Assert.Single(bridge.ActionReadIds);
+        var receipt = result.StructuredContent!.Value.GetProperty("result");
+        Assert.Equal(99, receipt.GetProperty("energyObservedAtGameTick").GetInt64());
+        Assert.Equal(42, receipt.GetProperty("completedAtGameTick").GetInt64());
+        var built = receipt.GetProperty("builtEntities")[0];
+        Assert.True(built.GetProperty("bothEndsConnected").GetBoolean());
+        Assert.Equal(0, built.GetProperty("powerNetworkId").GetInt32());
+    }
+
+    [Fact]
+    public async Task LandedPilesAreOptionalBoundedAndMustBeAcknowledged()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var bad = await SpherewrightTools.GetPlayerStateAsync(bridge, "session", 101, groundItemRadius: 101);
+        Assert.True(bad.IsError);
+        Assert.Null(bridge.LastPlayerRequest);
+        var survey = await SpherewrightTools.GetPlayerStateAsync(
+            bridge, "session", 101, includeNativePhysics: false, groundItemRadius: 30);
+        Assert.False(survey.IsError);
+        Assert.Equal(30f, bridge.LastPlayerRequest!.GroundItemRadius);
+        var piles = survey.StructuredContent!.Value.GetProperty("result").GetProperty("groundItems").GetProperty("piles");
+        Assert.Equal(2, piles[0].GetProperty("count").GetInt32());
+        bridge.IgnoreSurveyFilters = true;
+        Assert.True((await SpherewrightTools.GetPlayerStateAsync(bridge, "session", 101, groundItemRadius: 5)).IsError);
+    }
+
+    [Fact]
+    public async Task GroupsAreNotIndividualActionTargetsAndPreserveLargeAmounts()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var survey = await SpherewrightTools.ListResourceNodesAsync(
+            bridge, "session", 101, kind: "vein-group", resourceType: "Iron", compact: true);
+        Assert.False(survey.IsError);
+        Assert.Equal("Iron", bridge.LastResourceListRequest!.ResourceType);
+        var group = survey.StructuredContent!.Value.GetProperty("result").GetProperty("veinGroups")[0];
+        Assert.Equal(3100000000L, group.GetProperty("remainingAmount").GetInt64());
+        Assert.False(group.TryGetProperty("nodeId", out _));
+        Assert.False(group.TryGetProperty("stateHash", out _));
+        bridge.IgnoreSurveyFilters = true;
+        Assert.True((await SpherewrightTools.ListResourceNodesAsync(bridge, "session", 101, kind: "vein-group")).IsError);
+    }
+
     private sealed class FakeBridgeClient : IBridgeClient
     {
         public SameSessionSurfacePreviewRequest? LastSameSessionSurfaceRequest { get; private set; }
@@ -3988,6 +4210,11 @@ public sealed partial class SpherewrightToolsTests
         public BridgeCallResult<ListAssemblersResult>? ListResult { get; set; }
 
         public ActionResultSnapshot? ActionResult { get; set; }
+        public int PendingReads { get; set; }
+        public List<string> ActionReadIds { get; } = new();
+        public LocalPlanetRequest? LastPlayerRequest { get; private set; }
+        public ListFactoryEntitiesRequest? LastFactoryListRequest { get; private set; }
+        public bool IgnoreSurveyFilters { get; set; }
         public PreparedNormalAction? MovePlan { get; set; }
         public PreparedNormalAction? TransferPlan { get; set; }
         public PrepareMoveRequest? LastMoveRequest { get; private set; }
@@ -4081,8 +4308,13 @@ public sealed partial class SpherewrightToolsTests
             CancellationToken cancellationToken)
         {
             LastSessionId = sessionId;
+            LastPlayerRequest = request;
             return Task.FromResult(BridgeCallResult<PlayerStateSnapshot>.Succeeded(new PlayerStateSnapshot
             {
+                GroundItems = IgnoreSurveyFilters || request.GroundItemRadius == 0 ? null : new()
+                {
+                    Radius = request.GroundItemRadius, Piles = new() { new() { ItemId = 1101, Count = 2 } },
+                },
                 SessionId = sessionId,
                 PlanetId = request.PlanetId,
             }));
@@ -4157,6 +4389,10 @@ public sealed partial class SpherewrightToolsTests
             LastResourceListRequest = request;
             return Task.FromResult(BridgeCallResult<ListResourceNodesResult>.Succeeded(new ListResourceNodesResult
             {
+                Area = IgnoreSurveyFilters ? null : request.Area,
+                VeinGroups = IgnoreSurveyFilters || request.Kind != ResourceNodeKinds.VeinGroup ? null
+                    : new() { new() { GroupIndex = 2, ResourceType = "Iron", RemainingAmount = 3100000000L } },
+                Nodes = request.Kind == ResourceNodeKinds.VeinGroup ? new() : new() { new() { NodeId = 8, StateHash = "full" } },
                 SessionId = sessionId,
                 PlanetId = request.PlanetId,
             }));
@@ -4183,8 +4419,12 @@ public sealed partial class SpherewrightToolsTests
             CancellationToken cancellationToken)
         {
             LastSessionId = sessionId;
+            LastFactoryListRequest = request;
             return Task.FromResult(BridgeCallResult<ListFactoryEntitiesResult>.Succeeded(new ListFactoryEntitiesResult
             {
+                Area = IgnoreSurveyFilters ? null : request.Area,
+                WarningsOnly = !IgnoreSurveyFilters && request.WarningsOnly,
+                Entities = new() { new() { ObjectId = 5, WarningSign = 7, StateHash = "full" } },
                 SessionId = sessionId,
                 PlanetId = request.PlanetId,
             }));
@@ -4239,6 +4479,10 @@ public sealed partial class SpherewrightToolsTests
             GetActionResultRequest request,
             CancellationToken cancellationToken)
         {
+            ActionReadIds.Add(request.ActionId);
+            if (ActionReadIds.Count <= PendingReads)
+                return Task.FromResult(BridgeCallResult<ActionResultSnapshot>.Succeeded(
+                    new ActionResultSnapshot { ActionId = request.ActionId, Terminal = false }));
             var result = ActionResult ?? new ActionResultSnapshot
             {
                 ActionId = request.ActionId,

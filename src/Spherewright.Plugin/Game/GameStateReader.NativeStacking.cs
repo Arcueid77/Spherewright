@@ -235,7 +235,7 @@ internal sealed partial class GameStateReader
             var tank = pool[entity.tankId];
             return new NativeStackDeviceState
             {
-                NextComponentId = tank.nextTankId, PreviousComponentId = tank.lastTankId,
+                TankId = tank.id, NextComponentId = tank.nextTankId, PreviousComponentId = tank.lastTankId,
                 FluidId = tank.fluidId, FluidInc = tank.fluidInc, FluidCapacity = tank.fluidCapacity,
                 InputEnabled = tank.inputSwitch, OutputEnabled = tank.outputSwitch,
             };

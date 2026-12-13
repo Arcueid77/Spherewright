@@ -10,6 +10,9 @@ public static class FactoryObjectKinds
 
 public sealed class ListFactoryEntitiesRequest
 {
+    public LocalSearchArea? Area { get; set; }
+    public bool WarningsOnly { get; set; }
+
     public int PlanetId { get; set; }
 
     public string? ObjectKind { get; set; }
@@ -25,6 +28,9 @@ public sealed class ListFactoryEntitiesRequest
 
 public sealed class ListFactoryEntitiesResult
 {
+    public LocalSearchArea? Area { get; set; }
+    public bool WarningsOnly { get; set; }
+
     public string SessionId { get; set; } = string.Empty;
 
     public int PlanetId { get; set; }
@@ -92,6 +98,11 @@ public sealed class FactoryEntitySnapshot
     public int Progress { get; set; }
 
     public int ProgressRequired { get; set; }
+
+    public int? WarningSign { get; set; }
+    public bool? UncoveredConsumer { get; set; }
+
+    public bool HasWarning() => WarningSign > 0 || UncoveredConsumer == true;
 
     public int? PowerNetworkId { get; set; }
 

@@ -34,9 +34,17 @@ public static class StorageConfigurationSelectionPolicy
     }
 
     public static bool MatchesInspection(FactoryEntitySnapshot selection, string operation, string observedHash) =>
-        (operation == StorageConfigurationOperations.SetBans && !string.IsNullOrEmpty(selection.StorageCapacityStateHash)
-            && selection.StorageCapacityStateHash == observedHash)
-        || selection.StateHash == observedHash;
+        !string.IsNullOrEmpty(observedHash) && (selection.StateHash == observedHash
+            || UsesLiveContents(selection, operation, observedHash));
+
+    public static bool UsesLiveContents(FactoryEntitySnapshot selection, string operation, string observedHash) =>
+        operation == StorageConfigurationOperations.SetBans
+            ? !string.IsNullOrEmpty(selection.StorageCapacityStateHash)
+                && (observedHash == selection.StorageCapacityStateHash || observedHash == selection.StateHash)
+            : (operation is StorageConfigurationOperations.LockOccupied or StorageConfigurationOperations.ClearFilters
+                or StorageConfigurationOperations.FilterEmptyOrMatching)
+                && !string.IsNullOrEmpty(selection.StorageCapacityStateHash)
+                && observedHash == selection.StorageCapacityStateHash;
 
     public static bool ConfirmsEcho(PrepareConfigureBuildingRequest request, PreparedNormalAction? response)
     {

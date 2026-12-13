@@ -5,11 +5,14 @@ namespace Spherewright.Contracts.Resources;
 public static class ResourceNodeKinds
 {
     public const string Vein = "vein";
+    public const string VeinGroup = "vein-group";
     public const string Vegetation = "vegetation";
 }
 
 public sealed class ListResourceNodesRequest
 {
+    public LocalSearchArea? Area { get; set; }
+
     public int PlanetId { get; set; }
 
     public string? Kind { get; set; }
@@ -25,6 +28,8 @@ public sealed class ListResourceNodesRequest
 
 public sealed class ListResourceNodesResult
 {
+    public LocalSearchArea? Area { get; set; }
+
     public string SessionId { get; set; } = string.Empty;
 
     public int PlanetId { get; set; }
@@ -38,6 +43,8 @@ public sealed class ListResourceNodesResult
     public List<ResourceNodeSnapshot> Nodes { get; set; } = new List<ResourceNodeSnapshot>();
 
     public string? NextCursor { get; set; }
+
+    public List<VeinGroupSnapshot>? VeinGroups { get; set; }
 }
 
 public sealed class InspectResourceNodeRequest
@@ -97,4 +104,14 @@ public sealed class ResourceYieldSnapshot
     public int Count { get; set; }
 
     public float Chance { get; set; }
+}
+
+public sealed class VeinGroupSnapshot
+{
+    public int GroupIndex { get; set; }
+    public string ResourceType { get; set; } = string.Empty;
+    public Vector3Snapshot CenterDirection { get; set; } = new();
+    public int VeinCount { get; set; }
+    public long RemainingAmount { get; set; }
+    public long CapturedAtGameTick { get; set; }
 }

@@ -173,14 +173,16 @@ internal sealed partial class NormalGameActionCoordinator
         {
             return BridgeError.Create(
                 BridgeErrorCodes.InvalidRequest,
-                "Dismantle accepts a resource miner, ordinary2011/2012 sorter, isolated empty default2101 storage, isolated empty2001 chain head, or one2203 wind turbine.",
+                "Dismantle accepts a resource miner, isolated2306 water pump, ordinary2011/2012 sorter, isolated empty default2101 storage, isolated empty2001 chain head, or one2203 wind turbine.",
                 false,
                 "Inspect one supported positive entity and prepare again; other types are not implicitly authorized.");
         }
 
         var item = LDB.items.Select(target.ItemId);
+        var pump = target.ItemId == WaterPumpDismantlePolicy.PumpItemId;
         if (item?.prefabDesc is null
-            || (target.ComponentKind == "miner" && !item.prefabDesc.veinMiner
+            || (pump && (item.prefabDesc.minerType != EMinerType.Water || !CanRecoverWaterPump(target)))
+            || (!pump && target.ComponentKind == "miner" && !item.prefabDesc.veinMiner
                 && !item.prefabDesc.oilMiner
                 && item.prefabDesc.minerType != EMinerType.Vein
                 && item.prefabDesc.minerType != EMinerType.Oil)
@@ -191,7 +193,7 @@ internal sealed partial class NormalGameActionCoordinator
         {
             return BridgeError.Create(
                 BridgeErrorCodes.InvalidRequest,
-                "The inspected entity is not a supported current-version resource miner, basic sorter, empty storage or empty basic belt head.",
+                "Unsupported dismantle target. A water pump must have a verified water miner, bounded output and no connected objects.",
                 false,
                 "Use one explicitly supported entity; no general building removal.");
         }
@@ -280,6 +282,22 @@ internal sealed partial class NormalGameActionCoordinator
         return null;
     }
 
+    private static bool CanRecoverWaterPump(FactoryEntitySnapshot target)
+    {
+        var factory = GameMain.localPlanet?.factory;
+        if (factory?.factorySystem is not { } system || factory.planetId != target.PlanetId
+            || target.ObjectId <= 0 || target.ObjectId >= factory.entityCursor || target.ObjectId >= factory.entityPool.Length)
+            return false;
+        ref var entity = ref factory.entityPool[target.ObjectId];
+        if (entity.id != target.ObjectId || entity.protoId != target.ItemId || entity.minerId <= 0
+            || entity.minerId >= system.minerCursor || entity.minerId >= system.minerPool.Length) return false;
+        ref var miner = ref system.minerPool[entity.minerId];
+        return miner.id == entity.minerId && miner.entityId == entity.id && miner.type == EMinerType.Water
+            && miner.veinCount == 0 && miner.insertTarget == 0
+            && (miner.productId == 0 || LDB.items.Select(miner.productId) is { StackSize: > 0 })
+            && WaterPumpDismantlePolicy.CanRecover(target, miner.productId, miner.productCount);
+    }
+
     private static int CountConservativeRecoverySlots(FactoryEntitySnapshot target)
     {
         var recovery = CaptureExpectedDismantleRecovery(target);
@@ -313,9 +331,12 @@ internal sealed partial class NormalGameActionCoordinator
             new InspectFactoryEntityRequest { PlanetId = action.PlanetId, ObjectId = action.Plan.EntityId });
         if (!targetResult.Success || targetResult.Value is null)
         {
-            throw new InvalidOperationException("The exact dismantle target disappeared before execution.");
+            throw new StartCheckException("dismantle_target", "The exact dismantle target disappeared before execution.");
         }
 
+        var pump = targetResult.Value.ItemId == WaterPumpDismantlePolicy.PumpItemId;
+        if (pump && !CanRecoverWaterPump(targetResult.Value))
+            throw new StartCheckException("pump_binding", "Water pump identity, connections or buffer changed before removal.");
         var expectedRecovery = CaptureExpectedDismantleRecovery(targetResult.Value);
         var sorter = targetResult.Value.ComponentKind == "inserter";
         var emptyStorage = targetResult.Value.ComponentKind == "storage";
@@ -343,13 +364,13 @@ internal sealed partial class NormalGameActionCoordinator
             windBoundary = CaptureWindDismantleBoundary(targetResult.Value, true);
         }
         var survivors = sorter ? CaptureSorterDismantleNeighbors(targetResult.Value) : new List<FactoryEntitySnapshot>();
-        var beforeInc = sorter || emptyStorage || emptyBelt || wind ? CaptureDismantleInventoryInc(player) : null;
+        var beforeInc = pump || sorter || emptyStorage || emptyBelt || wind ? CaptureDismantleInventoryInc(player) : null;
         var cargo = targetResult.Value.Buffers.SingleOrDefault(b => b.Role == "inserter-held");
         foreach (var survivor in survivors)
             survivor.Connections.RemoveAll(e => e.OtherObjectId == action.Plan.EntityId);
         if (!player.controller.actionBuild.DoDismantleObject(action.Plan.EntityId))
         {
-            throw new InvalidOperationException("DSP's normal dismantle path rejected the exact entity.");
+            throw new StartCheckException("dismantle_native_rejection", "DSP's normal dismantle path rejected the exact entity.");
         }
 
         if (sorter)
@@ -365,6 +386,9 @@ internal sealed partial class NormalGameActionCoordinator
                 cargo?.ItemId ?? 0, cargo?.Inc ?? 0))
                 throw new InvalidOperationException("Native sorter removal did not preserve the exact cargo proliferation points.");
         }
+
+        if (pump && !SorterDismantlePolicy.ProvesIncRecovery(beforeInc!, CaptureDismantleInventoryInc(player), 0, 0))
+            throw new StartCheckException("pump_inventory_inc", "Water pump recovery changed inventory proliferation points.");
 
         if (emptyBoundary is not null)
         {
@@ -393,7 +417,7 @@ internal sealed partial class NormalGameActionCoordinator
             new InspectFactoryEntityRequest { PlanetId = action.PlanetId, ObjectId = action.Plan.EntityId });
         if (afterTarget.Success || afterTarget.Error?.Code != BridgeErrorCodes.InvalidEntity)
         {
-            throw new InvalidOperationException("The target entity still exists or its disappearance could not be proven after dismantle.");
+            throw new StartCheckException("dismantle_readback", "The target entity still exists or its disappearance could not be proven after dismantle.");
         }
 
         var afterInventory = CaptureInventory(player);

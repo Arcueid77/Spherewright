@@ -34,6 +34,7 @@ public sealed class ActionResultSnapshot
     public Spherewright.Contracts.Factory.NativeStackSnapshot? StackConstructionReadback { get; set; }
     public StationCargoWithdrawalReadback? StationCargoWithdrawalReadback { get; set; }
     public AssemblerInputReadback? AssemblerInputReadback { get; set; }
+    public ProductionSlotReadback? ProductionSlotReadback { get; set; }
     public Spherewright.Contracts.Players.NativeResumeFailureSnapshot? NativeFirstFailure { get; set; }
 
     public string ActionId { get; set; } = string.Empty;
@@ -66,6 +67,13 @@ public sealed class ActionResultSnapshot
 
     public List<int> TargetObjectIds { get; set; } = new List<int>();
 
+    public List<BuildCompletionObservation>? BuiltEntities { get; set; }
+
+    // Current owned player at observation time, not an action debit.
+    public double? ObservedCoreEnergy { get; set; }
+    public double? ObservedCoreEnergyCapacity { get; set; }
+    public long? EnergyObservedAtGameTick { get; set; }
+
     public int? TargetItemId { get; set; }
 
     public int? RequestedCount { get; set; }
@@ -82,6 +90,8 @@ public sealed class ActionResultSnapshot
     public ResearchQueueReadback? ResearchQueueReadback { get; set; }
     public HandcraftCompletionReadback? HandcraftReadback { get; set; }
     public StorageConfigurationReadback? StorageConfigurationReadback { get; set; }
+
+    public TankValveReadback? TankValveReadback { get; set; }
     public BeltPathReversalReadback? BeltPathReversalReadback { get; set; }
     public MechaWarperSupplyReadback? MechaWarperSupplyReadback { get; set; }
     public NativeHomeReturnEffectSnapshot? NativeHomeReturnFirstEffect {get;set;}
@@ -131,4 +141,28 @@ public sealed class MainMenuReturnReadback
     public bool NativeEndRequested { get; set; }
     public bool MainMenuVerified { get; set; }
     public string? FailedPredicate { get; set; }
+}
+
+public sealed class TankValveReadback
+{
+    public long CapturedAtGameTick { get; set; }
+    public int EntityId { get; set; }
+    public string Mode { get; set; } = string.Empty;
+    public bool InputEnabled { get; set; }
+    public bool OutputEnabled { get; set; }
+    public int FluidId { get; set; }
+    public int FluidCount { get; set; }
+    public int FluidInc { get; set; }
+    public int VerifiedLayers { get; set; }
+}
+
+public sealed class BuildCompletionObservation
+{
+    public int EntityId { get; set; }
+    public int ItemId { get; set; }
+    public int? PowerNetworkId { get; set; }
+    public double? PowerServeRatio { get; set; }
+    public bool? BothEndsConnected { get; set; }
+    public int? SourceObjectId { get; set; }
+    public int? DestinationObjectId { get; set; }
 }

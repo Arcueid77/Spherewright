@@ -40,10 +40,11 @@ internal sealed partial class NormalGameActionCoordinator
                 return InvalidPlan("Every newly assigned storage filter item must be unlocked.");
         }
         catch (ArgumentException ex) { return InvalidPlan(ex.Message); }
-        var liveCapacity = request.StorageOperation == StorageConfigurationOperations.SetBans;
-        var capacityHash = liveCapacity ? snapshot.Value.StorageCapacityStateHash : null;
-        if (liveCapacity && capacityHash is null)
+        var liveCapacity = StorageConfigurationSelectionPolicy.UsesLiveContents(
+            snapshot.Value, request.StorageOperation, request.ExpectedFactoryStateHash);
+        if (request.StorageOperation == StorageConfigurationOperations.SetBans && !liveCapacity)
             return InvalidPlan("The exact warehouse topology and storage-link binding is unavailable.");
+        var capacityHash = liveCapacity ? snapshot.Value.StorageCapacityStateHash : null;
         var beforeHash = StorageConfigurationPolicy.Fingerprint(before!);
         var identityHash = StorageLinksFingerprint(storage!);
         var expectedHash = CanonicalStateHash.Combine(NormalActionKinds.ConfigureBuilding,
@@ -51,7 +52,8 @@ internal sealed partial class NormalGameActionCoordinator
             request.FilterItemId, request.StorageBannedGridCount, identityHash,
             liveCapacity ? capacityHash : snapshot.Value.StateHash,
             liveCapacity ? target.Value.EndpointStateHash : beforeHash,
-            liveCapacity ? null : StorageConfigurationPolicy.Fingerprint(after));
+            liveCapacity ? StorageConfigurationPolicy.ConfigurationFingerprint(after)
+                : StorageConfigurationPolicy.Fingerprint(after));
         var plan = NormalActionPlanPayload.StorageConfiguration(sessionId!, request.PlanetId, targetId,
             target.Value.StateHash, target.Value.EndpointStateHash, identityHash, beforeHash, expectedHash, request.StorageOperation,
             request.FilterItemId, request.StorageBannedGridCount, after);
@@ -85,12 +87,13 @@ internal sealed partial class NormalGameActionCoordinator
     private BridgeError? CaptureStorageConfigurationFrame(NormalActionPlanPayload plan, out StorageConfigurationFrame? frame)
     {
         frame = null;
-        var liveCapacity = plan.StorageOperation == StorageConfigurationOperations.SetBans;
+        // A full-state filter plan stays strict. Only an explicitly selected
+        // capacity hash permits changes in contents before this same-tick frame.
+        var liveCapacity = plan.StorageCapacityStateHash is not null;
         var selected = _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
             new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.StorageSelectionObjectId });
         if (!selected.Success || selected.Value is null || StorageConfigurationSelectionPolicy.ResolveTarget(selected.Value) != plan.EntityId
-            || (liveCapacity ? plan.StorageCapacityStateHash is null
-                || selected.Value.StorageCapacityStateHash != plan.StorageCapacityStateHash
+            || (liveCapacity ? selected.Value.StorageCapacityStateHash != plan.StorageCapacityStateHash
                 : selected.Value.StateHash != plan.StorageSelectionStateHash))
             return Stale("The warehouse layer, topology, configuration or distributor selection changed.");
 
@@ -126,7 +129,7 @@ internal sealed partial class NormalGameActionCoordinator
     {
         var plan = action.Plan;
         if (CaptureStorageConfigurationFrame(plan, out var frame) is not null || frame is null)
-            throw new InvalidOperationException("Storage configuration lost its exact pre-write proof.");
+            throw new StartCheckException("storage_binding", "Storage configuration lost its exact pre-write proof.");
         var storage = frame.Storage;
         var before = frame.Before;
         var expectedAfter = frame.ExpectedAfter;
@@ -170,7 +173,7 @@ internal sealed partial class NormalGameActionCoordinator
             || StorageConfigurationPolicy.Fingerprint(after!) != StorageConfigurationPolicy.Fingerprint(expectedAfter)
             || CapturePlayerPackageState(GameMain.mainPlayer) != packageBefore
             || !readback.Success || readback.Value is null || readback.Value.EndpointStateHash != expectedEndpoint)
-            throw new InvalidOperationException("Storage UI configuration could not prove exact ordered inventory, filters, identity, topology and player preservation.");
+            throw new StartCheckException("storage_readback", "Storage UI configuration could not prove exact ordered inventory, filters, identity, topology and player preservation.");
         action.TargetObjectId = plan.EntityId;
         // Retain the immediate boundary. Fresh inspection after terminal can already
         // include normal inserter delivery, notably the held cargo released by unbanning.

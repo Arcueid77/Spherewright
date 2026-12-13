@@ -18,6 +18,9 @@ public sealed class PlayerStateSnapshot
 
     public string? UpgradePlayerStateHash { get; set; }
 
+    // Opt-in binding for an ordinary build, handcraft or warehouse transfer.
+    public string? WorkPlayerStateHash { get; set; }
+
     public Vector3Snapshot Position { get; set; } = new Vector3Snapshot();
 
     public string MovementState { get; set; } = string.Empty;
@@ -71,6 +74,10 @@ public sealed class PlayerStateSnapshot
     public List<HandcraftTaskSnapshot> HandcraftQueue { get; set; } = new List<HandcraftTaskSnapshot>();
 
     public ConstructionDroneSnapshot ConstructionDrones { get; set; } = new ConstructionDroneSnapshot();
+
+    public NativeNavigationTaskSnapshot? NativeNavigationTask { get; set; }
+
+    public GroundItemSurvey? GroundItems { get; set; }
 
     public NativePlayerPhysicsSnapshot? NativePhysics { get; set; }
     public NativeLocalControlEnergyObservation? NativeLocalControlEnergy { get; set; }
@@ -198,4 +205,29 @@ public sealed class ActiveConstructionDroneObservation
     public Spherewright.Contracts.Celestial.UniversalPositionSnapshot Position {get;set;}=new();
     public Vector3Snapshot TargetPosition {get;set;}=new();
     public Vector3Snapshot InitialVector {get;set;}=new();
+}
+
+public sealed class NativeNavigationTaskSnapshot
+{
+    public bool Navigating { get; set; }
+    public bool HasTask { get; set; }
+    public int TargetAstroId { get; set; }
+    public bool MatchesActiveAction { get; set; }
+    public string? Warning { get; set; }
+}
+
+public sealed class GroundItemSurvey
+{
+    public float Radius { get; set; }
+    public bool Truncated { get; set; }
+    public List<GroundItemObservation> Piles { get; set; } = new();
+}
+
+public sealed class GroundItemObservation
+{
+    public int ItemId { get; set; }
+    public int Count { get; set; }
+    public int Inc { get; set; }
+    public float Distance { get; set; }
+    public Vector3Snapshot Position { get; set; } = new();
 }
