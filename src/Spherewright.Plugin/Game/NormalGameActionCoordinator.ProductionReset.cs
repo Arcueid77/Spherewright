@@ -139,7 +139,7 @@ internal sealed partial class NormalGameActionCoordinator
         foreach(var row in b.Plan.Returns){expected.TryGetValue(row.ItemId,out var old);expected[row.ItemId]=(old.Count+row.Count,old.Inc+row.Inc);}
         var prior=_reader.GetProgressionStateOnMainThread(plan.SessionId,new LocalPlanetRequest{PlanetId=plan.PlanetId});
         var original=_reader.InspectFactoryEntityOnMainThread(plan.SessionId,new InspectFactoryEntityRequest{PlanetId=plan.PlanetId,ObjectId=plan.TransferStorageEntityId});
-        if(!prior.Success || prior.Value is null || !original.Success || original.Value is null)throw new InvalidOperationException("production_reset_same_tick_before_unavailable");
+        if(!prior.Success || prior.Value is null || !original.Success || original.Value is null)throw NativeCheck("production_reset_same_tick_before_unavailable");
         // Exact normal UI business methods. Never assign served/produced,
         // matrix points, package grids, technology, simulation time or energy.
         if(b.Assemblers is not null)b.Factory.factorySystem.TakeBackItems_Assembler(p,b.ComponentId);
@@ -152,7 +152,7 @@ internal sealed partial class NormalGameActionCoordinator
             || entity.Value.ObjectId!=original.Value.ObjectId || entity.Value.ItemId!=original.Value.ItemId
             || PluginJson.Serialize(entity.Value.Connections)!=PluginJson.Serialize(original.Value.Connections)
             || !progression.Success || progression.Value is null || progression.Value.StateHash!=prior.Value.StateHash)
-            throw new InvalidOperationException("production_reset_complete_native_conservation_unproved");
+            throw NativeCheck("production_reset_complete_native_conservation_unproved");
         action.TargetObjectId=plan.TransferStorageEntityId;action.BeforeTargetAmount=b.Plan.Returns.Sum(x=>x.Count);action.AfterTargetAmount=0;
         action.AfterInventory=CaptureInventory(p);action.CompletedAtGameTick=GameMain.gameTick;
         action.AfterStateHash=CanonicalStateHash.Combine("production-reset-completed-v1",entity.Value.StateHash,PluginJson.Serialize(action.AfterInventory),progression.Value.StateHash);

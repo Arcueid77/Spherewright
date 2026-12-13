@@ -68,7 +68,7 @@ internal sealed partial class NormalGameActionCoordinator
             || !TryCaptureMechaWarperSupply(plan.SessionId, plan.PlanetId, action.ActionId,
                 plan.MechaWarperSupplyBinding, out var binding, out var before)
             || !EvaluateMechaWarperSupply(before!, plan.Count,plan.MechaWarperUiTopUp).Allowed)
-            throw new InvalidOperationException("Native warper supply lost its exact fresh pre-write proof.");
+            throw NativeCheck("Native warper supply lost its exact fresh pre-write proof.");
         var beforeFacts = before!;
         var nativeBinding = binding!;
         var readback = new MechaWarperSupplyReadback { CapturedAtGameTick = GameMain.gameTick,
@@ -113,7 +113,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (nativeFailure is not null)
             throw new InvalidOperationException("The original native warper-supply call threw; retain its readback and do not replay.", nativeFailure);
         if (verification?.Succeeded != true)
-            throw new InvalidOperationException("Native warper supply did not prove its exact prepared count, bilateral count/inc and unchanged setting; retain the original action.");
+            throw NativeCheck("Native warper supply did not prove its exact prepared count, bilateral count/inc and unchanged setting; retain the original action.");
         }
         finally
         {
@@ -203,7 +203,7 @@ internal sealed partial class NormalGameActionCoordinator
         if(stored<taken)
         {
             var restored=binding.Package.AddItemStacked(1210,taken-stored,remainderInc,out var rejectedInc);
-            if(restored!=taken-stored || rejectedInc!=0)throw new InvalidOperationException("Native UI transfer remainder was not conserved; retain the original action.");
+            if(restored!=taken-stored || rejectedInc!=0)throw NativeCheck("Native UI transfer remainder was not conserved; retain the original action.");
         }
         return taken==count && stored==count;
     }

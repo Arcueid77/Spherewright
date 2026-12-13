@@ -113,7 +113,7 @@ internal sealed partial class NormalGameActionCoordinator
         var plan=action.Plan;var b=plan.StationCargo!;var index=b.Plan.StorageIndex;var itemId=plan.TransferItemId;
         var before=_reader.InspectFactoryEntityOnMainThread(plan.SessionId,new InspectFactoryEntityRequest{PlanetId=plan.PlanetId,ObjectId=plan.TransferStorageEntityId});
         if(!before.Success || before.Value?.LogisticsStation is not { } beforeStation)
-            throw new InvalidOperationException("station_cargo_same_tick_before_unavailable");
+            throw NativeCheck("station_cargo_same_tick_before_unavailable");
         var slots=b.Storage.ToArray();var packageBefore=b.Package.GetItemCount(itemId);var packageIncBefore=StationCargoPackageInc(b.Package,itemId);
         var otherPackage=CapturePlayerPackageStateExcludingItem(b.Package,itemId);
         var takenItem=itemId;var takenCount=plan.Count;
@@ -122,9 +122,9 @@ internal sealed partial class NormalGameActionCoordinator
         // insertion. No station count, grid, energy or simulation field is set.
         b.Station.TakeItem(ref takenItem,ref takenCount,out var takenInc);
         if(takenItem!=itemId || takenCount!=plan.Count || takenInc!=0)
-            throw new InvalidOperationException("station_cargo_native_exact_take_unproved");
+            throw NativeCheck("station_cargo_native_exact_take_unproved");
         var added=b.Package.AddItemStacked(itemId,takenCount,takenInc,out var remainingInc);
-        if(added!=takenCount || remainingInc!=0)throw new InvalidOperationException("station_cargo_native_package_add_unproved");
+        if(added!=takenCount || remainingInc!=0)throw NativeCheck("station_cargo_native_package_add_unproved");
         b.Player.NotifyPackageAddItem(itemId,added,0);
         var after=_reader.InspectFactoryEntityOnMainThread(plan.SessionId,new InspectFactoryEntityRequest{PlanetId=plan.PlanetId,ObjectId=plan.TransferStorageEntityId});
         var slotsPreserved=b.Storage.Length==slots.Length;
@@ -157,7 +157,7 @@ internal sealed partial class NormalGameActionCoordinator
             PackageCountAfter=packageAfter,PackageIncBefore=packageIncBefore,PackageIncAfter=packageIncAfter,
             ExactNativeBindingVerified=true,StationOtherStatePreserved=slotsPreserved && otherStationPreserved,
             PackageOtherStockPreserved=otherPackagePreserved,ConservationVerified=conserved,CapturedAtGameTick=GameMain.gameTick};
-        if(!conserved)throw new InvalidOperationException("station_cargo_complete_bilateral_conservation_unproved");
+        if(!conserved)throw NativeCheck("station_cargo_complete_bilateral_conservation_unproved");
         action.TargetObjectId=plan.TransferStorageEntityId;action.TargetItemId=itemId;
         action.BeforeTargetAmount=slots[index].count;action.AfterTargetAmount=b.Storage[index].count;
         action.AfterInventory=CaptureInventory(b.Player);action.CompletedAtGameTick=GameMain.gameTick;

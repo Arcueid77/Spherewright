@@ -30,7 +30,7 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(playerResult.Error!);
         }
 
-        if (!string.Equals(request.ExpectedPlayerStateHash, playerResult.Value.StateHash, StringComparison.Ordinal))
+        if (!MatchesWorkPlayer(request.ExpectedPlayerStateHash, playerResult.Value))
         {
             return StalePlan("Player inventory or mecha fuel state changed after inspection.");
         }
@@ -74,7 +74,7 @@ internal sealed partial class NormalGameActionCoordinator
                 "Use the exact count reported by current package and fuel-grid capacity, then prepare again."));
         }
 
-        var playerActionHash = CanonicalStateHash.PlayerAction(playerResult.Value);
+        var playerActionHash = BindWorkPlayer(request.ExpectedPlayerStateHash, playerResult.Value);
         var expectedHash = CanonicalStateHash.Combine(
             NormalActionKinds.Refuel,
             _sessions.SessionId,
@@ -120,7 +120,7 @@ internal sealed partial class NormalGameActionCoordinator
             return playerResult.Error;
         }
 
-        if (!string.Equals(CanonicalStateHash.PlayerAction(playerResult.Value), plan.PlayerStateHash, StringComparison.Ordinal))
+        if (!MatchesWorkPlayer(plan.PlayerStateHash, playerResult.Value))
         {
             return Stale("Player inventory or mecha fuel state changed after refuel preparation.");
         }
@@ -139,16 +139,16 @@ internal sealed partial class NormalGameActionCoordinator
     private static void ExecuteRefuelOnMainThread(ActionRecord action)
     {
         var player = GameMain.mainPlayer
-            ?? throw new InvalidOperationException("The player is unavailable.");
+            ?? throw NativeCheck("The player is unavailable.");
         var plan = action.Plan;
         var fuelStorage = player.mecha?.reactorStorage
-            ?? throw new InvalidOperationException("The mecha fuel chamber is unavailable.");
+            ?? throw NativeCheck("The mecha fuel chamber is unavailable.");
         var playerBefore = player.package.GetItemCount(plan.FuelItemId, out var playerIncBefore);
         var fuelBefore = fuelStorage.GetItemCount(plan.FuelItemId, out var fuelIncBefore);
 
         if (!player.mecha.AutoReplenishFuel(plan.FuelItemId, plan.FuelGrid))
         {
-            throw new InvalidOperationException("DSP's native mecha fuel transfer rejected the prepared stack.");
+            throw NativeCheck("DSP's native mecha fuel transfer rejected the prepared stack.");
         }
 
         var playerAfter = player.package.GetItemCount(plan.FuelItemId, out var playerIncAfter);
@@ -158,7 +158,7 @@ internal sealed partial class NormalGameActionCoordinator
             || playerBefore + fuelBefore != playerAfter + fuelAfter
             || playerIncBefore + fuelIncBefore != playerIncAfter + fuelIncAfter)
         {
-            throw new InvalidOperationException("Mecha refuel readback did not prove exact bilateral item conservation.");
+            throw NativeCheck("Mecha refuel readback did not prove exact bilateral item conservation.");
         }
 
         action.TargetItemId = plan.FuelItemId;
@@ -349,7 +349,7 @@ internal sealed partial class NormalGameActionCoordinator
         var session = _sessions.CaptureOnMainThread();
         if (!session.LastOwnedSaveGameTick.HasValue)
         {
-            throw new InvalidOperationException("The owned save completed without a recorded game tick.");
+            throw NativeCheck("The owned save completed without a recorded game tick.");
         }
 
         if (action.Plan.SavePreservation is null) CloseVoyagerAfterNormalSave(action, session);

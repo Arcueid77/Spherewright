@@ -53,12 +53,12 @@ internal sealed partial class NormalGameActionCoordinator
     private void ExecuteMechaWarperAutoSupplyOnMainThread(ActionRecord action)
     {
         var plan = action.Plan;
-        if (plan.MechaWarperAutoSupplyAttempted) throw new InvalidOperationException("The original checkbox write must never be repeated.");
+        if (plan.MechaWarperAutoSupplyAttempted) throw NativeCheck("The original checkbox write must never be repeated.");
         if (RevalidateMechaWarperAutoSupplyOnMainThread(plan, action.ActionId) is {} error)
             throw new InvalidOperationException(error.Message);
         if (!TryCaptureMechaWarperSupply(plan.SessionId, plan.PlanetId, action.ActionId,
                 plan.MechaWarperSupplyBinding, out var binding, out var before) || before is null || binding is null)
-            throw new InvalidOperationException("The exact pre-write native binding is unavailable.");
+            throw NativeCheck("The exact pre-write native binding is unavailable.");
         var packageBefore = CapturePlayerPackageState(binding.Player);
         var readback = new MechaWarperAutoSupplyReadback { CapturedAtGameTick=GameMain.gameTick,
             EnabledBefore=before.AutoReplenishWarper, PackageCountBefore=before.PackageCount,
@@ -71,7 +71,7 @@ internal sealed partial class NormalGameActionCoordinator
         binding.Mecha.autoReplenishWarper = !binding.Mecha.autoReplenishWarper;
         if (!TryCaptureMechaWarperSupply(plan.SessionId, plan.PlanetId, action.ActionId,
                 binding, out _, out var after) || after is null)
-            throw new InvalidOperationException("The original setting write has incomplete readback; retain its action.");
+            throw NativeCheck("The original setting write has incomplete readback; retain its action.");
         readback.EnabledAfter = after.AutoReplenishWarper;
         readback.PackageCountAfter = after.PackageCount;
         readback.PackageIncAfter = after.PackageInc;
@@ -81,7 +81,7 @@ internal sealed partial class NormalGameActionCoordinator
         readback.ReadbackComplete = true;
         readback.ConservationVerified = MechaWarperAutoSupplyPolicy.VerifyReadback(before, after, readback.PackageContentsPreserved);
         if (!readback.ConservationVerified)
-            throw new InvalidOperationException("Native setting or exact package/chamber conservation was not proved; retain the original action.");
+            throw NativeCheck("Native setting or exact package/chamber conservation was not proved; retain the original action.");
         action.AfterStateHash = CanonicalStateHash.Combine("mecha-warper-auto-supply-v1",
             MechaWarperSupplyPolicy.Fingerprint(before), MechaWarperSupplyPolicy.Fingerprint(after), packageBefore);
         Complete(action, "Native warper auto-supply enabled once; no package or chamber stock moved. Subsequent normal replenishment and flight need fresh independent proof.");

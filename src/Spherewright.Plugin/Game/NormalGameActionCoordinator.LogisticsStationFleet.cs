@@ -245,13 +245,13 @@ internal sealed partial class NormalGameActionCoordinator
     private void ExecuteStationFleetTransferOnMainThread(ActionRecord action)
     {
         var factory = GameMain.localPlanet?.factory
-            ?? throw new InvalidOperationException("The local factory is unavailable.");
+            ?? throw NativeCheck("The local factory is unavailable.");
         var player = GameMain.mainPlayer
-            ?? throw new InvalidOperationException("The player is unavailable.");
+            ?? throw NativeCheck("The player is unavailable.");
         var plan = action.Plan;
         if (!TryGetFleetStation(factory, plan.FleetTransferStationEntityId, out var station, out _, out _))
         {
-            throw new InvalidOperationException("The exact logistics station disappeared.");
+            throw NativeCheck("The exact logistics station disappeared.");
         }
 
         var stationBeforeResult = _reader.InspectFactoryEntityOnMainThread(
@@ -262,7 +262,7 @@ internal sealed partial class NormalGameActionCoordinator
                 ObjectId = plan.FleetTransferStationEntityId,
             });
         var stationBefore = stationBeforeResult.Value?.LogisticsStation
-            ?? throw new InvalidOperationException("The station fleet could not be captured before transfer.");
+            ?? throw NativeCheck("The station fleet could not be captured before transfer.");
         var playerBefore = player.package.GetItemCount(plan.FleetTransferItemId, out var playerIncBefore);
         var isWarper = plan.FleetTransferItemId == LogisticsFleetItemIds.Warper;
         var idleBefore = isWarper ? station!.warperCount : plan.FleetTransferItemId == LogisticsFleetItemIds.Drone
@@ -281,7 +281,7 @@ internal sealed partial class NormalGameActionCoordinator
             var removed = player.package.TakeItem(plan.FleetTransferItemId, plan.Count, out var removedInc);
             if (removed != plan.Count || removedInc != 0)
             {
-                throw new InvalidOperationException("The player package did not remove the prepared unproliferated fleet count.");
+                throw NativeCheck("The player package did not remove the prepared unproliferated fleet count.");
             }
 
             if (plan.FleetTransferItemId == LogisticsFleetItemIds.Drone)
@@ -302,7 +302,7 @@ internal sealed partial class NormalGameActionCoordinator
             var added = player.package.AddItemStacked(plan.FleetTransferItemId, plan.Count, 0, out var remainingInc);
             if (added != plan.Count || remainingInc != 0)
             {
-                throw new InvalidOperationException("The player package did not accept the prepared idle fleet count.");
+                throw NativeCheck("The player package did not accept the prepared idle fleet count.");
             }
 
             if (plan.FleetTransferItemId == LogisticsFleetItemIds.Drone)
@@ -329,7 +329,7 @@ internal sealed partial class NormalGameActionCoordinator
                 ObjectId = plan.FleetTransferStationEntityId,
             });
         var stationAfter = stationAfterResult.Value?.LogisticsStation
-            ?? throw new InvalidOperationException("The station fleet could not be captured after transfer.");
+            ?? throw NativeCheck("The station fleet could not be captured after transfer.");
         var playerAfter = player.package.GetItemCount(plan.FleetTransferItemId, out var playerIncAfter);
         var idleAfter = isWarper ? station.warperCount : plan.FleetTransferItemId == LogisticsFleetItemIds.Drone
             ? station.idleDroneCount
@@ -356,7 +356,7 @@ internal sealed partial class NormalGameActionCoordinator
             || !string.Equals(stationStorageBefore, CaptureLogisticsStationStorageState(station), StringComparison.Ordinal)
             || !string.Equals(stationBefore.ConfigurationStateHash, stationAfter.ConfigurationStateHash, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("Post-transfer readback did not prove exact fleet conservation and preservation of unrelated station/player state.");
+            throw NativeCheck("Post-transfer readback did not prove exact fleet conservation and preservation of unrelated station/player state.");
         }
 
         action.TargetObjectId = plan.FleetTransferStationEntityId;

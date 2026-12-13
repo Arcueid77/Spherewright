@@ -299,14 +299,14 @@ internal sealed partial class NormalGameActionCoordinator
             || !EmptyJoinPreviewGraphMatches(tool, sourceCover, destinationCover!, previews)
             || !EmptyJoinBindingsMatch(factory, destination)
             || ReadBeltJoinConnections(factory, destination.EntityId).Skip(1).Take(3).Any(c => c.OtherObjectId != 0)))
-            throw new InvalidOperationException("The exact empty target path changed before native construction.");
+            throw NativeCheck("The exact empty target path changed before native construction.");
         CreateWithSourceCoverProof(factory, tool, sourceCover, previews, source);
         if (destination is not null && (destinationCover!.objId != destination.EntityId
             || !DestinationCoverMatches(destinationCover, destination, previews)
             || !EmptyJoinBindingsMatch(factory, destination, previews[previews.Count - 1].objId)
             || !ProvesCreatedEmptyJoin(factory, source, destination, previews)
             || !ProvesDestinationInput(factory, destination, previews[previews.Count - 1].objId, true)))
-            throw new InvalidOperationException("Native target reuse path, cargo or reciprocal connection proof failed; do not replay.");
+            throw NativeCheck("Native target reuse path, cargo or reciprocal connection proof failed; do not replay.");
     }
 
     private static bool EmptyJoinPreviewGraphMatches(SpherewrightPathBuildTool tool, BuildPreview? source,

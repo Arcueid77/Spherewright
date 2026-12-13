@@ -11,6 +11,8 @@ public static class ResourceNodeKinds
 
 public sealed class ListResourceNodesRequest
 {
+    public bool Compact { get; set; }
+
     public LocalSearchArea? Area { get; set; }
 
     public int PlanetId { get; set; }
@@ -28,6 +30,8 @@ public sealed class ListResourceNodesRequest
 
 public sealed class ListResourceNodesResult
 {
+    public List<CompactResourceNode>? CompactNodes { get; set; }
+
     public LocalSearchArea? Area { get; set; }
 
     public string SessionId { get; set; } = string.Empty;
@@ -114,4 +118,28 @@ public sealed class VeinGroupSnapshot
     public int VeinCount { get; set; }
     public long RemainingAmount { get; set; }
     public long CapturedAtGameTick { get; set; }
+}
+
+public sealed class CompactResourceNode
+{
+    public int NodeId { get; set; }
+    public string Kind { get; set; } = string.Empty;
+    public string ResourceType { get; set; } = string.Empty;
+    public Vector3Snapshot Position { get; set; } = new Vector3Snapshot();
+    public int RemainingAmount { get; set; }
+    public int GroupIndex { get; set; }
+    public int MinerCount { get; set; }
+    public float DistanceFromPlayer { get; set; }
+
+    public static CompactResourceNode From(ResourceNodeSnapshot row) => new()
+    {
+        NodeId = row.NodeId,
+        Kind = row.Kind,
+        ResourceType = row.ResourceType,
+        Position = row.Position,
+        RemainingAmount = row.RemainingAmount,
+        GroupIndex = row.GroupIndex,
+        MinerCount = row.MinerCount,
+        DistanceFromPlayer = row.DistanceFromPlayer,
+    };
 }

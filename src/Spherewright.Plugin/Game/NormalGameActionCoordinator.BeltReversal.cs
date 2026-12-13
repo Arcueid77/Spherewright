@@ -39,7 +39,7 @@ internal sealed partial class NormalGameActionCoordinator
             || player.inhandItemId != 0 || player.inhandItemCount != 0 || player.inhandItemInc != 0
             || player.mecha.forge.tasks.Count != 0
             || _flightCheckpoints.VoyagerJourney is { } journey && !IsVoyagerJourneyClosed(journey))
-            throw new InvalidOperationException("belt_reversal_requires_idle_native_context_and_closed_journey");
+            throw NativeCheck("belt_reversal_requires_idle_native_context_and_closed_journey");
         if (NativePlayerStationaryForSettingBlocker(player) is { } physical)
             throw new InvalidOperationException(physical);
         var inspected = _reader.InspectFactoryEntityOnMainThread(_sessions.SessionId,
@@ -53,28 +53,28 @@ internal sealed partial class NormalGameActionCoordinator
             || !EmptyStorageDismantlePolicy.BoundedPool(factory.factorySystem.inserterCursor, factory.factorySystem.inserterPool.Length)
             || !EmptyStorageDismantlePolicy.BoundedPool(factory.cargoTraffic.beltCursor, factory.cargoTraffic.beltPool.Length)
             || !EmptyStorageDismantlePolicy.BoundedPool(factory.cargoTraffic.pilerCursor, factory.cargoTraffic.pilerPool.Length))
-            throw new InvalidOperationException("belt_reversal_requires_complete_empty_bounded_path");
+            throw NativeCheck("belt_reversal_requires_complete_empty_bounded_path");
         var observed = cut.CargoPaths[0];
         var traffic = factory.cargoTraffic;
         var path = traffic.GetCargoPath(observed.PathId);
         if (path?.belts is null || path.belts.Count != observed.BeltObjectIds.Count
             || path.pathLength != observed.PathLengthCells || !ReferenceEquals(path.cargoContainer, factory.cargoContainer))
-            throw new InvalidOperationException("belt_reversal_native_path_binding_unavailable");
+            throw NativeCheck("belt_reversal_native_path_binding_unavailable");
         var binding = new BeltReversalBinding { Factory = factory, Player = player, Path = path, Window = window };
         var members = new HashSet<int>(observed.BeltObjectIds);
         foreach (var id in members)
         {
             if (id >= factory.entityCursor || factory.entityPool[id].id != id)
-                throw new InvalidOperationException("belt_reversal_member_identity_unavailable");
+                throw NativeCheck("belt_reversal_member_identity_unavailable");
             var entity = factory.entityPool[id];
             if (entity.protoId != 2001 || entity.tilt != 0 || entity.beltId <= 0
                 || entity.beltId >= traffic.beltCursor || entity.beltId >= traffic.beltPool.Length
                 || !path.belts.Contains(entity.beltId) || Vector3.Distance(player.position, entity.pos) > player.mecha.buildArea)
-                throw new InvalidOperationException("belt_reversal_member_type_or_range_unavailable");
+                throw NativeCheck("belt_reversal_member_type_or_range_unavailable");
             var belt = traffic.beltPool[entity.beltId];
             if (belt.id != entity.beltId || belt.entityId != id || belt.segPathId != path.id
                 || belt.segIndex < 0 || belt.segLength <= 0 || (long)belt.segIndex + belt.segLength > path.pathLength)
-                throw new InvalidOperationException("belt_reversal_component_binding_unavailable");
+                throw NativeCheck("belt_reversal_component_binding_unavailable");
             binding.Belts.Add(id, belt); binding.Entities.Add(id, entity);
         }
         var ordered = binding.Belts.OrderBy(pair => pair.Value.segIndex).Select(pair => pair.Key).ToList();
@@ -86,22 +86,22 @@ internal sealed partial class NormalGameActionCoordinator
             var next = i + 1 < ordered.Count ? binding.Belts[ordered[i + 1]].id : 0;
             if (!BeltPathReversalPolicy.MatchesLinearMember(belt.mainInputId, belt.outputId,
                     new[] { belt.backInputId, belt.leftInputId, belt.rightInputId }, previous, next))
-                throw new InvalidOperationException("belt_reversal_requires_simple_directed_path");
+                throw NativeCheck("belt_reversal_requires_simple_directed_path");
             for (var slot = 0; slot < 16; slot++)
             {
                 factory.ReadObjectConn(id, slot, out var output, out var other, out var otherSlot);
                 if (other == 0) continue;
                 if (other < 0 || other >= factory.entityCursor || factory.entityPool[other].id != other)
-                    throw new InvalidOperationException("belt_reversal_pending_or_invalid_connection");
+                    throw NativeCheck("belt_reversal_pending_or_invalid_connection");
                 factory.ReadObjectConn(other, otherSlot, out var reverseOutput, out var reverse, out var reverseSlot);
                 if (reverse != id || reverseSlot != slot || reverseOutput == output)
-                    throw new InvalidOperationException("belt_reversal_connection_not_reciprocal");
+                    throw NativeCheck("belt_reversal_connection_not_reciprocal");
                 if (members.Contains(other))
                 {
                     var expected = slot == 0 && i + 1 < ordered.Count ? ordered[i + 1]
                         : slot == 1 && i > 0 ? ordered[i - 1] : 0;
                     if (other != expected || output != (slot == 0) || otherSlot != (slot == 0 ? 1 : 0))
-                        throw new InvalidOperationException("belt_reversal_internal_connection_mismatch");
+                        throw NativeCheck("belt_reversal_internal_connection_mismatch");
                     continue;
                 }
                 var external = factory.entityPool[other];
@@ -111,46 +111,46 @@ internal sealed partial class NormalGameActionCoordinator
                 else if (slot is >= 4 and <= 11 && external.inserterId > 0 && external.protoId is 2011 or 2012)
                 {
                     if (external.inserterId >= factory.factorySystem.inserterCursor)
-                        throw new InvalidOperationException("belt_reversal_sorter_binding_unavailable");
+                        throw NativeCheck("belt_reversal_sorter_binding_unavailable");
                     var sorter = factory.factorySystem.inserterPool[external.inserterId];
                     if (sorter.id != external.inserterId || sorter.entityId != other || sorter.itemCount != 0 || sorter.itemInc != 0
                         || sorter.bidirectional || sorter.canStack || Vector3.Distance(player.position, external.pos) > player.mecha.buildArea)
-                        throw new InvalidOperationException("belt_reversal_related_sorter_not_idle");
+                        throw NativeCheck("belt_reversal_related_sorter_not_idle");
                     binding.Sorters[other] = sorter;
                     binding.Entities[other] = external;
                 }
-                else throw new InvalidOperationException("belt_reversal_external_device_unsupported");
+                else throw NativeCheck("belt_reversal_external_device_unsupported");
             }
         }
-        if (pilers.Count != 1) throw new InvalidOperationException("belt_reversal_requires_one_exact_piler_endpoint");
+        if (pilers.Count != 1) throw NativeCheck("belt_reversal_requires_one_exact_piler_endpoint");
         var pilerEntity = pilers.Single(); binding.PilerId = factory.entityPool[pilerEntity].pilerId;
         if (binding.PilerId >= traffic.pilerCursor || binding.PilerId >= traffic.pilerPool.Length)
-            throw new InvalidOperationException("belt_reversal_piler_binding_unavailable");
+            throw NativeCheck("belt_reversal_piler_binding_unavailable");
         binding.Piler = traffic.pilerPool[binding.PilerId];
         if (binding.Piler.id != binding.PilerId || binding.Piler.entityId != pilerEntity
             || binding.Piler.cacheCargoStack1 != 0 || binding.Piler.cacheCargoStack2 != 0
             || binding.Piler.cacheCargoInc1 != 0 || binding.Piler.cacheCargoInc2 != 0
             || Vector3.Distance(player.position, factory.entityPool[pilerEntity].pos) > player.mecha.buildArea)
-            throw new InvalidOperationException("belt_reversal_piler_cargo_or_range_unproved");
+            throw NativeCheck("belt_reversal_piler_cargo_or_range_unproved");
         var allowed = new HashSet<int>(binding.Sorters.Keys) { pilerEntity };
         for (var id = 1; id < factory.entityCursor; id++)
         {
             var entity = factory.entityPool[id];
             if (entity.id == 0 || members.Contains(id)) continue;
-            if (entity.id != id) throw new InvalidOperationException("belt_reversal_external_identity_invalid");
+            if (entity.id != id) throw NativeCheck("belt_reversal_external_identity_invalid");
             for (var slot = 0; slot < 16; slot++)
             {
                 factory.ReadObjectConn(id, slot, out _, out var other, out _);
                 if (members.Contains(other) && !allowed.Contains(id))
-                    throw new InvalidOperationException("belt_reversal_foreign_reference");
+                    throw NativeCheck("belt_reversal_foreign_reference");
             }
             if (entity.inserterId > 0)
             {
                 if (entity.inserterId >= factory.factorySystem.inserterCursor)
-                    throw new InvalidOperationException("belt_reversal_sorter_pool_identity_invalid");
+                    throw NativeCheck("belt_reversal_sorter_pool_identity_invalid");
                 var sorter = factory.factorySystem.inserterPool[entity.inserterId];
                 if ((members.Contains(sorter.pickTarget) || members.Contains(sorter.insertTarget)) && !binding.Sorters.ContainsKey(id))
-                    throw new InvalidOperationException("belt_reversal_unbound_sorter_reference");
+                    throw NativeCheck("belt_reversal_unbound_sorter_reference");
             }
         }
         for (var id = 1; id < factory.prebuildCursor; id++)
@@ -159,11 +159,11 @@ internal sealed partial class NormalGameActionCoordinator
             for (var slot = 0; slot < 16; slot++)
             {
                 factory.ReadObjectConn(-id, slot, out _, out var other, out _);
-                if (members.Contains(other)) throw new InvalidOperationException("belt_reversal_prebuild_reference");
+                if (members.Contains(other)) throw NativeCheck("belt_reversal_prebuild_reference");
             }
         }
         var stack = _reader.CaptureNativeStack(factory, pilerEntity);
-        if (!stack.Complete) throw new InvalidOperationException("belt_reversal_complete_piler_stack_unavailable");
+        if (!stack.Complete) throw NativeCheck("belt_reversal_complete_piler_stack_unavailable");
         binding.BeltId = factory.entityPool[selectedId].beltId;
         binding.PeerHash = CapturePilerReversalPeers(factory, pilerEntity);
         binding.Plan = new() { SelectedObjectId = selectedId, PathId = path.id, PathLengthCells = path.pathLength,
@@ -192,7 +192,7 @@ internal sealed partial class NormalGameActionCoordinator
     private string CapturePilerReversalPeers(PlanetFactory factory, int pilerId)
     {
         var stack = _reader.CaptureNativeStack(factory, pilerId);
-        if (!stack.Complete) throw new InvalidOperationException("belt_reversal_piler_stack_unavailable");
+        if (!stack.Complete) throw NativeCheck("belt_reversal_piler_stack_unavailable");
         stack.CapturedAtGameTick = 0; stack.StateHash = string.Empty;
         foreach (var layer in stack.Layers)
         {
@@ -261,7 +261,7 @@ internal sealed partial class NormalGameActionCoordinator
             || CapturePlayerPackageState(before.Player) != package
             || !after.Plan.SorterObjectIds.SequenceEqual(before.Plan.SorterObjectIds)
             || !after.Plan.PilerLayerObjectIds.SequenceEqual(before.Plan.PilerLayerObjectIds))
-            throw new InvalidOperationException("belt_reversal_complete_path_or_package_preservation_unproved");
+            throw NativeCheck("belt_reversal_complete_path_or_package_preservation_unproved");
         foreach (var pair in before.Belts)
         {
             var belt = after.Belts[pair.Key]; var old = pair.Value;
@@ -269,7 +269,7 @@ internal sealed partial class NormalGameActionCoordinator
             if (belt.id != old.id || belt.mainInputId != old.outputId || belt.outputId != old.mainInputId
                 || belt.speed != old.speed || entity.protoId != priorEntity.protoId || entity.modelIndex != priorEntity.modelIndex
                 || entity.pos != priorEntity.pos || entity.tilt != 0)
-                throw new InvalidOperationException("belt_reversal_member_direction_or_identity_unproved");
+                throw NativeCheck("belt_reversal_member_direction_or_identity_unproved");
         }
         foreach (var pair in before.Sorters)
         {
@@ -278,7 +278,7 @@ internal sealed partial class NormalGameActionCoordinator
             if (before.Belts.ContainsKey(expected.insertTarget)) expected.insertOffset = (short)-expected.insertOffset;
             if (!expected.Equals(after.Sorters[pair.Key])
                 || !before.Entities[pair.Key].Equals(after.Factory.entityPool[pair.Key]))
-                throw new InvalidOperationException("belt_reversal_sorter_configuration_or_cargo_changed");
+                throw NativeCheck("belt_reversal_sorter_configuration_or_cargo_changed");
         }
         var protectedPiler = after.Piler;
         after.Factory.ReadObjectConn(after.Plan.PilerObjectId, 0, out var firstOutput, out var firstEntity, out _);
@@ -291,10 +291,10 @@ internal sealed partial class NormalGameActionCoordinator
                 || after.Piler.outputBeltId != (firstOutput ? firstBelt : secondBelt))
             || expectedMode == 0 && (after.Piler.inputBeltId != 0 && after.Piler.inputBeltId != firstBelt && after.Piler.inputBeltId != secondBelt
                 || after.Piler.outputBeltId != 0 && after.Piler.outputBeltId != firstBelt && after.Piler.outputBeltId != secondBelt))
-            throw new InvalidOperationException("belt_reversal_native_piler_direction_unproved");
+            throw NativeCheck("belt_reversal_native_piler_direction_unproved");
         protectedPiler.inputBeltId = before.Piler.inputBeltId; protectedPiler.outputBeltId = before.Piler.outputBeltId;
         protectedPiler.pilerState = before.Piler.pilerState;
-        if (!protectedPiler.Equals(before.Piler)) throw new InvalidOperationException("belt_reversal_piler_contents_changed");
+        if (!protectedPiler.Equals(before.Piler)) throw NativeCheck("belt_reversal_piler_contents_changed");
         action.TargetObjectId = action.Plan.EntityId;
         action.BeltPathReversalReadback = new() { BeforeBeltObjectIds = before.Plan.BeltObjectIds,
             AfterBeltObjectIds = after.Plan.BeltObjectIds, PilerObjectId = before.Plan.PilerObjectId,

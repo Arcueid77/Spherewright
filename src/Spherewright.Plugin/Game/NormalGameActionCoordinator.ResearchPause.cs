@@ -19,23 +19,23 @@ internal sealed partial class NormalGameActionCoordinator
     private void ExecuteResearchPauseOnMainThread(ActionRecord action)
     {
         var paused = action.Plan.ResearchPaused
-            ?? throw new InvalidOperationException("Prepared research pause direction is missing.");
+            ?? throw NativeCheck("Prepared research pause direction is missing.");
         if (!CanPrepareResearchPause(action.Plan.TechId, paused))
-            throw new InvalidOperationException("Prepared research pause state changed before execution.");
+            throw NativeCheck("Prepared research pause state changed before execution.");
         var request = new LocalPlanetRequest { PlanetId = action.PlanetId };
         var before = _reader.GetProgressionStateOnMainThread(action.SessionId, request).Value
-            ?? throw new InvalidOperationException("Research pause pre-execution readback unavailable.");
+            ?? throw NativeCheck("Research pause pre-execution readback unavailable.");
         var playerBefore = _reader.GetPlayerStateOnMainThread(action.SessionId, request).Value
-            ?? throw new InvalidOperationException("Research pause material readback unavailable.");
+            ?? throw NativeCheck("Research pause material readback unavailable.");
 
         // UIResearchQueue uses these same Native business methods.
         if (paused) GameMain.history.PauseTechQueue();
         else GameMain.history.ResumeTechQueue();
 
         var after = _reader.GetProgressionStateOnMainThread(action.SessionId, request).Value
-            ?? throw new InvalidOperationException("Research pause readback unavailable; retain the original action.");
+            ?? throw NativeCheck("Research pause readback unavailable; retain the original action.");
         var playerAfter = _reader.GetPlayerStateOnMainThread(action.SessionId, request).Value
-            ?? throw new InvalidOperationException("Research pause material readback unavailable; retain the original action.");
+            ?? throw NativeCheck("Research pause material readback unavailable; retain the original action.");
         action.ResearchQueueReadback = ResearchQueuePolicy.ProvePausedState(
             before, after, playerBefore, playerAfter, action.Plan.TechId, paused);
         Complete(action, paused

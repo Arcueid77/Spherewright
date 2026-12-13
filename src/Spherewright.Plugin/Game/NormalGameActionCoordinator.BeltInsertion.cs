@@ -35,12 +35,12 @@ internal sealed partial class NormalGameActionCoordinator
             || player.inhandItemId != 0 || player.inhandItemCount != 0 || player.inhandItemInc != 0
             || player.mecha.forge.tasks.Count != 0 || LDB.items.Select(itemId) is null
             || _flightCheckpoints.VoyagerJourney is { } journey && !IsVoyagerJourneyClosed(journey))
-            throw new InvalidOperationException("belt_insertion_requires_closed_journey_idle_forge_and_empty_hand");
+            throw NativeCheck("belt_insertion_requires_closed_journey_idle_forge_and_empty_hand");
         if (NativePlayerStationaryForSettingBlocker(player) is { } physicalBlocker)
             throw new InvalidOperationException(physicalBlocker);
         var stock = ProductionResetPackage(player.package);
         if (!stock.TryGetValue(itemId, out var item) || item.Count < 1 || item.Inc != 0)
-            throw new InvalidOperationException("belt_insertion_requires_owned_zero_inc_item");
+            throw NativeCheck("belt_insertion_requires_owned_zero_inc_item");
         var inspected = _reader.InspectFactoryEntityOnMainThread(_sessions.SessionId,
             new InspectFactoryEntityRequest { PlanetId = factory.planetId, ObjectId = objectId,
                 MaterialInventoryObjectIds = new() { objectId } });
@@ -48,15 +48,15 @@ internal sealed partial class NormalGameActionCoordinator
         if (!inspected.Success || inspected.Value?.ComponentKind != "belt"
             || cut is not { State: "observed" } || cut.CargoPaths.Count != 1
             || !NativeBeltInsertionPolicy.IsEmptyIndependentPath(objectId, cut.CargoPaths[0]))
-            throw new InvalidOperationException("belt_insertion_requires_complete_empty_independent_path");
+            throw NativeCheck("belt_insertion_requires_complete_empty_independent_path");
         var observed = cut.CargoPaths[0];
         var path = factory.cargoTraffic.GetCargoPath(observed.PathId);
         if (path?.buffer is null || path.pathLength != observed.PathLengthCells || path.buffer.Length < path.pathLength)
-            throw new InvalidOperationException("belt_insertion_native_path_binding_unavailable");
+            throw NativeCheck("belt_insertion_native_path_binding_unavailable");
         foreach (var id in observed.BeltObjectIds)
         {
             if (id >= factory.entityCursor || id >= factory.entityPool.Length || factory.entityPool[id].id != id)
-                throw new InvalidOperationException("belt_insertion_member_unavailable");
+                throw NativeCheck("belt_insertion_member_unavailable");
             var entity = factory.entityPool[id];
             if (entity.beltId <= 0 || entity.beltId >= factory.cargoTraffic.beltCursor
                 || entity.beltId >= factory.cargoTraffic.beltPool.Length
@@ -64,7 +64,7 @@ internal sealed partial class NormalGameActionCoordinator
                 || factory.cargoTraffic.beltPool[entity.beltId].entityId != id
                 || factory.cargoTraffic.beltPool[entity.beltId].segPathId != observed.PathId
                 || Vector3.Distance(player.position, entity.pos) > player.mecha.buildArea)
-                throw new InvalidOperationException("belt_insertion_member_identity_or_range_unavailable");
+                throw NativeCheck("belt_insertion_member_identity_or_range_unavailable");
         }
         return new() { Factory = factory, Player = player, Package = player.package, Path = path,
             BeltId = factory.entityPool[objectId].beltId,
@@ -134,7 +134,7 @@ internal sealed partial class NormalGameActionCoordinator
         var before = ProductionResetPackage(binding.Package);
         var itemId = action.Plan.TransferItemId;
         if (binding.Package.TakeItem(itemId, 1, out var inc) != 1 || inc != 0)
-            throw new InvalidOperationException("belt_insertion_exact_package_debit_unproved");
+            throw NativeCheck("belt_insertion_exact_package_debit_unproved");
         // The same single-item Native operation used by UIBeltWindow. No tick,
         // cargo-buffer write, item creation or implicit neighbouring belt.
         if (!binding.Factory.cargoTraffic.PutItemOnBelt(binding.BeltId, itemId, 0))
@@ -149,10 +149,10 @@ internal sealed partial class NormalGameActionCoordinator
                 || refusedCut.CargoPaths[0].PathLengthCells != binding.Plan.PathLengthCells
                 || !refusedCut.CargoPaths[0].BeltObjectIds.SequenceEqual(binding.Plan.BeltObjectIds)
                 || NativeBeltPickupMemberSignature(binding.Factory, binding.Plan.BeltObjectIds) != binding.Signature)
-                throw new InvalidOperationException("belt_insertion_refused_path_conservation_unproved");
+                throw NativeCheck("belt_insertion_refused_path_conservation_unproved");
             if (binding.Package.AddItemStacked(itemId, 1, 0, out var remainingInc) != 1 || remainingInc != 0
                 || !SameBeltInsertionPackage(before, ProductionResetPackage(binding.Package)))
-                throw new InvalidOperationException("belt_insertion_refused_return_conservation_unproved");
+                throw NativeCheck("belt_insertion_refused_return_conservation_unproved");
             Fail(action, "Native PutItemOnBelt refused insertion and the owned item was returned with exact package conservation.");
             return;
         }
@@ -173,7 +173,7 @@ internal sealed partial class NormalGameActionCoordinator
             || !path.BeltObjectIds.SequenceEqual(binding.Plan.BeltObjectIds)
             || NativeBeltPickupMemberSignature(binding.Factory, path.BeltObjectIds) != binding.Signature
             || !SameBeltInsertionPackage(expected, ProductionResetPackage(binding.Package)))
-            throw new InvalidOperationException("belt_insertion_same_tick_package_path_conservation_unproved");
+            throw NativeCheck("belt_insertion_same_tick_package_path_conservation_unproved");
         action.TargetObjectId = action.Plan.TransferStorageEntityId;
         action.TargetItemId = itemId; action.BeforeTargetAmount = 0; action.AfterTargetAmount = 1;
         action.AfterInventory = CaptureInventory(binding.Player);

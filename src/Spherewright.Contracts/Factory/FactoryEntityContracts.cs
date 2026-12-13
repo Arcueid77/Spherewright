@@ -10,6 +10,9 @@ public static class FactoryObjectKinds
 
 public sealed class ListFactoryEntitiesRequest
 {
+    public bool Compact { get; set; }
+    public string? View { get; set; }
+
     public LocalSearchArea? Area { get; set; }
     public bool WarningsOnly { get; set; }
 
@@ -28,6 +31,12 @@ public sealed class ListFactoryEntitiesRequest
 
 public sealed class ListFactoryEntitiesResult
 {
+    public string? View { get; set; }
+    public int? PrebuildCount { get; set; }
+    public List<FactoryProductionRow>? Production { get; set; }
+    public List<BeltLineRow>? BeltLines { get; set; }
+    public List<CompactFactoryEntity>? CompactEntities { get; set; }
+
     public LocalSearchArea? Area { get; set; }
     public bool WarningsOnly { get; set; }
 
@@ -233,4 +242,30 @@ public sealed class FactoryBufferSnapshot
     public int Count { get; set; }
 
     public int Inc { get; set; }
+}
+
+public sealed class CompactFactoryEntity
+{
+    public int ObjectId { get; set; }
+    public string ObjectKind { get; set; } = string.Empty;
+    public int ItemId { get; set; }
+    public string ComponentKind { get; set; } = string.Empty;
+    public Vector3Snapshot Position { get; set; } = new Vector3Snapshot();
+    public bool IsWorking { get; set; }
+    public int? PowerNetworkId { get; set; }
+    public bool? UncoveredConsumer { get; set; }
+    public int? WarningSign { get; set; }
+
+    public static CompactFactoryEntity From(FactoryEntitySnapshot row) => new()
+    {
+        ObjectId = row.ObjectId,
+        ObjectKind = row.ObjectKind,
+        ItemId = row.ItemId,
+        ComponentKind = row.ComponentKind,
+        Position = row.Position,
+        IsWorking = row.IsWorking,
+        PowerNetworkId = row.PowerNetworkId,
+        UncoveredConsumer = row.UncoveredConsumer,
+        WarningSign = row.WarningSign,
+    };
 }

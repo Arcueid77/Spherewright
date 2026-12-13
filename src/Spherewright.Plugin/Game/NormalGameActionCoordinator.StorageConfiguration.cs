@@ -274,10 +274,10 @@ internal sealed partial class NormalGameActionCoordinator
     {
         var factory = GameMain.localPlanet!.factory;
         if (!EmptyStorageDismantlePolicy.BoundedPool(factory.factoryStorage.storageCursor, factory.factoryStorage.storagePool.Length))
-            throw new InvalidOperationException("storage_native_pool_unavailable");
+            throw NativeCheck("storage_native_pool_unavailable");
         var stack = _reader.CaptureNativeStack(factory, selectedId);
         if (!stack.Complete || stack.State != "observed" || stack.Layers.Count(layer => layer.ObjectId == targetId) != 1)
-            throw new InvalidOperationException("storage_complete_stack_unavailable");
+            throw NativeCheck("storage_complete_stack_unavailable");
         var links = new List<object?>();
         stack.CapturedAtGameTick = 0; stack.StateHash = string.Empty;
         foreach (var layer in stack.Layers)
@@ -310,17 +310,17 @@ internal sealed partial class NormalGameActionCoordinator
         if (storageId <= 0 && entity.protoId is not (2101 or 2102)) return null;
         var native = factory.factoryStorage;
         if (storageId <= 0 || storageId >= native.storageCursor || storageId >= native.storagePool.Length)
-            throw new InvalidOperationException("storage_stack_component_binding_unavailable");
+            throw NativeCheck("storage_stack_component_binding_unavailable");
         var storage = native.storagePool[storageId];
         if (storage is null || storage.id != storageId || storage.entityId != id
             || storage.size < 1 || storage.size > BlueprintStoragePolicy.MaximumGridCount
             || storage.grids is null || storage.grids.Length < storage.size)
-            throw new InvalidOperationException("storage_stack_component_binding_unavailable");
+            throw NativeCheck("storage_stack_component_binding_unavailable");
         foreach (var linked in new[] { storage.previousStorage, storage.nextStorage, storage.bottomStorage, storage.topStorage })
             if (linked is not null && (linked.id <= 0 || linked.id >= native.storageCursor
                 || !ReferenceEquals(native.storagePool[linked.id], linked)
                 || !stack.Layers.Any(member => member.ObjectId == linked.entityId)))
-                throw new InvalidOperationException("storage_stack_cached_reference_unavailable");
+                throw NativeCheck("storage_stack_cached_reference_unavailable");
         return storage;
     }
 

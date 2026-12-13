@@ -91,7 +91,7 @@ internal sealed partial class NormalGameActionCoordinator
         var expected = action.Plan.DysonSwarmOrbitBinding!;
         var captured = CaptureDysonSwarmOrbitPlan(action.SessionId, DysonSwarmOrbitConfigurationRequest(expected.Plan));
         if (!captured.Success || captured.Value is not { } binding || !SameDysonSwarmOrbitBinding(expected, binding))
-            throw new InvalidOperationException("The exact Native swarm orbit state changed before execution.");
+            throw NativeCheck("The exact Native swarm orbit state changed before execution.");
         var plan = binding.Plan; var before = binding.Observation;
         var inventory = CapturePlayerPackageState(GameMain.mainPlayer);
         var readback = action.DysonSwarmOrbitReadback = new DysonSwarmOrbitReadback
@@ -102,7 +102,7 @@ internal sealed partial class NormalGameActionCoordinator
         action.TargetObjectId = readback.OrbitId > 0 ? readback.OrbitId : null;
         readback.InventoryPreserved = CapturePlayerPackageState(GameMain.mainPlayer) == inventory;
         if (!created || !ReferenceEquals(GameMain.data, binding.World) || !readback.InventoryPreserved)
-            throw new InvalidOperationException("The Native orbit allocation did not prove its exact result and preserved swarm/inventory.");
+            throw NativeCheck("The Native orbit allocation did not prove its exact result and preserved swarm/inventory.");
         Complete(action, "Native NewOrbit created one empty enabled orbit; existing orbit data, sail counts and inventory were unchanged. No launch was performed.");
         action.AfterStateHash = readback.AfterStateHash;
     }

@@ -46,7 +46,7 @@ internal sealed partial class NormalGameActionCoordinator
             && a.BlueprintBuild?.BuildId == build.BuildId && a.ActionId == build.ActionId);
         if (active is not null) build = active.BlueprintBuild!;
         build.Stop("cancelled");
-        if (!_blueprints.TryPut(build)) throw new InvalidOperationException("Cancellation could not be persisted.");
+        if (!_blueprints.TryPut(build)) throw NativeCheck("Cancellation could not be persisted.");
         cancellation.BlueprintBuild = build;
         if (active is not null)
         {

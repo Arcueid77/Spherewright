@@ -23,14 +23,14 @@ internal sealed partial class NormalGameActionCoordinator
         var before=_reader.InspectFactoryEntityOnMainThread(plan.SessionId,query);
         var observed=before.Value?.LogisticsStation;
         if(!before.Success || !LogisticsStationDeliveryPolicy.CanApply(request,observed))
-            throw new InvalidOperationException("The exact idle station delivery setting changed before its Native UI assignment.");
+            throw NativeCheck("The exact idle station delivery setting changed before its Native UI assignment.");
         var expected=PluginJson.Deserialize<LogisticsStationSnapshot>(PluginJson.Serialize(observed!))!;
         expected.VesselDeliverySetting=plan.ConfigureStationVesselDeliveryMinimumPercent;
         var expectedFull=CanonicalStateHash.LogisticsStation(expected);
         var package=CapturePlayerPackageState(GameMain.mainPlayer);
         var factory=GameMain.localPlanet!.factory;
         var station=factory.transport.GetStationComponent(factory.entityPool[plan.EntityId].stationId)
-            ??throw new InvalidOperationException("The exact station disappeared.");
+            ??throw NativeCheck("The exact station disappeared.");
         // Native29151 UIStationWindow.OnMinDeliverVesselValueChange clamps
         // the percentage to1..100 and assigns this same configuration field.
         // No cargo, energy, fleet, order or simulation field is assigned.
@@ -40,6 +40,6 @@ internal sealed partial class NormalGameActionCoordinator
             || station.deliveryShips!=plan.ConfigureStationVesselDeliveryMinimumPercent
             || CanonicalStateHash.LogisticsStation(actual)!=expectedFull
             || CapturePlayerPackageState(GameMain.mainPlayer)!=package)
-            throw new InvalidOperationException("Native vessel delivery assignment did not preserve the complete station and player inventory state.");
+            throw NativeCheck("Native vessel delivery assignment did not preserve the complete station and player inventory state.");
     }
 }

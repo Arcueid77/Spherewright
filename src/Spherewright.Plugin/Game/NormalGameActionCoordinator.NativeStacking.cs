@@ -89,7 +89,7 @@ internal sealed partial class NormalGameActionCoordinator
 
     private static PrefabDesc BuildStepDescription(BuildStepPlan step, ItemProto item) =>
         NativeBuildModel(item, step.ModelIndex)
-        ?? throw new InvalidOperationException("The bound native building model is unavailable.");
+        ?? throw NativeCheck("The bound native building model is unavailable.");
 
     private static bool TryValidateNativeAddonBuild(PlanetFactory factory, Player player, ItemProto item,
         BuildStepPlan candidate, out BuildStepPlan accepted, out string rejection)

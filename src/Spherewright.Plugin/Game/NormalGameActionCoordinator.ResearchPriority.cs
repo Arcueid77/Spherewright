@@ -63,10 +63,10 @@ internal sealed partial class NormalGameActionCoordinator
         var history = GameMain.history;
         var before = _reader.GetProgressionStateOnMainThread(action.SessionId,
             new LocalPlanetRequest { PlanetId = action.PlanetId }).Value
-            ?? throw new InvalidOperationException("Research priority pre-execution readback unavailable.");
+            ?? throw NativeCheck("Research priority pre-execution readback unavailable.");
         var order = TryPrepareResearchPriority(action.Plan.TechId);
         if (order is null || !order.SequenceEqual(action.Plan.ResearchQueueOrder!))
-            throw new InvalidOperationException("Prepared native research priority is no longer valid.");
+            throw NativeCheck("Prepared native research priority is no longer valid.");
         var rawBefore = history.techQueue.ToArray();
         var expectedAfter = order.Select(i => rawBefore[i]).ToArray();
         var progressBefore = ResearchQueuePolicy.ProgressHash(before.Technologies);
@@ -75,13 +75,13 @@ internal sealed partial class NormalGameActionCoordinator
         history.SortTechQueue(order);
         var after = _reader.GetProgressionStateOnMainThread(action.SessionId,
             new LocalPlanetRequest { PlanetId = action.PlanetId }).Value
-            ?? throw new InvalidOperationException("Research priority readback unavailable; do not replay.");
+            ?? throw NativeCheck("Research priority readback unavailable; do not replay.");
         var inventoryAfter = CaptureInventory(GameMain.mainPlayer);
         if (!history.techQueue.SequenceEqual(expectedAfter) || history.currentTech != action.Plan.TechId
             || progressBefore != ResearchQueuePolicy.ProgressHash(after.Technologies)
             || action.BeforeInventory.Keys.Concat(inventoryAfter.Keys).Distinct()
                 .Any(id => GetCount(action.BeforeInventory, id) != GetCount(inventoryAfter, id)))
-            throw new InvalidOperationException("Native research priority queue, progress or item preservation could not be proved.");
+            throw NativeCheck("Native research priority queue, progress or item preservation could not be proved.");
         action.ResearchQueueReadback = new ResearchQueueReadback
         {
             CapturedAtGameTick = GameMain.gameTick, BeforeQueue = before.TechQueue.ToList(), AfterQueue = after.TechQueue.ToList(),

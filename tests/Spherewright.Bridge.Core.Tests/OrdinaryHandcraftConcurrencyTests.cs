@@ -145,6 +145,24 @@ public sealed class OrdinaryHandcraftConcurrencyTests
         Assert.NotEqual(work, CanonicalStateHash.WorkPlayer(player));
     }
 
+    [Fact]
+    public void WorkProjectionBindsActualFuelChangesDuringCrafting()
+    {
+        var p = Player(6, 10, 1);
+        p.FuelStorage.Add(new() { ItemId = 1006, Count = 10, Inc = 5 });
+        var original = CanonicalStateHash.WorkPlayer(p);
+        p.HandcraftQueue[0].Progress++;
+        Assert.Equal(original, CanonicalStateHash.WorkPlayer(p));
+        p.FuelStorage[0].Inc--;
+        Assert.NotEqual(original, CanonicalStateHash.WorkPlayer(p));
+        p.FuelStorage[0].Inc++;
+        p.FuelStorage[0].Count--;
+        Assert.NotEqual(original, CanonicalStateHash.WorkPlayer(p));
+        p.FuelStorage[0].Count++;
+        p.CoreEnergy = 0;
+        Assert.NotEqual(original, CanonicalStateHash.WorkPlayer(p));
+    }
+
     private static PlayerStateSnapshot Player(int progress, int remaining, int output)
     {
         var player = new PlayerStateSnapshot

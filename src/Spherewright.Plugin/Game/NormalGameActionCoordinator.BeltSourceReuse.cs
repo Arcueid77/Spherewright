@@ -203,7 +203,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (!SourceCoverMatches(cover, bound) || !ReferenceEquals(cover!.output, newPreviews[0])
             || !TryCaptureBeltSource(factory, bound.EntityId, out var before, out _)
             || before!.Connections[0].OtherObjectId != 0)
-            throw new InvalidOperationException("The exact non-removing source cover changed before native construction.");
+            throw NativeCheck("The exact non-removing source cover changed before native construction.");
 
         // Keep the raw whole-path binding for the post-create preservation proof.
         // The prepared elevated binding also includes the independently captured
@@ -213,19 +213,19 @@ internal sealed partial class NormalGameActionCoordinator
         if (bound.ElevatedEmptyPath is not null)
         {
             if (!TryCaptureEmptyBeltPath(factory, bound.EntityId, 0, out var empty, out _))
-                throw new InvalidOperationException("The exact empty elevated source path changed before native construction.");
+                throw NativeCheck("The exact empty elevated source path changed before native construction.");
             currentEmptyPathBinding = empty!.BindingHash;
         }
         if (!BeltSourceReusePolicy.MatchesPreparedCreationBinding(bound.BindingHash, before.BindingHash,
             bound.ElevatedEmptyPath?.BindingHash, currentEmptyPathBinding))
-            throw new InvalidOperationException("The exact non-removing source binding changed before native construction.");
+            throw NativeCheck("The exact non-removing source binding changed before native construction.");
         tool.CreatePrebuildsWithDetachedCommand();
         if (cover.objId != bound.EntityId || !SourceCoverMatches(cover, bound)
             || !TryCaptureBeltSource(factory, bound.EntityId, out var after, out _)
             || !BeltSourceReusePolicy.SameEvidence(before.BindingHash, after!.BindingHash)
             || !BeltSourceReusePolicy.SameEvidence(before.CargoHash, after.CargoHash)
             || !ProvesSourceOutput(factory, bound, after.Connections, newPreviews[0].objId, prebuild: true))
-            throw new InvalidOperationException("Native source reuse cargo, identity or reciprocal connection proof failed; do not replay.");
+            throw NativeCheck("Native source reuse cargo, identity or reciprocal connection proof failed; do not replay.");
     }
 
     private static bool ProvesSourceOutput(PlanetFactory factory, BeltSourceState bound,

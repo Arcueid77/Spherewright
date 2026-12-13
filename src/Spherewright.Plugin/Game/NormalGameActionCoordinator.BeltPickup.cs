@@ -35,7 +35,7 @@ internal sealed partial class NormalGameActionCoordinator
             || player.package.size < 1 || player.package.size > 512 || player.package.size > player.package.grids.Length
             || player.inhandItemId != 0 || player.inhandItemCount != 0 || player.inhandItemInc != 0
             || player.mecha.forge.tasks.Count != 0)
-            throw new InvalidOperationException("belt_pickup_requires_idle_forge_and_stationary_empty_hand");
+            throw NativeCheck("belt_pickup_requires_idle_forge_and_stationary_empty_hand");
         // On an active remote journey this remains a same-tick transfer; the
         // common commit path binds the landed session and its return reserves.
         if (NativePlayerStationaryForSettingBlocker(player) is {} physicalBlocker)
@@ -46,23 +46,23 @@ internal sealed partial class NormalGameActionCoordinator
         var cut = inspected.Value?.MaterialInventoryCut;
         if (!inspected.Success || inspected.Value?.ComponentKind != "belt" || cut?.State != "observed"
             || cut.CargoPaths.Count != 1)
-            throw new InvalidOperationException("belt_pickup_complete_path_unavailable");
+            throw NativeCheck("belt_pickup_complete_path_unavailable");
         var observed = cut.CargoPaths[0];
         if (observed.PathClosed || observed.OutputPathId != 0 || observed.InputPathIds.Any(id => id != 0)
             || observed.PathLengthCells < 1 || observed.PathLengthCells > 4096
             || observed.BeltObjectIds.Count < 1 || observed.BeltObjectIds.Count > 64
             || observed.ItemCount < 1 || observed.ItemCount > 1000 || observed.Items.Count < 1
             || observed.Items.Any(item => item.ItemId <= 0 || item.Count <= 0 || item.Inc != 0))
-            throw new InvalidOperationException("belt_pickup_requires_bounded_independent_zero_inc_path");
+            throw NativeCheck("belt_pickup_requires_bounded_independent_zero_inc_path");
         var path = factory.cargoTraffic.GetCargoPath(observed.PathId);
         if (path?.buffer is null || path.pathLength != observed.PathLengthCells || path.buffer.Length < path.pathLength)
-            throw new InvalidOperationException("belt_pickup_native_path_binding_unavailable");
+            throw NativeCheck("belt_pickup_native_path_binding_unavailable");
         var fields = new List<object?> { factory.planetId, objectId, observed.PathId, observed.PathLengthCells,
             Convert.ToBase64String(path.buffer, 0, path.pathLength) };
         foreach (var id in observed.BeltObjectIds)
         {
             if (id <= 0 || id >= factory.entityCursor || id >= factory.entityPool.Length || factory.entityPool[id].id != id)
-                throw new InvalidOperationException("belt_pickup_member_unavailable");
+                throw NativeCheck("belt_pickup_member_unavailable");
             var entity = factory.entityPool[id];
             if (entity.beltId <= 0 || entity.beltId >= factory.cargoTraffic.beltCursor
                 || entity.beltId >= factory.cargoTraffic.beltPool.Length
@@ -70,7 +70,7 @@ internal sealed partial class NormalGameActionCoordinator
                 || factory.cargoTraffic.beltPool[entity.beltId].entityId != id
                 || factory.cargoTraffic.beltPool[entity.beltId].segPathId != observed.PathId
                 || Vector3.Distance(player.position, entity.pos) > player.mecha.buildArea)
-                throw new InvalidOperationException("belt_pickup_member_identity_or_range_unavailable");
+                throw NativeCheck("belt_pickup_member_identity_or_range_unavailable");
             fields.Add(id); fields.Add(entity.beltId); fields.Add(entity.modelIndex);
             fields.Add(factory.cargoTraffic.beltPool[entity.beltId].segIndex);
             fields.Add(factory.cargoTraffic.beltPool[entity.beltId].segLength);
@@ -79,7 +79,7 @@ internal sealed partial class NormalGameActionCoordinator
             { ItemId = item.ItemId, Name = item.Name, Count = item.Count, Inc = item.Inc,
                 CargoStackCount = item.CargoStackCount }).ToList();
         var inserters = new List<int>();
-        if (factory.entityCursor > 131072) throw new InvalidOperationException("belt_pickup_factory_scan_bound");
+        if (factory.entityCursor > 131072) throw NativeCheck("belt_pickup_factory_scan_bound");
         var members = new HashSet<int>(observed.BeltObjectIds);
         for (var id = 1; id < factory.entityCursor; id++)
         {
@@ -93,9 +93,9 @@ internal sealed partial class NormalGameActionCoordinator
                     native.bidirectional, native.stackInput, native.stackOutput,
                     native.itemId, native.itemCount, native.itemInc, native.stackCount)
                 || native.itemInc != 0 || Vector3.Distance(player.position, entity.pos) > player.mecha.buildArea)
-                throw new InvalidOperationException("belt_pickup_related_sorter_cargo_unproved");
+                throw NativeCheck("belt_pickup_related_sorter_cargo_unproved");
             if (native.itemCount == 0) continue;
-            if (inserters.Count == 64) throw new InvalidOperationException("belt_pickup_related_sorter_bound");
+            if (inserters.Count == 64) throw NativeCheck("belt_pickup_related_sorter_bound");
             inserters.Add(id);
             fields.Add(id); fields.Add(native.id); fields.Add(native.itemId); fields.Add(native.itemCount);
             fields.Add(native.pickTarget); fields.Add(native.insertTarget); fields.Add(native.filter);
@@ -107,7 +107,7 @@ internal sealed partial class NormalGameActionCoordinator
         using var copy = new StorageCopy(player.package);
         foreach (var item in returns)
             if (copy.Value.AddItemStacked(item.ItemId, item.Count, 0, out var inc) != item.Count || inc != 0)
-                throw new InvalidOperationException("belt_pickup_whole_package_capacity_unproved");
+                throw NativeCheck("belt_pickup_whole_package_capacity_unproved");
         fields.Add(PluginJson.Serialize(returns));
         var signature = NativeBeltPickupMemberSignature(factory, observed.BeltObjectIds.Concat(inserters));
         fields.Add(signature);
@@ -215,7 +215,7 @@ internal sealed partial class NormalGameActionCoordinator
             || NativeBeltPickupMemberSignature(binding.Factory,
                 binding.Plan.BeltObjectIds.Concat(binding.Plan.InserterObjectIds)) != binding.MemberSignature
             || !cut.CargoPaths[0].BeltObjectIds.SequenceEqual(binding.Plan.BeltObjectIds))
-            throw new InvalidOperationException("belt_pickup_same_tick_complete_conservation_unproved");
+            throw NativeCheck("belt_pickup_same_tick_complete_conservation_unproved");
         action.TargetObjectId = action.Plan.TransferStorageEntityId;
         action.BeforeTargetAmount = binding.Plan.Items.Sum(item => item.Count); action.AfterTargetAmount = 0;
         action.AfterInventory = CaptureInventory(binding.Player);

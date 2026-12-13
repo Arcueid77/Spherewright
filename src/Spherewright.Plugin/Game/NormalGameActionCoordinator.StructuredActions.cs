@@ -28,7 +28,9 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(common.Error);
         }
 
-        if (request.PreferredDistance < 5f || request.PreferredDistance > 30f)
+        if (request.CandidatePositions is not null && !PlacementPreviewPolicy.Valid(request))
+            return InvalidPlan("Use an exclusive bounded read-only placement preview.");
+        if (request.CandidatePositions is null && (request.PreferredDistance < 5f || request.PreferredDistance > 30f))
         {
             return InvalidPlan("Preferred build distance must be from 5 through 30 metres.");
         }
@@ -81,6 +83,8 @@ internal sealed partial class NormalGameActionCoordinator
         {
             return StalePlan("Player inventory, construction queue, or position changed after inspection.");
         }
+        if (request.CandidatePositions is not null)
+            return PreviewPlacements(factory, player, item, request);
         if (request.BeltRoutePreview is not null)
         {
             try { return PrepareBoundedBeltRoutePreviewOnMainThread(request,playerResult.Value); }
@@ -1499,25 +1503,25 @@ internal sealed partial class NormalGameActionCoordinator
     private void CreatePreparedPrebuildsOnMainThread(ActionRecord action)
     {
         var factory = GameMain.localPlanet?.factory
-            ?? throw new InvalidOperationException("The local factory is unavailable.");
+            ?? throw NativeCheck("The local factory is unavailable.");
         var player = GameMain.mainPlayer
-            ?? throw new InvalidOperationException("The player is unavailable.");
+            ?? throw NativeCheck("The player is unavailable.");
         var item = LDB.items.Select(action.Plan.BuildingItemId)
-            ?? throw new InvalidOperationException("The planned building prototype disappeared.");
+            ?? throw NativeCheck("The planned building prototype disappeared.");
         var baseline = player.package.GetItemCount(item.ID);
         if (baseline < action.Plan.BuildSteps.Count)
         {
-            throw new InvalidOperationException("The planned building items are no longer in inventory.");
+            throw NativeCheck("The planned building items are no longer in inventory.");
         }
 
         if (!BuildUiIsIdle(player))
         {
-            throw new InvalidOperationException("The normal build UI acquired preview state during commit.");
+            throw NativeCheck("The normal build UI acquired preview state during commit.");
         }
 
         foreach (var step in action.Plan.BuildSteps)
             if (ValidateInitialSorterFilter(item, step.FilterItemId) is not null)
-                throw new InvalidOperationException("The prepared initial sorter filter is no longer supported or unlocked.");
+                throw NativeCheck("The prepared initial sorter filter is no longer supported or unlocked.");
 
         List<BuildPreview> previews;
         Action create;
@@ -1547,9 +1551,9 @@ internal sealed partial class NormalGameActionCoordinator
                 if (!tool.CheckFullPathConditions() || !PreviewsExactlyMatch(action.Plan.BuildSteps, previews))
                     throw new StartCheckException("build_belt_rejected", "DSP rejected or changed the exact prepared belt path at commit.");
                 if (!SourceCoverMatches(sourceCover, action.Plan.BuildSteps[0].SourceBeltAnchor))
-                    throw new InvalidOperationException("DSP changed the exact prepared non-removing source cover.");
+                    throw NativeCheck("DSP changed the exact prepared non-removing source cover.");
                 if (!DestinationCoverMatches(destinationCover, action.Plan.BuildSteps[action.Plan.BuildSteps.Count - 1].DestinationBeltAnchor, previews))
-                    throw new InvalidOperationException("DSP changed the exact prepared non-removing destination cover.");
+                    throw NativeCheck("DSP changed the exact prepared non-removing destination cover.");
             }
             catch
             {
@@ -1574,7 +1578,7 @@ internal sealed partial class NormalGameActionCoordinator
         else if (action.Plan.BuildKind == NormalBuildKinds.Inserter)
         {
             if (!RevalidateBeltAttachment(factory, action.Plan.BuildSteps[0]))
-                throw new InvalidOperationException("The bound native belt attachment changed before construction; do not replay the accepted action.");
+                throw NativeCheck("The bound native belt attachment changed before construction; do not replay the accepted action.");
             var tool = new SpherewrightInserterBuildTool();
             tool._Init(GameMain.data!);
             tool.SetFactoryReferences();
@@ -1726,11 +1730,11 @@ internal sealed partial class NormalGameActionCoordinator
                 }
             }
             if (stack is not null && originalStackContents != _reader.CaptureNativeStackContents(factory, originalStackObjects!))
-                throw new InvalidOperationException("Native stack creation changed existing inventory or work at the same tick; preserve this original action.");
+                throw NativeCheck("Native stack creation changed existing inventory or work at the same tick; preserve this original action.");
             if (action.Plan.BuildKind == NormalBuildKinds.Belt
                 && action.Plan.BuildSteps[0].BeltPathMode == BeltPathModes.NativeElevatedGrid
                 && !ProvesCreatedElevatedPath(factory, action.Plan.BuildSteps, previews))
-                throw new InvalidOperationException("Native elevated prebuild identity, pose or complete free-path connection proof failed; do not replay construction.");
+                throw NativeCheck("Native elevated prebuild identity, pose or complete free-path connection proof failed; do not replay construction.");
             foreach (var preview in previews)
             {
                 if (preview.objId >= 0)
@@ -2203,9 +2207,9 @@ internal sealed partial class NormalGameActionCoordinator
     private static void ExecuteStorageTransferOnMainThread(ActionRecord action)
     {
         var factory = GameMain.localPlanet?.factory
-            ?? throw new InvalidOperationException("The local factory is unavailable.");
+            ?? throw NativeCheck("The local factory is unavailable.");
         var player = GameMain.mainPlayer
-            ?? throw new InvalidOperationException("The player is unavailable.");
+            ?? throw NativeCheck("The player is unavailable.");
         var plan = action.Plan;
         if (!TryGetStorage(factory, plan.TransferStorageEntityId, out var storage))
         {
