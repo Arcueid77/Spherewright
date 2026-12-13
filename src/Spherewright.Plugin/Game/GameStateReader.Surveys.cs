@@ -9,8 +9,11 @@ internal sealed partial class GameStateReader
     private readonly SnapshotPageStore<VeinGroupSnapshot> _groupSnapshots =
         new SnapshotPageStore<VeinGroupSnapshot>(TimeSpan.FromSeconds(60), 8);
 
-    private static GroundItemSurvey? ObserveGroundItems(Player player, float radius)
+    internal readonly Dictionary<int, GroundPickupOffer> PickupOffers = new();
+
+    private GroundItemSurvey? ObserveGroundItems(Player player, float radius)
     {
+        PickupOffers.Clear();
         var container = GameMain.data?.trashSystem?.container;
         if (container?.trashObjPool is null || container.trashDataPool is null
             || container.trashCursor is < 0 or > 65536 || container.trashCursor > container.trashObjPool.Length
@@ -22,7 +25,7 @@ internal sealed partial class GameStateReader
         {
             var pile = container.trashObjPool[i];
             var data = container.trashDataPool[i];
-            if (pile.item <= 0 || pile.count <= 0 || pile.expire > 0 || data.landPlanetId != player.planetId) continue;
+            if (pile.item <= 0 || pile.count <= 0 || pile.expire >= 0 || data.landPlanetId != player.planetId) continue;
             var distance = (data.lPos - player.position).magnitude;
             if (!(distance <= radius)) continue;
             if (survey.Piles.Count == 64)
@@ -30,8 +33,11 @@ internal sealed partial class GameStateReader
                 survey.Truncated = true;
                 break;
             }
+            var offer = new GroundPickupOffer(container, i, player, _sessions.SessionId!);
+            if (offer.Current(player, _sessions.SessionId!)) PickupOffers.Add(i + 1, offer);
             survey.Piles.Add(new GroundItemObservation
             {
+                PickupSelector = i + 1, PickupHash = PickupOffers.ContainsKey(i + 1) ? offer.Hash : null,
                 ItemId = pile.item, Count = pile.count, Inc = pile.inc,
                 Distance = distance, Position = CaptureVector(data.lPos),
             });

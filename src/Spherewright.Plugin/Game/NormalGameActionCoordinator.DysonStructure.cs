@@ -136,7 +136,7 @@ internal sealed partial class NormalGameActionCoordinator
         var expected = action.Plan.DysonStructureBinding!;
         var captured = CaptureDysonStructurePlan(action.SessionId, DysonStructureConfigurationRequest(expected.Plan));
         if (!captured.Success || captured.Value is not { } binding || !SameDysonStructureBinding(expected, binding))
-            throw new InvalidOperationException("The exact Native Dyson design changed before execution.");
+            throw NativeCheck("The exact Native Dyson design changed before execution.");
         var plan = binding.Plan;
         var structure = plan.Structure;
         var before = binding.Observation;
@@ -155,7 +155,7 @@ internal sealed partial class NormalGameActionCoordinator
             DysonStructureKinds.Node => layer.NewDysonNode(structure.PrototypeId, ToVector(structure.LocalPosition!)),
             DysonStructureKinds.Frame => layer.NewDysonFrame(structure.PrototypeId, structure.NodeAId, structure.NodeBId, structure.Euler),
             DysonStructureKinds.Shell => layer.NewDysonShell(structure.PrototypeId, structure.BoundaryNodeIds.ToList()),
-            _ => throw new InvalidOperationException("Unsupported Native Dyson structure kind."),
+            _ => throw NativeCheck("Unsupported Native Dyson structure kind."),
         };
         // Preserve the original allocation even when a later readback fails.
         action.TargetObjectId = objectId > 0 ? objectId : null;
@@ -166,7 +166,7 @@ internal sealed partial class NormalGameActionCoordinator
             new GetDysonStateRequest { PlanetId = action.PlanetId, LayerId = structure.LayerId });
         if (!observed.Success || observed.Value is not { StructureCoverageComplete: true } after
             || objectId != plan.PlannedObjectId)
-            throw new InvalidOperationException("The Native Dyson allocation has no complete immediate readback.");
+            throw NativeCheck("The Native Dyson allocation has no complete immediate readback.");
         readback.AfterDesignStateHash = after.DesignStateHash;
         readback.AddedMaximumStructurePoints = checked((int)(after.MaximumStructurePoints!.Value - before.MaximumStructurePoints!.Value));
         readback.AddedMaximumCellPoints = checked((int)(after.MaximumCellPoints!.Value - before.MaximumCellPoints!.Value));
@@ -180,7 +180,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (!readback.ExactNativeObjectVerified || !readback.ExistingStructurePreserved || !readback.InventoryPreserved
             || readback.AddedMaximumStructurePoints != plan.RequiredStructurePoints
             || readback.AddedMaximumCellPoints != plan.RequiredCellPoints)
-            throw new InvalidOperationException("The original Native Dyson operation did not prove its exact object, costs and preservation.");
+            throw NativeCheck("The original Native Dyson operation did not prove its exact object, costs and preservation.");
         Complete(action, "Native Dyson design operation completed once with exact object, cost, topology and inventory readback.");
         action.AfterStateHash = readback.AfterDesignStateHash;
     }

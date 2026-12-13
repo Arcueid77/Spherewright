@@ -34,6 +34,7 @@ public sealed class ActionResultSnapshot
     public Spherewright.Contracts.Factory.NativeStackSnapshot? StackConstructionReadback { get; set; }
     public StationCargoWithdrawalReadback? StationCargoWithdrawalReadback { get; set; }
     public AssemblerInputReadback? AssemblerInputReadback { get; set; }
+    public HandTransferReadback? HandTransferReadback { get; set; }
     public ProductionSlotReadback? ProductionSlotReadback { get; set; }
     public Spherewright.Contracts.Players.NativeResumeFailureSnapshot? NativeFirstFailure { get; set; }
 

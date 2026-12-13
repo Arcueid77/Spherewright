@@ -33,7 +33,7 @@ internal sealed partial class NormalGameActionCoordinator
             || !EmptyStorageDismantlePolicy.SingleLayer(storage.id, storage.previous, storage.next, storage.bottom, storage.top,
                 storage.previousStorage is not null, storage.nextStorage is not null,
                 ReferenceEquals(storage.bottomStorage, storage), ReferenceEquals(storage.topStorage, storage)))
-            throw new InvalidOperationException("Empty storage recovery requires one default, completely empty, single-layer2101 and complete bounded native evidence.");
+            throw NativeCheck("Empty storage recovery requires one default, completely empty, single-layer2101 and complete bounded native evidence.");
 
         var entity = factory.entityPool[target.ObjectId];
         if (entity.storageId != storage.id || storage.entityId != target.ObjectId || storage.isPlayerInventory
@@ -46,36 +46,36 @@ internal sealed partial class NormalGameActionCoordinator
             || entity.turretId != 0 || entity.beaconId != 0 || entity.fieldGenId != 0 || entity.battleBaseId != 0
             || entity.constructionModuleId != 0 || entity.combatModuleId != 0
             || entity.extraInfoId != 0 || entity.markerId != 0)
-            throw new InvalidOperationException("Empty storage recovery does not remove add-ons, other functional components or named/marked storage.");
+            throw NativeCheck("Empty storage recovery does not remove add-ons, other functional components or named/marked storage.");
 
         for (var id = 1; id < factory.entityCursor; id++)
         {
             var other = factory.entityPool[id];
             if (other.id == 0) continue;
             if (other.id != id || id != target.ObjectId && other.storageId == storage.id)
-                throw new InvalidOperationException("Storage entity/component identity is ambiguous.");
+                throw NativeCheck("Storage entity/component identity is ambiguous.");
             for (var slot = 0; slot < 16; slot++)
             {
                 factory.ReadObjectConn(id, slot, out _, out var endpoint, out _);
                 if (!EmptyStorageDismantlePolicy.ReferenceIsSafe(target.ObjectId, id, endpoint)
                     || id == target.ObjectId && factory.entityConnPool[id * 16 + slot] != 0)
-                    throw new InvalidOperationException("Empty storage recovery rejects every outgoing or incoming entity connection, including one-sided references.");
+                    throw NativeCheck("Empty storage recovery rejects every outgoing or incoming entity connection, including one-sided references.");
             }
         }
         for (var id = 1; id < factory.prebuildCursor; id++)
         {
             if (factory.prebuildPool[id].id == 0) continue;
-            if (factory.prebuildPool[id].id != id) throw new InvalidOperationException("Prebuild identity is malformed.");
+            if (factory.prebuildPool[id].id != id) throw NativeCheck("Prebuild identity is malformed.");
             for (var slot = 0; slot < 16; slot++)
             {
                 factory.ReadObjectConn(-id, slot, out _, out var endpoint, out _);
                 if (!EmptyStorageDismantlePolicy.ReferenceIsSafe(target.ObjectId, -id, endpoint))
-                    throw new InvalidOperationException("A prebuild references the empty storage; wait for normal completion, then reassess.");
+                    throw NativeCheck("A prebuild references the empty storage; wait for normal completion, then reassess.");
             }
         }
         foreach (var inserter in factory.factorySystem.inserterPool.Take(factory.factorySystem.inserterCursor).Skip(1))
             if (inserter.id != 0 && (inserter.pickTarget == target.ObjectId || inserter.insertTarget == target.ObjectId))
-                throw new InvalidOperationException("A cached sorter target still references the empty storage.");
+                throw NativeCheck("A cached sorter target still references the empty storage.");
         foreach (var other in factory.factoryStorage.storagePool.Take(factory.factoryStorage.storageCursor).Skip(1))
         {
             if (other is null || other.id == 0 || ReferenceEquals(other, storage)) continue;
@@ -83,12 +83,12 @@ internal sealed partial class NormalGameActionCoordinator
                 || other.bottom == storage.id || other.top == storage.id
                 || ReferenceEquals(other.previousStorage, storage) || ReferenceEquals(other.nextStorage, storage)
                 || ReferenceEquals(other.bottomStorage, storage) || ReferenceEquals(other.topStorage, storage))
-                throw new InvalidOperationException("Another native storage still references this layer.");
+                throw NativeCheck("Another native storage still references this layer.");
         }
         foreach (var dispenser in factory.transport.dispenserPool.Take(factory.transport.dispenserCursor).Skip(1))
             if (dispenser is not null && dispenser.id != 0
                 && (dispenser.storageId == storage.id || ReferenceEquals(dispenser.storage, storage)))
-                throw new InvalidOperationException("A native dispenser references the empty storage.");
+                throw NativeCheck("A native dispenser references the empty storage.");
 
         return new EmptyStorageDismantleBoundary
         {
@@ -110,16 +110,16 @@ internal sealed partial class NormalGameActionCoordinator
             || factory.entityPool[removedId].id != 0 || factory.factoryStorage.storagePool[before.StorageId] is null
             || factory.factoryStorage.storagePool[before.StorageId].id != 0
             || factory.factoryStorage.storagePool[before.StorageId].entityId != 0)
-            throw new InvalidOperationException("Empty storage removal did not prove the exact entity and native component disappeared.");
+            throw NativeCheck("Empty storage removal did not prove the exact entity and native component disappeared.");
         for (var id = 1; id < before.Entities.Length; id++)
             if (id != removedId && !before.Entities[id].Equals(factory.entityPool[id]))
-                throw new InvalidOperationException("Empty storage removal changed another native entity.");
+                throw NativeCheck("Empty storage removal changed another native entity.");
         for (var id = 1; id < before.Prebuilds.Length; id++)
             if (!before.Prebuilds[id].Equals(factory.prebuildPool[id]))
-                throw new InvalidOperationException("Empty storage removal changed a prebuild.");
+                throw NativeCheck("Empty storage removal changed a prebuild.");
         if (!before.EntityConnections.SequenceEqual(factory.entityConnPool.Take(before.EntityConnections.Length))
             || !before.PrebuildConnections.SequenceEqual(factory.prebuildConnPool.Take(before.PrebuildConnections.Length)))
-            throw new InvalidOperationException("Empty storage removal changed surviving entity or prebuild connections.");
+            throw NativeCheck("Empty storage removal changed surviving entity or prebuild connections.");
     }
 
     private sealed class EmptyStorageDismantleBoundary

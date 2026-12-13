@@ -66,7 +66,7 @@ internal sealed partial class NormalGameActionCoordinator
             || node.id!=id || node.layerId!=target.LayerId || node.protoId!=target.NodePrototypeId
             || !node.pos.Equals(pos) || node.sp!=0 || node.spMax!=30 || node.spOrdered!=0
             || layer.nodeCount!=1 || layer.frameCount!=0 || layer.shellCount!=0)
-            throw new InvalidOperationException("The original native node operation did not prove its exact zero-delivery plan.");
+            throw NativeCheck("The original native node operation did not prove its exact zero-delivery plan.");
         plan.MinimalTargetNodeId=id;
     }
 

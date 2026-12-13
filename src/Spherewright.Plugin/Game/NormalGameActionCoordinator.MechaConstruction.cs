@@ -50,10 +50,10 @@ internal sealed partial class NormalGameActionCoordinator
         module.ToggleConstructionDrones(GameMain.localPlanet.factory, player);
         if (!module.droneEnabled || !module.droneConstructEnabled
             || !ReferenceEquals(module, GameMain.mainPlayer.mecha.constructionModule))
-            throw new InvalidOperationException("Native construction-drone enable readback did not match.");
+            throw NativeCheck("Native construction-drone enable readback did not match.");
         var readback = _reader.GetPlayerStateOnMainThread(action.SessionId, new LocalPlanetRequest { PlanetId = action.PlanetId });
         if (!readback.Success || readback.Value is null || !readback.Value.ConstructionDrones.Enabled)
-            throw new InvalidOperationException("Enabled mecha construction drones could not be read back.");
+            throw NativeCheck("Enabled mecha construction drones could not be read back.");
         action.AfterStateHash = readback.Value.StateHash;
         Complete(action, "The native mecha construction-drone master switch changed from OFF to ON once; existing eligible work is scheduled normally, without another Create or instant completion.");
     }

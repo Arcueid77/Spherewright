@@ -111,7 +111,7 @@ internal sealed partial class NormalGameActionCoordinator
         var beforeGenerator = b.Generators[b.GeneratorId];
         var before = b.Package.GetItemCount(plan.TransferItemId);
         var removed = b.Package.TakeItem(plan.TransferItemId, plan.Count, out var inc);
-        if (removed != plan.Count || inc != 0) throw new InvalidOperationException("generator_cold_start_exact_package_debit_unproved");
+        if (removed != plan.Count || inc != 0) throw NativeCheck("generator_cold_start_exact_package_debit_unproved");
         // Same Native business entry used by normal inserter delivery. No direct
         // field writes, fuel/heat creation, generation call or simulation tick.
         var inserted = b.Factory.InsertInto(plan.TransferStorageEntityId, 0, plan.TransferItemId, (byte)removed, 0, out var remainderInc);
@@ -126,7 +126,7 @@ internal sealed partial class NormalGameActionCoordinator
             || g.curFuelId != beforeGenerator.curFuelId || g.fuelEnergy != beforeGenerator.fuelEnergy
             || g.fuelHeat != LDB.items.Select(plan.TransferItemId)!.HeatValue
             || !unaffected.Equals(beforeGenerator))
-            throw new InvalidOperationException("generator_cold_start_bilateral_native_conservation_unproved");
+            throw NativeCheck("generator_cold_start_bilateral_native_conservation_unproved");
         action.TargetObjectId = plan.TransferStorageEntityId; action.TargetItemId = plan.TransferItemId;
         action.BeforeTargetAmount = 0; action.AfterTargetAmount = g.fuelCount;
         action.AfterInventory = CaptureInventory(p); action.CompletedAtGameTick = GameMain.gameTick;

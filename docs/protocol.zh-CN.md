@@ -146,9 +146,17 @@ spherewright_commit_reload_flight_checkpoint
 
 已有工具保持默认行为。DSP 手动试跑仅解除精确版本门槛。固定槽位恢复仍持有只读文件租约，检查原生前缀、身份和全文件内容。超过 256 MiB 先拒绝。每个文件在 64 MiB 以内的校验预算为 2 秒，此后线性增加，到 256 MiB 为 4 秒。格式未知或校验超时仍会拦截。
 
-- 实体与资源列表可同时传入有限的本地坐标 `centerX`、`centerY`、`centerZ` 和 `radius`。按直线距离计算，单位米，范围 `0 < radius <= 1000`。区域和 `warningsOnly` 参与游标绑定。告警包括非零 `warningSign` 或 `uncoveredConsumer=true`。`compact=true` 在 MCP 端精简响应，省略动作哈希。资源 `kind=vein-group` 返回 `veinGroups`、原生单位方向和 64 位余量，支持 `resourceType` 与常规分页。矿组编号不能用于矿点操作。
-- 玩家 `includeNativePhysics` 默认开启。`groundItemRadius` 大于 0 且不超过 100 米时，返回本星球最多 64 堆已落地物品及截断标记，零表示不查询。`nativeNavigationTask` 说明原生导航状态。仅当同步启动失败且证明身份、输入、目标与刚获得的任务完全一致时，才可释放该任务。读档时不自动中止。
-- 普通建造、手搓、玩家与仓库间的转移可选 `workPlayerStateHash`，独立计算哈希，排除手搓进度、空闲无人机数量和待建待修数量。准备和提交仍绑定队列、库存、位置与建造能力。其他操作沿用原校验。
+- 实体与资源列表可同时传入有限的本地坐标 `centerX`、`centerY`、`centerZ` 和 `radius`。按直线距离计算，单位米，范围 `0 < radius <= 1000`。区域和 `warningsOnly` 参与游标绑定。告警包括非零 `warningSign` 或 `uncoveredConsumer=true`。`compact=true` 在插件端跳过完整哈希计算并只发送精简行，游标绑定返回模式。资源 `kind=vein-group` 返回 `veinGroups`、原生单位方向和 64 位余量，支持 `resourceType` 与常规分页。矿组编号不能用于矿点操作。
+- 玩家 `includeNativePhysics` 默认开启。`groundItemRadius` 大于 0 且不超过 100 米时，返回本星球最多 64 堆已落地物品及截断标记，零表示不查询。`nativeNavigationTask` 说明原生导航状态。 读档时不自动中止。
+- `spherewright_get_player_state` 可用 `includeNativePhysics=false` 跳过物理报告，或用 `groundItemRadius=30` 查看 30 米内已落地的物品。`ground-to-player` 一次拾取距离小于 50 米的一整堆。把 `pickupSelector` 作为 `storageEntityId`，把 `pickupHash` 作为 `expectedStorageStateHash`。编号会复用，请在 60 秒内使用最近一次查询。缺少拾取哈希、背包空间不足、沙土或被原生过滤器屏蔽时无法拾取。
+- 遇到 `nativeNavigationTask.matchesActiveAction=false`，先停止下达移动指令。若有 `cancelChallenge`，向玩家说明星球、目标和这可能是玩家自己的导航，主动询问是否停止这条路线。等玩家明确同意后，才可用同一会话、星球、观察到的 `stateHash` 和目标 X/Y/Z 调用 `spherewright_prepare_move`，将 `cancelChallenge` 填入 `cancelNavigationChallenge` 并设置 `userConfirmedInConversation=true`，省略其他移动选项。核对返回的确认码，仅提交一次 `spherewright_commit_move`，再读移动状态。重新查询或 90 秒过期后需重新确认。取消只调用游戏的 Abort，不强制下降。读档本身不授权取消。
+- 在 `spherewright_prepare_transfer` 选 `tank-to-player` 或 `player-to-tank`，使用单个已建储液罐编号和完整 `stateHash`。每次 1 至 100 单位同种液体。取出时选偶数，取空最后一单位时可为奇数。放入时从一个背包格取料。关闭罐窗口、清空手持物、松开修饰键。液体双向转移和地面拾取都用完整玩家哈希，提交前核对 `handTransfer`，提交后检查 `handTransferReadback.conservationVerified`。目标变化、空间不足或无法验证堆叠时拦截。
+- `spherewright_list_factory_entities` 可单独指定 `view`，不要混用精简模式或实体过滤。`production` 可附 `itemId`，返回原生 1、10、60 分钟产消计数、每分钟速率、窗口是否已满及背包数量。手搓可能只计入累计量。参考速率及仓库、物流站、传送带和其他设备的库存来自 `nativeUiCache`，可能过期或尚未初始化，即使为零也不能据此核算用料。
+- `view=belt-lines` 分页查看本星球工厂，每页最多八条。每条 `line` 包含按运输顺序排列的传送带实体编号、路径长度、分类货物、输入输出路径及首尾外部连接。首次读取固定路径索引，货物按每条线路自己的观察时刻取样。缺少线路但返回 `unavailableReason` 表示状态未知。翻页保持相同视图和页大小。
+- 用 `spherewright_prepare_build` 做只读选址时，传 `candidatePositions` 列表，含 1 至 16 个本地 `{x,y,z}` 坐标，选一种普通点建建筑或采矿机，可附朝向和模型。核对吸附位置、`nativeCondition`、碰撞、中心点供电覆盖和实际绑定的矿点。碰撞可能在原生检查前被拒绝。中心覆盖不保证最终接电。`placementPreview` 不返回令牌，选中后重新检查并单独准备精确建造。
+- 要等本星球全部待建数量降到阈值，在 `spherewright_list_factory_entities` 传 `waitForPrebuildCountAtMost` 和 0 至 5000 的 `waitMilliseconds`。超时也要看 `prebuildCount` 和 `thresholdMet`，具体动作仍查原回执。
+- 仅已审查的启动检查显示受限的阶段和原因。外部异常报告经过筛选的调用位置、类型及类别，省略原始路径、堆栈与外部错误正文。
+- 普通建造、采集、补充机甲燃料、手搓、玩家与仓库间的转移可选 `workPlayerStateHash`，独立计算哈希，排除手搓进度、空闲无人机数量和待建待修数量。准备和提交仍绑定队列、库存、位置与建造能力。其他操作沿用原校验。
 - 科研选择的 `removeQueued=true` 与置顶、暂停互斥。须证明只移除一项唯一的非队首科技，不连带移除依赖项，不改变队首。检查 `plannedRemovedTechId`、版本 1 队列回读、研究进度、材料与暂停状态。
 - `product-to-player` 与 `player-to-lab-input` 需要完整哈希、空手、旅程已结束、处于建造范围内且槽位唯一。先在背包副本模拟。`productionSlot` 和 `productionSlotReadback` 分别用背包件数和槽位原始单位表示数量。一份科研矩阵为 3600 点，零头计入 100 件上限。原生取成品要求产物增产点为零。同帧验证数量、增产点、配方、进度与其他库存。
 - 储液罐配置支持 `open-tank-input`、`close-tank-input`、`open-tank-output`、`close-tank-output`，使用 `recipeId=0` 和 `stack.stateHash`。计划绑定一个阀门与完整堆叠，`tankValveReadback` 证明同帧液量与增产点守恒。仅当原生身份、有限产物、全量回收空间均已验证，才允许拆除孤立 2306 水泵。

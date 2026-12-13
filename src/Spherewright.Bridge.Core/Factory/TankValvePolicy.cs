@@ -68,7 +68,7 @@ public static class TankValvePolicy
         };
     }
 
-    private static bool Observed(NativeStackSnapshot? stack, int entityId)
+    public static bool Observed(NativeStackSnapshot? stack, int entityId)
     {
         if (stack is not { Complete: true, State: "observed", EvidenceVersion: 1, CapturedAtGameTick: >= 0 }
             || string.IsNullOrEmpty(stack.StateHash) || stack.SelectedObjectId != entityId

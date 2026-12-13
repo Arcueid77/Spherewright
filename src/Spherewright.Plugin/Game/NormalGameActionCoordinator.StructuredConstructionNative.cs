@@ -279,7 +279,7 @@ internal sealed partial class NormalGameActionCoordinator
     private static List<int> CaptureConstructionExistingEntities(PlanetFactory factory, BlueprintBuildState build)
     {
         if (factory.entityCursor > 131072 || factory.entityPool is null || factory.entityCursor > factory.entityPool.Length)
-            throw new InvalidOperationException("structured_entity_pool_bound");
+            throw NativeCheck("structured_entity_pool_bound");
         var itemId = build.Site.Objects[0].ItemId;
         var result = new List<int>();
         for (var id = 1; id < factory.entityCursor; id++)
@@ -287,7 +287,7 @@ internal sealed partial class NormalGameActionCoordinator
             var e = factory.entityPool[id];
             if (e.id == id && e.protoId == itemId && build.Site.Objects.Any(s => Vector3.Distance(e.pos, ToVector(s.Position)) <= .5f))
                 result.Add(id);
-            if (result.Count > 1024) throw new InvalidOperationException("structured_entity_attribution_bound");
+            if (result.Count > 1024) throw NativeCheck("structured_entity_attribution_bound");
         }
         return result;
     }

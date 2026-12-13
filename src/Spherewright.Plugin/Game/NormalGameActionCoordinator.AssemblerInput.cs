@@ -135,18 +135,18 @@ internal sealed partial class NormalGameActionCoordinator
             var part = Math.Min(25, plan.Count - removed);
             var taken = binding.Package.TakeItem(plan.TransferItemId, part, out var partInc);
             if (taken != part || partInc < 0 || partInc > byte.MaxValue)
-                throw new InvalidOperationException("assembler_input_exact_package_debit_unproved");
+                throw NativeCheck("assembler_input_exact_package_debit_unproved");
             var inserted = binding.Factory.InsertInto(plan.TransferStorageEntityId, 0, plan.TransferItemId,
                 (byte)taken, (byte)partInc, out var remainingInc);
             if (inserted != taken || remainingInc != 0)
-                throw new InvalidOperationException("assembler_input_native_insertion_unproved");
+                throw NativeCheck("assembler_input_native_insertion_unproved");
             removed += taken; inc += partInc;
         }
         var afterPackage = ProductionResetPackage(binding.Package);
         var expectedPackage = beforePackage.ToDictionary(row => row.Key, row => row.Value);
         var old = expectedPackage[plan.TransferItemId];
         if (inc > old.Inc || old.Count == removed && old.Inc != inc)
-            throw new InvalidOperationException("assembler_input_package_inc_conservation_unproved");
+            throw NativeCheck("assembler_input_package_inc_conservation_unproved");
         if (old.Count == removed) expectedPackage.Remove(plan.TransferItemId);
         else expectedPackage[plan.TransferItemId] = (old.Count - removed, old.Inc - inc);
         var unchangedPackage = expectedPackage.Count == afterPackage.Count && expectedPackage.All(row =>
@@ -155,7 +155,7 @@ internal sealed partial class NormalGameActionCoordinator
         var unchangedBuffers = AssemblerInputPolicy.BuffersConserved(beforeServed, assembler.served,
             beforeInc, assembler.incServed, beforeProduced, assembler.produced, inputIndex, removed, inc);
         if (!assembler.Equals(beforeAssembler) || !unchangedPackage || !unchangedBuffers)
-            throw new InvalidOperationException("assembler_input_native_conservation_unproved");
+            throw NativeCheck("assembler_input_native_conservation_unproved");
         action.TargetObjectId = plan.TransferStorageEntityId; action.TargetItemId = plan.TransferItemId;
         action.BeforeTargetAmount = beforeServed[inputIndex]; action.AfterTargetAmount = assembler.served[inputIndex];
         afterPackage.TryGetValue(plan.TransferItemId, out var packageAfter);

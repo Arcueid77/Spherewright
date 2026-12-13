@@ -3919,6 +3919,84 @@ public sealed partial class SpherewrightToolsTests
     };
 
     [Fact]
+    public async Task PrebuildThresholdWaitReturnsLatestAndNeverCommits()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var result = await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "session", 101,
+            waitForPrebuildCountAtMost: 0, waitMilliseconds: 1500);
+        Assert.True(result.StructuredContent!.Value.GetProperty("result").GetProperty("thresholdMet").GetBoolean());
+        Assert.Equal(2, bridge.PrebuildReads);
+        var immediate = new FakeBridgeClient(SuccessResult());
+        result = await SpherewrightTools.ListFactoryEntitiesAsync(immediate, "session", 101,
+            waitForPrebuildCountAtMost: 0, waitMilliseconds: 5);
+        Assert.False(result.StructuredContent!.Value.GetProperty("result").GetProperty("thresholdMet").GetBoolean());
+        Assert.Equal(1, immediate.PrebuildReads);
+    }
+
+    [Theory]
+    [InlineData(-1, 100)] [InlineData(0, -1)] [InlineData(1, 5001)] [InlineData(null, 200)]
+    public async Task PrebuildWaitRejectsInvalidThresholdsBeforeTheGame(int? threshold, int wait)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        Assert.True((await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "session", 101,
+            waitForPrebuildCountAtMost: threshold, waitMilliseconds: wait)).IsError);
+        Assert.Null(bridge.LastFactoryListRequest);
+    }
+
+    [Theory]
+    [InlineData("production")] [InlineData("belt-lines")] [InlineData("prebuild-count")]
+    public async Task SurveyViewsNeedExactEchoAndNoEntityFilters(string view)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        Assert.True((await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "s", 101, view: view, compact: true)).IsError);
+        Assert.Null(bridge.LastFactoryListRequest);
+        Assert.NotEqual(true, (await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "s", 101, view: view)).IsError);
+        bridge.IgnoreSurveyFilters = true;
+        Assert.True((await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "s", 101, view: view)).IsError);
+    }
+
+    [Fact]
+    public async Task OlderPluginCannotSubstituteRealBuildOrMoveForPreviewOrCancellation()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var preview = await SpherewrightTools.PrepareBuildAsync(bridge, "session", 101, 2201, "player",
+            candidatePositions: new() { new() { X = 200 } });
+        Assert.True(preview.IsError);
+        Assert.Equal(0, bridge.LastBuildRequest!.PreferredDistance);
+        var challenge = Guid.NewGuid().ToString("N");
+        Assert.True((await SpherewrightTools.PrepareMoveAsync(bridge, "session", 101, 200, 0, 0, "player",
+            cancelNavigationChallenge: challenge)).IsError);
+        Assert.Null(bridge.LastMoveRequest);
+        Assert.True((await SpherewrightTools.PrepareMoveAsync(bridge, "session", 101, 200, 0, 0, "player",
+            cancelNavigationChallenge: challenge, userConfirmedInConversation: true)).IsError);
+        Assert.Equal(challenge, bridge.LastMoveRequest!.CancelNavigationChallenge);
+        bridge.MovePlan = new() { Prepared = true, ActionKind = NormalActionKinds.Move,
+            PlanToken = "token", ExpectedStateHash = "exact", CancelNavigationChallenge = challenge };
+        Assert.NotEqual(true, (await SpherewrightTools.PrepareMoveAsync(bridge, "session", 101, 200, 0, 0, "player",
+            cancelNavigationChallenge: challenge, userConfirmedInConversation: true)).IsError);
+    }
+
+    [Theory]
+    [InlineData("ground-to-player")] [InlineData("tank-to-player")] [InlineData("player-to-tank")]
+    public async Task NoHandTransferTokenWithoutAnExactEcho(string direction)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        Task<CallToolResult> Request() => SpherewrightTools.PrepareTransferAsync(bridge, "s", 101, direction, 3, 1000, 2, "p", "origin");
+        Assert.True((await Request()).IsError);
+        var plan = new HandTransferPlan { Direction = direction, Selector = 3, ItemId = 1000, Count = 2,
+            SourceHash = "origin", TargetCountBefore = 2, TargetIncBefore = 1, Inc = 1,
+            PackageGrid = direction == TransferDirections.PlayerToTank ? 0 : null };
+        bridge.TransferPlan = new() { ActionKind = NormalActionKinds.Transfer, Prepared = true,
+            ExpectedStateHash = "exact", PlanToken = "token", HandTransfer = plan };
+        Assert.NotEqual(true, (await Request()).IsError);
+        plan.SourceHash = "recycled";
+        Assert.True((await Request()).IsError);
+        plan.SourceHash = "origin";
+        plan.Count = 1;
+        Assert.True((await Request()).IsError);
+    }
+
+    [Fact]
     public async Task SurveyOptionsForwardFiltersAndReturnOnlyReadOnlyRows()
     {
         var bridge = new FakeBridgeClient(SuccessResult());
@@ -3929,6 +4007,7 @@ public sealed partial class SpherewrightToolsTests
         var factories = await SpherewrightTools.ListFactoryEntitiesAsync(bridge, "session", 101,
             centerX: 1, centerY: 2, centerZ: 3, radius: 5, compact: true, warningsOnly: true);
         Assert.True(bridge.LastFactoryListRequest!.WarningsOnly);
+        Assert.True(bridge.LastFactoryListRequest.Compact);
         Assert.True(bridge.LastFactoryListRequest.Area!.Contains(1, 2, 3));
         var page = factories.StructuredContent!.Value.GetProperty("result");
         Assert.True(page.GetProperty("compact").GetBoolean());
@@ -3937,6 +4016,7 @@ public sealed partial class SpherewrightToolsTests
         var resources = await SpherewrightTools.ListResourceNodesAsync(bridge, "session", 101,
             centerX: 1, centerY: 2, centerZ: 3, radius: 5, compact: true);
         Assert.Equal(5f, bridge.LastResourceListRequest!.Area!.Radius);
+        Assert.True(bridge.LastResourceListRequest.Compact);
         var node = resources.StructuredContent!.Value.GetProperty("result").GetProperty("nodes")[0];
         Assert.Equal(8, node.GetProperty("nodeId").GetInt32());
         Assert.False(node.TryGetProperty("stateHash", out _));
@@ -4214,6 +4294,7 @@ public sealed partial class SpherewrightToolsTests
         public List<string> ActionReadIds { get; } = new();
         public LocalPlanetRequest? LastPlayerRequest { get; private set; }
         public ListFactoryEntitiesRequest? LastFactoryListRequest { get; private set; }
+        public int PrebuildReads { get; private set; }
         public bool IgnoreSurveyFilters { get; set; }
         public PreparedNormalAction? MovePlan { get; set; }
         public PreparedNormalAction? TransferPlan { get; set; }
@@ -4424,6 +4505,10 @@ public sealed partial class SpherewrightToolsTests
             {
                 Area = IgnoreSurveyFilters ? null : request.Area,
                 WarningsOnly = !IgnoreSurveyFilters && request.WarningsOnly,
+                View = IgnoreSurveyFilters ? null : request.View,
+                PrebuildCount = request.View == FactoryViews.PrebuildCount ? Math.Max(0, 2 - ++PrebuildReads) : null,
+                Production = request.View == FactoryViews.Production ? new() { new() { ItemId = 1001 } } : null,
+                BeltLines = request.View == FactoryViews.BeltLines ? new() { new() { PathId = 7 } } : null,
                 Entities = new() { new() { ObjectId = 5, WarningSign = 7, StateHash = "full" } },
                 SessionId = sessionId,
                 PlanetId = request.PlanetId,

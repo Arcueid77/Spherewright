@@ -209,6 +209,9 @@ public sealed class ActiveConstructionDroneObservation
 
 public sealed class NativeNavigationTaskSnapshot
 {
+    public Vector3Snapshot? Target { get; set; }
+    public string? CancelChallenge { get; set; }
+    public DateTimeOffset? CancelExpiresAtUtc { get; set; }
     public bool Navigating { get; set; }
     public bool HasTask { get; set; }
     public int TargetAstroId { get; set; }
@@ -225,6 +228,8 @@ public sealed class GroundItemSurvey
 
 public sealed class GroundItemObservation
 {
+    public int PickupSelector { get; set; }
+    public string? PickupHash { get; set; }
     public int ItemId { get; set; }
     public int Count { get; set; }
     public int Inc { get; set; }

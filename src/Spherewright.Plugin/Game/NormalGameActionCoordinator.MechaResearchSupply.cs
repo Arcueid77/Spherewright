@@ -60,7 +60,7 @@ internal sealed partial class NormalGameActionCoordinator
         var after=_reader.GetPlayerStateOnMainThread(action.SessionId,new LocalPlanetRequest {PlanetId=action.PlanetId});
         if (!after.Success || after.Value is null || after.Value.MechaResearchItemBuffer.Count!=0
             || after.Value.AutoManageResearchItems!=MechaResearchSupplyPolicy.Desired(action.Plan.ConfigureMode))
-            throw new InvalidOperationException("Native mecha research supply setting readback did not match.");
+            throw NativeCheck("Native mecha research supply setting readback did not match.");
         action.AfterStateHash=after.Value.StateHash;
         Complete(action,"The native backpack research auto-supply setting changed once with an empty point buffer. Factory labs remain independent and no research progress or inventory was cleared.");
     }

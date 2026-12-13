@@ -56,6 +56,8 @@ internal sealed partial class NormalGameActionCoordinator
         string? requestedSessionId,
         PrepareMoveRequest request)
     {
+        if (request.CancelNavigationChallenge is not null || request.UserConfirmedInConversation)
+            return PrepareNavigationCancel(requestedSessionId, request);
         var previewError = WalkingRoutePlanner.ValidateRequest(request);
         if (previewError is not null) return InvalidPlan(previewError);
         var common = ValidatePrepareCommon(requestedSessionId, request.PlanetId, request.StateHashVersion);
@@ -202,7 +204,7 @@ internal sealed partial class NormalGameActionCoordinator
         var resource = resourceResult.Value;
         var player = playerResult.Value;
         if (!string.Equals(request.ExpectedResourceStateHash, resource.StateHash, StringComparison.Ordinal)
-            || !string.Equals(request.ExpectedPlayerStateHash, player.StateHash, StringComparison.Ordinal))
+            || !MatchesWorkPlayer(request.ExpectedPlayerStateHash, player))
         {
             return StalePlan("Player or resource state changed after inspection; inspect both and prepare again.");
         }
@@ -232,7 +234,7 @@ internal sealed partial class NormalGameActionCoordinator
             return NotReadyPlan("The Native mining radius or player control radius is unavailable.");
         }
 
-        var playerActionHash = CanonicalStateHash.PlayerAction(player);
+        var playerActionHash = BindWorkPlayer(request.ExpectedPlayerStateHash, player);
         var expectedHash = CanonicalStateHash.Combine(
             NormalActionKinds.Harvest,
             _sessions.SessionId,
@@ -526,6 +528,8 @@ internal sealed partial class NormalGameActionCoordinator
             ? PrepareAssemblerInputOnMainThread(requestedSessionId, request)
             : request.Direction == TransferDirections.PlayerToDistributorCouriers
             ? PrepareDistributorCourierSupply(requestedSessionId, request)
+            : HandTransferPolicy.Supports(request.Direction)
+            ? PrepareHandTransfer(requestedSessionId, request)
             : ProductionSlotPolicy.IsDirection(request.Direction)
                 ? PrepareProductionSlot(requestedSessionId, request)
                 : PrepareStorageTransferOnMainThread(requestedSessionId, request);
@@ -745,17 +749,21 @@ internal sealed partial class NormalGameActionCoordinator
                 action.UpgradeFailure = exception is UpgradeProofException proof
                     ? proof.Failure : new UpgradeFailureReadback { Stage = UpgradeFailureStages.Unexpected };
                 action.FailureKind = action.UpgradeFailure.Stage;
-                action.Message = $"Native upgrade outcome could not be proven ({action.FailureKind}). Inspect the original action for details.";
+                action.Message = $"Native upgrade outcome could not be proven ({action.FailureKind}). "
+                    + (exception is UpgradeProofException ? "Inspect the original action for details."
+                        : ActionStartDiagnostics.Describe(exception, typeof(NormalGameActionCoordinator)));
             }
             else if (exception is StartCheckException check)
             {
                 action.FailureKind = check.Stage;
-                action.Message = $"Action start unproved ({check.Stage}). {check.Message}";
+                var reason = check.Message.Length <= 240 ? check.Message : check.Message.Substring(0, 240);
+                action.Message = $"Action start unproved ({check.Stage}). {reason}";
             }
             else
             {
                 action.FailureKind = "start_" + action.ActionKind;
-                action.Message = $"The {action.ActionKind} start outcome could not be proven after {exception.GetType().Name}.";
+                action.Message = $"The {action.ActionKind} start outcome could not be proven at "
+                    + ActionStartDiagnostics.Describe(exception, typeof(NormalGameActionCoordinator));
             }
             action.OriginalOutcomeMessage = action.Message;
             action.CompletedAtGameTick = GameMain.gameTick;
@@ -865,6 +873,11 @@ internal sealed partial class NormalGameActionCoordinator
 
     // Only fixed, public diagnostics may enter a retained receipt. Native
     // exceptions can carry player names, file paths or private identifiers.
+    // Use only for reviewed, static check descriptions. Third-party messages may
+    // contain paths and credentials and always use the sanitized fallback below.
+    private static StartCheckException NativeCheck(string description,
+        [System.Runtime.CompilerServices.CallerMemberName] string stage = "") => new(stage, description);
+
     private sealed class StartCheckException : InvalidOperationException
     {
         internal StartCheckException(string stage, string publicReason) : base(publicReason) => Stage = stage;
@@ -878,6 +891,11 @@ internal sealed partial class NormalGameActionCoordinator
         switch (action.ActionKind)
         {
             case NormalActionKinds.Move:
+                if (plan.CancelNavigation is { } cancellation)
+                {
+                    CancelNavigation(action, cancellation);
+                    break;
+                }
                 if (plan.NativeNavigation is not null)
                 {
                     StartNativeNavigation(action);
@@ -986,6 +1004,7 @@ internal sealed partial class NormalGameActionCoordinator
                 else if (action.Plan.TransferDirection == TransferDirections.PlayerToGeneratorFuel) ExecuteGeneratorColdStartFuelOnMainThread(action);
                 else if (action.Plan.TransferDirection == TransferDirections.PlayerToAssemblerInput) ExecuteAssemblerInputOnMainThread(action);
                 else if (action.Plan.TransferDirection == TransferDirections.PlayerToDistributorCouriers) ExecuteDistributorCourierSupply(action);
+                else if (HandTransferPolicy.Supports(plan.TransferDirection)) ExecuteHandTransfer(action);
                 else if (ProductionSlotPolicy.IsDirection(plan.TransferDirection)) ExecuteProductionSlot(action);
                 else ExecuteStorageTransferOnMainThread(action);
                 break;
@@ -1109,7 +1128,7 @@ internal sealed partial class NormalGameActionCoordinator
                             ? configured.Value.LogisticsStation?.DroneDeliverySetting!=plan.ConfigureStationDroneDeliveryMinimumPercent
                             : configured.Value.LogisticsStation?.VesselDeliverySetting!=plan.ConfigureStationVesselDeliveryMinimumPercent)))
                 {
-                    throw new InvalidOperationException("The configured device mode could not be proven by immediate readback.");
+                    throw NativeCheck("The configured device mode could not be proven by immediate readback.");
                 }
 
                 Complete(action, plan.ConfigureMode == BuildingConfigurationModes.MinimalDysonReceivingNode
@@ -1138,7 +1157,7 @@ internal sealed partial class NormalGameActionCoordinator
                     : configured.Value.StateHash;
                 break;
             default:
-                throw new InvalidOperationException("Unsupported normal-game action kind.");
+                throw NativeCheck("Unsupported normal-game action kind.");
         }
 
         _sessions.IncrementRevisionOnMainThread();
@@ -1512,6 +1531,8 @@ internal sealed partial class NormalGameActionCoordinator
                 return RevalidateCancelVoyagerFlightOnMainThread(plan);
             case NormalActionKinds.Move:
             case NormalActionKinds.Handcraft:
+                if (plan.CancelNavigation is { } offer)
+                    return CanCancel(offer) ? null : Stale("Navigation offer expired, changed or acquired a live owner.");
                 if (plan.NativeNavigation is not null) return RevalidateNativeNavigationOnMainThread(plan);
                 var player = _reader.GetPlayerStateOnMainThread(
                     plan.SessionId,
@@ -1562,7 +1583,7 @@ internal sealed partial class NormalGameActionCoordinator
                 }
 
                 return string.Equals(resource.Value.StateHash, plan.ResourceStateHash, StringComparison.Ordinal)
-                    && string.Equals(CanonicalStateHash.PlayerAction(harvestPlayer.Value), plan.PlayerStateHash, StringComparison.Ordinal)
+                    && MatchesWorkPlayer(plan.PlayerStateHash, harvestPlayer.Value)
                     && NativeHarvestStandingDistance(resource.Value, GameMain.mainPlayer) == plan.HarvestStandingDistance
                     ? null
                     : Stale("Player, bound resource or Native mining radius changed after prepare.");
@@ -1613,6 +1634,8 @@ internal sealed partial class NormalGameActionCoordinator
                     ? RevalidateAssemblerInputOnMainThread(plan)
                     : plan.TransferDirection == TransferDirections.PlayerToDistributorCouriers
                     ? RevalidateDistributorCourierSupply(plan)
+                    : HandTransferPolicy.Supports(plan.TransferDirection)
+                    ? RevalidateHandTransfer(plan)
                     : ProductionSlotPolicy.IsDirection(plan.TransferDirection)
                         ? RevalidateProductionSlot(plan) : RevalidateStorageTransferOnMainThread(plan);
             case NormalActionKinds.LogisticsStationFleetTransfer:
@@ -1961,6 +1984,7 @@ internal sealed partial class NormalGameActionCoordinator
             StackConstructionReadback = action.StackConstructionReadback,
             StationCargoWithdrawalReadback = action.StationCargoWithdrawalReadback,
             AssemblerInputReadback = action.AssemblerInputReadback,
+            HandTransferReadback = action.HandTransferReadback,
             ProductionSlotReadback = action.ProductionSlotReadback,
             WindTurbineDismantleReadback = action.WindTurbineDismantleReadback,
             MechaWarperSupplyReadback = action.MechaWarperSupplyReadback,
@@ -2220,21 +2244,21 @@ internal sealed partial class NormalGameActionCoordinator
     private static int CreateCorePrebuildOnMainThread(ActionRecord action)
     {
         var factory = GameMain.localPlanet?.factory
-            ?? throw new InvalidOperationException("The local factory is unavailable.");
+            ?? throw NativeCheck("The local factory is unavailable.");
         var player = GameMain.mainPlayer
-            ?? throw new InvalidOperationException("The player is unavailable.");
+            ?? throw NativeCheck("The player is unavailable.");
         var item = LDB.items.Select(action.Plan.BuildingItemId)
-            ?? throw new InvalidOperationException("The planned building prototype disappeared.");
+            ?? throw NativeCheck("The planned building prototype disappeared.");
         var baseline = player.package.GetItemCount(item.ID);
         if (baseline <= 0)
         {
-            throw new InvalidOperationException("The planned building item is no longer in inventory.");
+            throw NativeCheck("The planned building item is no longer in inventory.");
         }
 
         var build = player.controller.actionBuild;
         if (build.active || build.templatePreviews.Count != 0 || build.clickTool.buildPreviews.Count != 0)
         {
-            throw new InvalidOperationException("The normal build UI acquired preview state during commit.");
+            throw NativeCheck("The normal build UI acquired preview state during commit.");
         }
 
         build.SetFactoryReferences();
@@ -2245,7 +2269,7 @@ internal sealed partial class NormalGameActionCoordinator
         {
             if (!ReferenceEquals(tool.factory, factory))
             {
-                throw new InvalidOperationException("The DSP click-build tool is no longer bound to the local factory.");
+                throw NativeCheck("The DSP click-build tool is no longer bound to the local factory.");
             }
 
             tool.handItem = item;
@@ -2253,7 +2277,7 @@ internal sealed partial class NormalGameActionCoordinator
             tool.yaw = action.Plan.BuildYaw;
             if (!tool.SnapshotPlayerInventory())
             {
-                throw new InvalidOperationException("The player inventory could not be copied for commit validation.");
+                throw NativeCheck("The player inventory could not be copied for commit validation.");
             }
 
             var preview = CreateCorePreview(item, action.Plan.BuildPosition, action.Plan.BuildRotation);
@@ -2266,12 +2290,12 @@ internal sealed partial class NormalGameActionCoordinator
             tool.CreatePrebuilds();
             if (preview.objId >= 0)
             {
-                throw new InvalidOperationException("DSP did not return an ordinary prebuild object ID.");
+                throw NativeCheck("DSP did not return an ordinary prebuild object ID.");
             }
 
             if (player.package.GetItemCount(item.ID) != baseline - 1)
             {
-                throw new InvalidOperationException("The accepted prebuild did not consume exactly one owned building item.");
+                throw NativeCheck("The accepted prebuild did not consume exactly one owned building item.");
             }
 
             return -preview.objId;
@@ -2367,7 +2391,7 @@ internal sealed partial class NormalGameActionCoordinator
             return;
         }
         var factory = GameMain.localPlanet?.factory
-            ?? throw new InvalidOperationException("The local factory is unavailable.");
+            ?? throw NativeCheck("The local factory is unavailable.");
         ref var entity = ref factory.entityPool[plan.EntityId];
         if (plan.ConfigureMode == BuildingConfigurationModes.Research)
         {
@@ -2402,7 +2426,7 @@ internal sealed partial class NormalGameActionCoordinator
             var endpointBefore = _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
                 new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.EntityId });
             if (!endpointBefore.Success || endpointBefore.Value is null)
-                throw new InvalidOperationException("The sorter endpoint evidence could not be captured before changing its filter.");
+                throw NativeCheck("The sorter endpoint evidence could not be captured before changing its filter.");
             // Endpoint hashes also include the blueprint filter setting.
             endpointBefore.Value.FilterItemId = plan.ConfigureFilterItemId > 0 ? plan.ConfigureFilterItemId : (int?)null;
             var expectedEndpointHash = CanonicalStateHash.FactoryEndpoint(endpointBefore.Value);
@@ -2416,7 +2440,7 @@ internal sealed partial class NormalGameActionCoordinator
                 || packageBefore != CapturePlayerPackageState(GameMain.mainPlayer)
                 || !endpointAfter.Success || endpointAfter.Value is null
                 || expectedEndpointHash != endpointAfter.Value.EndpointStateHash)
-                throw new InvalidOperationException("Sorter filter assignment did not preserve exact native cargo, stage, targets, topology, sign and player inventory.");
+                throw NativeCheck("Sorter filter assignment did not preserve exact native cargo, stage, targets, topology, sign and player inventory.");
             return;
         }
 
@@ -2433,7 +2457,7 @@ internal sealed partial class NormalGameActionCoordinator
             }
 
             var station = factory.transport.GetStationComponent(entity.stationId)
-                ?? throw new InvalidOperationException("The logistics station disappeared before charge configuration.");
+                ?? throw NativeCheck("The logistics station disappeared before charge configuration.");
             ref var consumer = ref factory.powerSystem.consumerPool[station.pcId];
             var beforePackageState = CapturePlayerPackageState(GameMain.mainPlayer);
             var beforeStationStorageState = CaptureLogisticsStationStorageState(station);
@@ -2456,7 +2480,7 @@ internal sealed partial class NormalGameActionCoordinator
                 || !string.Equals(beforeStationStorageState, CaptureLogisticsStationStorageState(station), StringComparison.Ordinal)
                 || !string.Equals(beforePackageState, CapturePlayerPackageState(GameMain.mainPlayer), StringComparison.Ordinal))
             {
-                throw new InvalidOperationException("The station maximum-charge assignment did not preserve and prove the exact power-consumer, station inventory, and player inventory state.");
+                throw NativeCheck("The station maximum-charge assignment did not preserve and prove the exact power-consumer, station inventory, and player inventory state.");
             }
 
             return;
@@ -2467,7 +2491,7 @@ internal sealed partial class NormalGameActionCoordinator
             if (!TryParseLogisticsStorageLogic(plan.ConfigureStationLocalLogic, out var localLogic)
                 || !TryParseLogisticsStorageLogic(plan.ConfigureStationRemoteLogic, out var remoteLogic))
             {
-                throw new InvalidOperationException("The logistics-station storage logic is invalid.");
+                throw NativeCheck("The logistics-station storage logic is invalid.");
             }
 
             if (!CanConfigureLogisticsStationStorage(
@@ -2484,7 +2508,7 @@ internal sealed partial class NormalGameActionCoordinator
             }
 
             var station = factory.transport.GetStationComponent(entity.stationId)
-                ?? throw new InvalidOperationException("The logistics station disappeared before configuration.");
+                ?? throw NativeCheck("The logistics station disappeared before configuration.");
             var beforeSlot = station.storage[plan.ConfigureStationStorageIndex];
             var beforeInventoryState = CapturePlayerPackageState(GameMain.mainPlayer);
             factory.transport.SetStationStorage(
@@ -2505,7 +2529,7 @@ internal sealed partial class NormalGameActionCoordinator
                 || afterSlot.inc != beforeSlot.inc
                 || !string.Equals(beforeInventoryState, afterInventoryState, StringComparison.Ordinal))
             {
-                throw new InvalidOperationException("The station configuration call did not preserve and prove the exact slot and player inventory state.");
+                throw NativeCheck("The station configuration call did not preserve and prove the exact slot and player inventory state.");
             }
 
             return;
@@ -2526,7 +2550,7 @@ internal sealed partial class NormalGameActionCoordinator
             }
 
             var station = factory.transport.GetStationComponent(entity.stationId)
-                ?? throw new InvalidOperationException("The logistics station disappeared before output-selector configuration.");
+                ?? throw NativeCheck("The logistics station disappeared before output-selector configuration.");
             ref var beforeSlot = ref station.slots[plan.ConfigureStationBeltSlotIndex];
             var beforeDirection = beforeSlot.dir;
             var beforeBeltId = beforeSlot.beltId;
@@ -2553,14 +2577,14 @@ internal sealed partial class NormalGameActionCoordinator
                     StringComparison.Ordinal)
                 || !string.Equals(beforePackageState, CapturePlayerPackageState(GameMain.mainPlayer), StringComparison.Ordinal))
             {
-                throw new InvalidOperationException("The station output-selector assignment did not preserve and prove port topology, station inventory, and player inventory.");
+                throw NativeCheck("The station output-selector assignment did not preserve and prove port topology, station inventory, and player inventory.");
             }
 
             return;
         }
 
         var recipe = LDB.recipes.Select(plan.ConfigureRecipeId)
-            ?? throw new InvalidOperationException("The configured recipe disappeared.");
+            ?? throw NativeCheck("The configured recipe disappeared.");
         if (!CanDeviceRunRecipe(factory, plan.EntityId, recipe, out var reason))
         {
             throw new InvalidOperationException(reason);
@@ -2732,6 +2756,7 @@ internal sealed partial class NormalGameActionCoordinator
         public NativeStackSnapshot? StackConstructionReadback { get; set; }
         public StationCargoWithdrawalReadback? StationCargoWithdrawalReadback { get; set; }
         public AssemblerInputReadback? AssemblerInputReadback { get; set; }
+        public HandTransferReadback? HandTransferReadback { get; set; }
         public ProductionSlotReadback? ProductionSlotReadback { get; set; }
         public WindTurbineDismantleReadback? WindTurbineDismantleReadback { get; set; }
         public MechaWarperSupplyReadback? MechaWarperSupplyReadback { get; set; }

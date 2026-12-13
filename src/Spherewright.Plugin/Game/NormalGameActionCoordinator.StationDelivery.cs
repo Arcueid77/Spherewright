@@ -24,7 +24,7 @@ internal sealed partial class NormalGameActionCoordinator
         var before=_reader.InspectFactoryEntityOnMainThread(plan.SessionId,query);
         var observed=before.Value?.LogisticsStation;
         if(!before.Success || !LogisticsStationDeliveryPolicy.CanApply(request,observed))
-            throw new InvalidOperationException("The exact idle station delivery setting changed before its Native UI assignment.");
+            throw NativeCheck("The exact idle station delivery setting changed before its Native UI assignment.");
         var expected=PluginJson.Deserialize<LogisticsStationSnapshot>(PluginJson.Serialize(observed!))!;
         var drone = plan.ConfigureStationDroneDeliveryMinimumPercent != -1;
         if (drone) expected.DroneDeliverySetting=plan.ConfigureStationDroneDeliveryMinimumPercent;
@@ -33,7 +33,7 @@ internal sealed partial class NormalGameActionCoordinator
         var package=CapturePlayerPackageState(GameMain.mainPlayer);
         var factory=GameMain.localPlanet!.factory;
         var station=factory.transport.GetStationComponent(factory.entityPool[plan.EntityId].stationId)
-            ??throw new InvalidOperationException("The exact station disappeared.");
+            ??throw NativeCheck("The exact station disappeared.");
         // Native29151's station UI assigns exactly the selected delivery percentage.
         // No cargo, energy, fleet, order or simulation field is assigned.
         if (drone) station.deliveryDrones=plan.ConfigureStationDroneDeliveryMinimumPercent;
@@ -44,6 +44,6 @@ internal sealed partial class NormalGameActionCoordinator
                       : station.deliveryShips!=plan.ConfigureStationVesselDeliveryMinimumPercent)
             || CanonicalStateHash.LogisticsStation(actual)!=expectedFull
             || CapturePlayerPackageState(GameMain.mainPlayer)!=package)
-            throw new InvalidOperationException("Native delivery assignment did not preserve the observed station and player inventory state.");
+            throw NativeCheck("Native delivery assignment did not preserve the observed station and player inventory state.");
     }
 }

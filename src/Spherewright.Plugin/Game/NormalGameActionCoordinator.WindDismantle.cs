@@ -63,7 +63,7 @@ internal sealed partial class NormalGameActionCoordinator
             || factory.factorySystem.inserterCursor > factory.factorySystem.inserterPool.Length
             || factory.entityConnPool.Length < factory.entityCursor * 16
             || factory.prebuildConnPool.Length < factory.prebuildCursor * 16)
-            throw new InvalidOperationException("Wind recovery requires complete bounded local entity and connection evidence.");
+            throw NativeCheck("Wind recovery requires complete bounded local entity and connection evidence.");
 
         var entity = factory.entityPool[target.ObjectId];
         var power = factory.powerSystem;
@@ -85,17 +85,17 @@ internal sealed partial class NormalGameActionCoordinator
             || entity.monitorId != 0 || entity.speakerId != 0 || entity.spraycoaterId != 0 || entity.pilerId != 0
             || entity.turretId != 0 || entity.beaconId != 0 || entity.fieldGenId != 0 || entity.battleBaseId != 0
             || entity.constructionModuleId != 0 || entity.combatModuleId != 0)
-            throw new InvalidOperationException("The selected entity must contain one ordinary wind generator and its power node.");
+            throw NativeCheck("The selected entity must contain one ordinary wind generator and its power node.");
 
         var generation = GameStateReader.CaptureFoundryWindGeneration(prefab, factory.planet.windStrength)
-            ?? throw new InvalidOperationException("Native wind generation capacity is unavailable.");
+            ?? throw NativeCheck("Native wind generation capacity is unavailable.");
         var topology = CaptureWindPowerTopology(factory);
         var projection = WindTurbineDismantlePolicy.Project(topology.State, entity.powerNodeId);
         if (projection.Target.EntityId != target.ObjectId || projection.Target.GeneratorId != entity.powerGenId)
-            throw new InvalidOperationException("Wind entity, node and generator bindings disagree.");
+            throw NativeCheck("Wind entity, node and generator bindings disagree.");
         var extraNetworks = Math.Max(0, projection.Components.Count - topology.State.Nodes.Select(node => node.NetworkId).Distinct().Count());
         if (power.netCursor + extraNetworks > WindTurbineDismantlePolicy.MaximumNetworks)
-            throw new InvalidOperationException("The projected power network allocation exceeds the bounded readback capacity.");
+            throw NativeCheck("The projected power network allocation exceeds the bounded readback capacity.");
 
         for (var id = 1; id < factory.entityCursor; id++)
         {
@@ -103,13 +103,13 @@ internal sealed partial class NormalGameActionCoordinator
             if (other.id == 0) continue;
             if (other.id != id || id != target.ObjectId
                 && (other.powerNodeId == entity.powerNodeId || other.powerGenId == entity.powerGenId))
-                throw new InvalidOperationException("Wind component ownership is ambiguous.");
+                throw NativeCheck("Wind component ownership is ambiguous.");
             for (var slot = 0; slot < 16; slot++)
             {
                 factory.ReadObjectConn(id, slot, out _, out var endpoint, out _);
                 if (endpoint == target.ObjectId || id == target.ObjectId
                     && (endpoint != 0 || factory.entityConnPool[id * 16 + slot] != 0))
-                    throw new InvalidOperationException("The wind target has a factory connection or inbound reference.");
+                    throw NativeCheck("The wind target has a factory connection or inbound reference.");
             }
         }
         for (var id = 1; id < factory.prebuildCursor; id++)
@@ -119,13 +119,13 @@ internal sealed partial class NormalGameActionCoordinator
             {
                 factory.ReadObjectConn(-id, slot, out _, out var endpoint, out _);
                 if (endpoint == target.ObjectId)
-                    throw new InvalidOperationException("A prebuild still references the wind target.");
+                    throw NativeCheck("A prebuild still references the wind target.");
             }
         }
 
         foreach (var inserter in factory.factorySystem.inserterPool.Take(factory.factorySystem.inserterCursor).Skip(1))
             if (inserter.id != 0 && (inserter.pickTarget == target.ObjectId || inserter.insertTarget == target.ObjectId))
-                throw new InvalidOperationException("A cached sorter target still references the wind turbine.");
+                throw NativeCheck("A cached sorter target still references the wind turbine.");
 
         return new WindDismantleBoundary
         {
@@ -152,7 +152,7 @@ internal sealed partial class NormalGameActionCoordinator
             || !WindPoolBounded(power.consumerCursor, power.consumerPool.Length, WindTurbineDismantlePolicy.MaximumNodes + 1)
             || !WindPoolBounded(power.accCursor, power.accPool.Length, WindTurbineDismantlePolicy.MaximumNodes + 1)
             || !WindPoolBounded(power.excCursor, power.excPool.Length, WindTurbineDismantlePolicy.MaximumNodes + 1))
-            throw new InvalidOperationException("Complete bounded native power pools are unavailable.");
+            throw NativeCheck("Complete bounded native power pools are unavailable.");
 
         var result = new WindPowerTopology();
         var nativeNodes = new Dictionary<int, PowerNetworkStructures.Node>();
@@ -170,7 +170,7 @@ internal sealed partial class NormalGameActionCoordinator
                 || network.nodes.Count > WindTurbineDismantlePolicy.MaximumNodes - nativeNodes.Count
                 || network.consumers.Count > WindTurbineDismantlePolicy.MaximumNodes
                 || networkId == 0 && network.nodes.Count != 0)
-                throw new InvalidOperationException("Native power network membership is incomplete.");
+                throw NativeCheck("Native power network membership is incomplete.");
 
             foreach (var node in network.nodes)
             {
@@ -180,22 +180,22 @@ internal sealed partial class NormalGameActionCoordinator
                     || node.lines.Count > WindTurbineDismantlePolicy.MaximumNodes
                     || node.consumers.Count > WindTurbineDismantlePolicy.MaximumNodes
                     || node.conns.Any(other => other is null) || node.lines.Any(other => other is null))
-                    throw new InvalidOperationException("Native power node membership is invalid.");
+                    throw NativeCheck("Native power node membership is invalid.");
                 connectionCount = checked(connectionCount + node.conns.Count);
                 if (connectionCount > WindTurbineDismantlePolicy.MaximumConnections)
-                    throw new InvalidOperationException("The complete native power connection limit is exceeded.");
+                    throw NativeCheck("The complete native power connection limit is exceeded.");
                 var component = power.nodePool[node.id];
                 if (component.id != node.id || component.networkId != networkId || !Entity(component.entityId)
                     || factory.entityPool[component.entityId].powerNodeId != node.id
                     || node.genId != factory.entityPool[component.entityId].powerGenId
                     || node.accId != factory.entityPool[component.entityId].powerAccId
                     || node.excId != factory.entityPool[component.entityId].powerExcId)
-                    throw new InvalidOperationException("Native power node component identity is inconsistent.");
+                    throw NativeCheck("Native power node component identity is inconsistent.");
                 var geometry = new[] { component.powerPoint.x, component.powerPoint.y, component.powerPoint.z,
                     component.connectDistance, component.coverRadius, node.x, node.y, node.z, node.connDistance2, node.coverRadius2 };
                 if (geometry.Any(value => float.IsNaN(value) || float.IsInfinity(value))
                     || component.connectDistance < 0 || component.coverRadius < 0 || node.connDistance2 < 0 || node.coverRadius2 < 0)
-                    throw new InvalidOperationException("Native power node geometry is invalid.");
+                    throw NativeCheck("Native power node geometry is invalid.");
                 nativeNodes.Add(node.id, node);
                 result.State.Nodes.Add(new WindPowerNode
                 {
@@ -211,22 +211,22 @@ internal sealed partial class NormalGameActionCoordinator
             foreach (var id in network.consumers)
             {
                 if (id <= 0 || id >= power.consumerCursor || !consumers.Add(id))
-                    throw new InvalidOperationException("Native power consumer membership is duplicated or invalid.");
+                    throw NativeCheck("Native power consumer membership is duplicated or invalid.");
                 var component = power.consumerPool[id];
                 if (component.id != id || component.networkId != networkId || !Entity(component.entityId)
                     || factory.entityPool[component.entityId].powerConId != id)
-                    throw new InvalidOperationException("Native power consumer component identity is inconsistent.");
+                    throw NativeCheck("Native power consumer component identity is inconsistent.");
                 result.ConsumerEntities.Add(id, component.entityId);
                 if (networkId == 0) result.State.UnpoweredConsumerIds.Add(id);
             }
             foreach (var id in network.generators)
             {
                 if (id <= 0 || id >= power.genCursor || !generators.Add(id))
-                    throw new InvalidOperationException("Native generator membership is duplicated or invalid.");
+                    throw NativeCheck("Native generator membership is duplicated or invalid.");
                 var component = power.genPool[id];
                 if (component.id != id || component.networkId != networkId || !Entity(component.entityId)
                     || factory.entityPool[component.entityId].powerGenId != id)
-                    throw new InvalidOperationException("Native generator component identity is inconsistent.");
+                    throw NativeCheck("Native generator component identity is inconsistent.");
                 result.GeneratorEntities.Add(id, component.entityId);
             }
             foreach (var id in network.accumulators)
@@ -234,38 +234,38 @@ internal sealed partial class NormalGameActionCoordinator
                 if (id <= 0 || id >= power.accCursor || !accumulators.Add(id)
                     || power.accPool[id].id != id || power.accPool[id].networkId != networkId
                     || !Entity(power.accPool[id].entityId) || factory.entityPool[power.accPool[id].entityId].powerAccId != id)
-                    throw new InvalidOperationException("Native accumulator component identity is inconsistent.");
+                    throw NativeCheck("Native accumulator component identity is inconsistent.");
             }
             foreach (var id in network.exchangers)
             {
                 if (id <= 0 || id >= power.excCursor || !exchangers.Add(id)
                     || power.excPool[id].id != id || power.excPool[id].networkId != networkId
                     || !Entity(power.excPool[id].entityId) || factory.entityPool[power.excPool[id].entityId].powerExcId != id)
-                    throw new InvalidOperationException("Native exchanger component identity is inconsistent.");
+                    throw NativeCheck("Native exchanger component identity is inconsistent.");
             }
             var members = result.State.Nodes.Where(node => node.NetworkId == networkId).ToList();
             if (networkId > 0 && (!SameIds(network.consumers, members.SelectMany(node => node.ConsumerIds).Distinct())
                 || !SameIds(network.generators, members.Where(node => node.GeneratorId > 0).Select(node => node.GeneratorId))
                 || !SameIds(network.accumulators, members.Where(node => node.AccumulatorId > 0).Select(node => node.AccumulatorId))
                 || !SameIds(network.exchangers, members.Where(node => node.ExchangerId > 0).Select(node => node.ExchangerId))))
-                throw new InvalidOperationException("Native power network lists disagree with their complete nodes.");
+                throw NativeCheck("Native power network lists disagree with their complete nodes.");
         }
 
         for (var id = 1; id < power.nodeCursor; id++)
             if (power.nodePool[id].id != 0 && (power.nodePool[id].id != id || !nativeNodes.ContainsKey(id)))
-                throw new InvalidOperationException("An active power node is absent from its network.");
+                throw NativeCheck("An active power node is absent from its network.");
         for (var id = 1; id < power.genCursor; id++)
             if (power.genPool[id].id != 0 && (power.genPool[id].id != id || !generators.Contains(id)))
-                throw new InvalidOperationException("An active generator is absent from its network.");
+                throw NativeCheck("An active generator is absent from its network.");
         for (var id = 1; id < power.consumerCursor; id++)
             if (power.consumerPool[id].id != 0 && (power.consumerPool[id].id != id || !consumers.Contains(id)))
-                throw new InvalidOperationException("An active consumer is absent from its network.");
+                throw NativeCheck("An active consumer is absent from its network.");
         for (var id = 1; id < power.accCursor; id++)
             if (power.accPool[id].id != 0 && (power.accPool[id].id != id || !accumulators.Contains(id)))
-                throw new InvalidOperationException("An active accumulator is absent from its network.");
+                throw NativeCheck("An active accumulator is absent from its network.");
         for (var id = 1; id < power.excCursor; id++)
             if (power.excPool[id].id != 0 && (power.excPool[id].id != id || !exchangers.Contains(id)))
-                throw new InvalidOperationException("An active exchanger is absent from its network.");
+                throw NativeCheck("An active exchanger is absent from its network.");
         for (var id = 1; id < factory.entityCursor; id++)
         {
             var entity = factory.entityPool[id];
@@ -282,15 +282,15 @@ internal sealed partial class NormalGameActionCoordinator
                     || power.accPool[entity.powerAccId].entityId != id)
                 || entity.powerExcId > 0 && (!exchangers.Contains(entity.powerExcId)
                     || power.excPool[entity.powerExcId].entityId != id))
-                throw new InvalidOperationException("An entity has a dangling or shared native power component.");
+                throw NativeCheck("An entity has a dangling or shared native power component.");
         }
         foreach (var pair in nativeNodes)
         {
             foreach (var neighbor in pair.Value.conns.Concat(pair.Value.lines))
                 if (neighbor is null || !nativeNodes.TryGetValue(neighbor.id, out var same) || !ReferenceEquals(neighbor, same))
-                    throw new InvalidOperationException("A power connection references an unobserved native node.");
+                    throw NativeCheck("A power connection references an unobserved native node.");
             if (pair.Value.lines.Any(line => !pair.Value.conns.Contains(line) || !line.lines.Contains(pair.Value)))
-                throw new InvalidOperationException("A native power line is nonreciprocal or outside its connections.");
+                throw NativeCheck("A native power line is nonreciprocal or outside its connections.");
         }
         WindTurbineDismantlePolicy.Validate(result.State);
         var proof = new List<object?> { WindTurbineDismantlePolicy.Fingerprint(result.State) };
@@ -370,31 +370,31 @@ internal sealed partial class NormalGameActionCoordinator
             || factory.entityCursor != before.Entities.Length || factory.prebuildCursor != before.Prebuilds.Length
             || factory.entityPool[removedId].id != 0 || factory.powerSystem.nodePool[target.NodeId].id != 0
             || factory.powerSystem.genPool[target.GeneratorId].id != 0)
-            throw new InvalidOperationException("The exact wind entity, node and generator disappearance is unproved.");
+            throw NativeCheck("The exact wind entity, node and generator disappearance is unproved.");
         for (var id = 1; id < before.Entities.Length; id++)
             if (id != removedId && !before.Entities[id].Equals(factory.entityPool[id]))
-                throw new InvalidOperationException("Wind recovery changed another native entity.");
+                throw NativeCheck("Wind recovery changed another native entity.");
         for (var id = 1; id < before.Prebuilds.Length; id++)
             if (!before.Prebuilds[id].Equals(factory.prebuildPool[id]))
-                throw new InvalidOperationException("Wind recovery changed a prebuild.");
+                throw NativeCheck("Wind recovery changed a prebuild.");
         if (!before.EntityConnections.SequenceEqual(factory.entityConnPool.Take(before.EntityConnections.Length))
             || !before.PrebuildConnections.SequenceEqual(factory.prebuildConnPool.Take(before.PrebuildConnections.Length)))
-            throw new InvalidOperationException("Wind recovery changed factory entity or prebuild connections.");
+            throw NativeCheck("Wind recovery changed factory entity or prebuild connections.");
 
         var after = CaptureWindPowerTopology(factory);
         if (!WindTurbineDismantlePolicy.Matches(before.Projection, after.State)
             || !before.Topology.ConsumerEntities.OrderBy(pair => pair.Key).SequenceEqual(after.ConsumerEntities.OrderBy(pair => pair.Key))
             || !before.Topology.GeneratorEntities.Where(pair => pair.Key != target.GeneratorId).OrderBy(pair => pair.Key)
                 .SequenceEqual(after.GeneratorEntities.OrderBy(pair => pair.Key)))
-            throw new InvalidOperationException("Native power connectivity differs from the prepared wind removal projection.");
+            throw NativeCheck("Native power connectivity differs from the prepared wind removal projection.");
         var afterNodes = after.State.Nodes.ToDictionary(node => node.NodeId);
         foreach (var node in before.Topology.State.Nodes.Where(node => node.NodeId != target.NodeId))
         {
             if (before.Topology.NodeMetadata[node.NodeId] != after.NodeMetadata[node.NodeId])
-                throw new InvalidOperationException("Wind recovery changed surviving power node geometry or identity.");
+                throw NativeCheck("Wind recovery changed surviving power node geometry or identity.");
             if (node.NetworkId != target.NetworkId && (afterNodes[node.NodeId].NetworkId != node.NetworkId
                 || !before.Topology.Lines[node.NodeId].SequenceEqual(after.Lines[node.NodeId])))
-                throw new InvalidOperationException("Wind recovery changed an unrelated native power network.");
+                throw NativeCheck("Wind recovery changed an unrelated native power network.");
         }
         var affected = new HashSet<int>(before.Topology.State.Nodes.Where(node => node.NetworkId == target.NetworkId).Select(node => node.NodeId));
         return new WindTurbineDismantleReadback

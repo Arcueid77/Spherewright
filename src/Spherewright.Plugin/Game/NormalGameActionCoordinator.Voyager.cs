@@ -644,12 +644,12 @@ internal sealed partial class NormalGameActionCoordinator
         if (cancellation.Plan.ReturnOnlyTaskCancellation)
         {
             if (!_sessions.StopIdleReturnOnlyTask(cancellation.Plan.CancelVoyagerActionId!, cancellation.SessionId, cancellation.PlanetId))
-                throw new InvalidOperationException("Normal Pause of the exact idle return-only task was not proved.");
+                throw NativeCheck("Normal Pause of the exact idle return-only task was not proved.");
             Complete(cancellation, "The exact idle return-only task is normally paused and cannot resume automatically; original outcomes and budgets are preserved.");
             return;
         }
         if (!_actions.TryGetValue(cancellation.Plan.CancelVoyagerActionId!, out var flight))
-            throw new InvalidOperationException("The exact original flight is missing.");
+            throw NativeCheck("The exact original flight is missing.");
         RequestVoyagerStop(flight, "An explicitly prepared cancellation stopped the original finite voyage.");
         cancellation.TargetObjectId = flight.VoyagerSelectedDestinationPlanetId > 0 ? flight.VoyagerSelectedDestinationPlanetId : (int?)null;
         Complete(cancellation, "The sticky stop request was attached to the original flight; poll that action for actual exit/braking/checkpoint proof.");
@@ -1032,12 +1032,12 @@ internal sealed partial class NormalGameActionCoordinator
         if (journey?.Phase != "home_awaiting_save") return;
         if (!session.OwnedBySpherewright || session.SessionId != action.SessionId || session.SaveName != journey.OwnedSaveName
             || session.LocalPlanetId != journey.HomePlanetId || !session.LastOwnedSaveGameTick.HasValue)
-            throw new InvalidOperationException("The normally saved session does not prove this journey's home return.");
+            throw NativeCheck("The normally saved session does not prove this journey's home return.");
         using (var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(journey.OwnedSaveName), journey.OwnedSaveName, _flightCheckpoints.Admission))
         {
             if (!lease.Prefix.Peaceful || lease.Prefix.GameVersion != journey.GameVersion
                 || lease.Prefix.GameTick != session.LastOwnedSaveGameTick.Value)
-                throw new InvalidOperationException("The original native owned Save did not match its full-file provenance.");
+                throw NativeCheck("The original native owned Save did not match its full-file provenance.");
             action.VoyagerCoverSaveProof = new VoyagerCoverSaveProof { JourneyId = journey.JourneyId,
                 HomePlanetId = journey.HomePlanetId, SavedGameTick = session.LastOwnedSaveGameTick.Value, Fingerprint = lease.Fingerprint };
         }

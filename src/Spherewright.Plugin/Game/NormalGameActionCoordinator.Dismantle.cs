@@ -325,7 +325,7 @@ internal sealed partial class NormalGameActionCoordinator
     private void ExecuteDismantleOnMainThread(ActionRecord action)
     {
         var player = GameMain.mainPlayer
-            ?? throw new InvalidOperationException("The player is unavailable during dismantle.");
+            ?? throw NativeCheck("The player is unavailable during dismantle.");
         var targetResult = _reader.InspectFactoryEntityOnMainThread(
             action.SessionId,
             new InspectFactoryEntityRequest { PlanetId = action.PlanetId, ObjectId = action.Plan.EntityId });
@@ -348,19 +348,19 @@ internal sealed partial class NormalGameActionCoordinator
         if (emptyStorage)
         {
             if (RevalidateDismantlePlanOnMainThread(action.Plan) is not null)
-                throw new InvalidOperationException("Empty storage lost its prepared recovery proof before execution.");
+                throw NativeCheck("Empty storage lost its prepared recovery proof before execution.");
             emptyBoundary = CaptureEmptyStorageDismantleBoundary(targetResult.Value, true);
         }
         if (emptyBelt)
         {
             if (RevalidateDismantlePlanOnMainThread(action.Plan) is not null)
-                throw new InvalidOperationException("Empty belt lost its prepared recovery proof before execution.");
+                throw NativeCheck("Empty belt lost its prepared recovery proof before execution.");
             beltBoundary = CaptureEmptyBeltDismantleBoundary(targetResult.Value, true);
         }
         if (wind)
         {
             if (RevalidateDismantlePlanOnMainThread(action.Plan) is not null)
-                throw new InvalidOperationException("Wind removal lost its prepared power topology proof.");
+                throw NativeCheck("Wind removal lost its prepared power topology proof.");
             windBoundary = CaptureWindDismantleBoundary(targetResult.Value, true);
         }
         var survivors = sorter ? CaptureSorterDismantleNeighbors(targetResult.Value) : new List<FactoryEntitySnapshot>();
@@ -380,11 +380,11 @@ internal sealed partial class NormalGameActionCoordinator
                 var fresh = _reader.InspectFactoryEntityOnMainThread(action.SessionId,
                     new InspectFactoryEntityRequest { PlanetId = action.PlanetId, ObjectId = survivor.ObjectId });
                 if (!fresh.Success || fresh.Value is null || !SorterDismantlePolicy.SurvivorMatches(survivor, fresh.Value))
-                    throw new InvalidOperationException("Sorter removal changed an unrelated surviving pose/configuration/connection.");
+                    throw NativeCheck("Sorter removal changed an unrelated surviving pose/configuration/connection.");
             }
             if (!SorterDismantlePolicy.ProvesIncRecovery(beforeInc!, CaptureDismantleInventoryInc(player),
                 cargo?.ItemId ?? 0, cargo?.Inc ?? 0))
-                throw new InvalidOperationException("Native sorter removal did not preserve the exact cargo proliferation points.");
+                throw NativeCheck("Native sorter removal did not preserve the exact cargo proliferation points.");
         }
 
         if (pump && !SorterDismantlePolicy.ProvesIncRecovery(beforeInc!, CaptureDismantleInventoryInc(player), 0, 0))
@@ -394,21 +394,21 @@ internal sealed partial class NormalGameActionCoordinator
         {
             VerifyEmptyStorageDismantleBoundary(action.Plan.EntityId, emptyBoundary);
             if (!SorterDismantlePolicy.ProvesIncRecovery(beforeInc!, CaptureDismantleInventoryInc(player), 0, 0))
-                throw new InvalidOperationException("Empty storage recovery changed inventory proliferation points.");
+                throw NativeCheck("Empty storage recovery changed inventory proliferation points.");
         }
 
         if (beltBoundary is not null)
         {
             VerifyEmptyBeltDismantleBoundary(action.Plan.EntityId, beltBoundary);
             if (!SorterDismantlePolicy.ProvesIncRecovery(beforeInc!, CaptureDismantleInventoryInc(player), 0, 0))
-                throw new InvalidOperationException("Empty belt recovery changed inventory proliferation points.");
+                throw NativeCheck("Empty belt recovery changed inventory proliferation points.");
         }
 
         if (windBoundary is not null)
         {
             action.WindTurbineDismantleReadback = VerifyWindDismantleBoundary(action.Plan.EntityId, windBoundary);
             if (!SorterDismantlePolicy.ProvesIncRecovery(beforeInc!, CaptureDismantleInventoryInc(player), 0, 0))
-                throw new InvalidOperationException("Wind recovery changed inventory proliferation points.");
+                throw NativeCheck("Wind recovery changed inventory proliferation points.");
             action.WindTurbineDismantleReadback.InventoryIncPreserved = true;
         }
 
@@ -455,21 +455,21 @@ internal sealed partial class NormalGameActionCoordinator
         if (factory?.factorySystem is null || factory.entityCursor > 8192 || factory.prebuildCursor > 8192
             || factory.entityCursor > factory.entityPool.Length || factory.prebuildCursor > factory.prebuildPool.Length
             || target.ObjectId >= factory.entityCursor)
-            throw new InvalidOperationException("Sorter dismantle requires a bounded current local factory (at most8192 pool entries).");
+            throw NativeCheck("Sorter dismantle requires a bounded current local factory (at most8192 pool entries).");
         var id = factory.entityPool[target.ObjectId].inserterId;
         if (id <= 0 || id >= factory.factorySystem.inserterCursor || id >= factory.factorySystem.inserterPool.Length)
-            throw new InvalidOperationException("Sorter component identity is unavailable.");
+            throw NativeCheck("Sorter component identity is unavailable.");
         var native = factory.factorySystem.inserterPool[id];
         if (native.id != id || native.entityId != target.ObjectId
             || native.itemCount > 0 && LDB.items.Select(native.itemId) is null
             || !SorterDismantlePolicy.NativeCargoRecoverable(target.ItemId, native.grade, native.canStack,
                 native.bidirectional, native.stackInput, native.stackOutput, native.itemId, native.itemCount, native.itemInc, native.stackCount))
-            throw new InvalidOperationException("Sorter grade/stack mode/cargo does not prove ordinary native recovery.");
+            throw NativeCheck("Sorter grade/stack mode/cargo does not prove ordinary native recovery.");
         var ids = new HashSet<int>(target.Connections.Select(e => e.OtherObjectId));
         if (native.pickTarget > 0) ids.Add(native.pickTarget);
         if (native.insertTarget > 0) ids.Add(native.insertTarget);
         if (native.pickTarget < 0 || native.insertTarget < 0 || ids.Any(n => n <= 0 || n == target.ObjectId))
-            throw new InvalidOperationException("Sorter dismantle cannot target prebuild or self-referential endpoints.");
+            throw NativeCheck("Sorter dismantle cannot target prebuild or self-referential endpoints.");
         // Native ClearObjectConn clears the referenced neighbor slot unconditionally.
         // Prove every present/inbound edge first; missing ends are safe, mismatches are not.
         for (var objectId = 1; objectId < factory.entityCursor; objectId++)
@@ -487,20 +487,20 @@ internal sealed partial class NormalGameActionCoordinator
             for (var slot = 0; slot < 16; slot++)
             {
                 factory.ReadObjectConn(-prebuild, slot, out _, out var other, out _);
-                if (other == target.ObjectId) throw new InvalidOperationException("A pending prebuild references the sorter; wait for ordinary completion before dismantling.");
+                if (other == target.ObjectId) throw NativeCheck("A pending prebuild references the sorter; wait for ordinary completion before dismantling.");
             }
         }
-        if (ids.Count > 4) throw new InvalidOperationException("Sorter has more neighbors than the bounded recovery subset.");
+        if (ids.Count > 4) throw NativeCheck("Sorter has more neighbors than the bounded recovery subset.");
         var neighbors = new List<FactoryEntitySnapshot>();
         foreach (var objectId in ids.OrderBy(n => n))
         {
             var read = _reader.InspectFactoryEntityOnMainThread(target.SessionId,
                 new InspectFactoryEntityRequest { PlanetId = target.PlanetId, ObjectId = objectId });
-            if (!read.Success || read.Value is null) throw new InvalidOperationException("A present or cached sorter endpoint is not a proven completed entity.");
+            if (!read.Success || read.Value is null) throw NativeCheck("A present or cached sorter endpoint is not a proven completed entity.");
             neighbors.Add(read.Value);
         }
         if (!SorterDismantlePolicy.PresentConnectionsAreReciprocal(target, neighbors))
-            throw new InvalidOperationException("A present sorter connection is nonreciprocal; native deletion could clear an unrelated slot.");
+            throw NativeCheck("A present sorter connection is nonreciprocal; native deletion could clear an unrelated slot.");
         return neighbors;
     }
 
@@ -509,7 +509,7 @@ internal sealed partial class NormalGameActionCoordinator
         var result = new Dictionary<int, int>();
         if (player.package?.grids is null || player.package.size < 0 || player.package.size > 1024
             || player.package.size > player.package.grids.Length)
-            throw new InvalidOperationException("Bounded exact package inc readback is unavailable.");
+            throw NativeCheck("Bounded exact package inc readback is unavailable.");
         for (var i = 0; i < player.package.size; i++)
         {
             var grid = player.package.grids[i];

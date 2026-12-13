@@ -40,6 +40,9 @@ public static class NormalBuildKinds
 
 public static class TransferDirections
 {
+    public const string GroundToPlayer = "ground-to-player";
+    public const string TankToPlayer = "tank-to-player";
+    public const string PlayerToTank = "player-to-tank";
     public const string PlayerToBeltCargo = "player-to-belt-cargo";
     public const string BeltCargoToPlayer = "belt-cargo-to-player";
     public const string StationStorageToPlayer = "station-storage-to-player";
@@ -131,6 +134,8 @@ public static class NormalActionStates
 
 public sealed class PrepareMoveRequest
 {
+    public string? CancelNavigationChallenge { get; set; }
+    public bool UserConfirmedInConversation { get; set; }
     public bool UseNativeNavigation { get; set; }
     public bool PreviewWalkingRoute { get; set; }
     public string? ExpectedWalkingGeometryHash { get; set; }
@@ -197,6 +202,7 @@ public sealed class PrepareSelectResearchRequest
 
 public sealed class PrepareBuildRequest
 {
+    public List<Vector3Snapshot>? CandidatePositions { get; set; }
     public int? StackOnObjectId { get; set; }
     public string? ExpectedStackStateHash { get; set; }
     public int? PreferredModelIndex { get; set; }
@@ -424,6 +430,8 @@ public sealed class CommitNormalActionRequest
 
 public sealed class PreparedNormalAction
 {
+    public List<PlacementObservation>? PlacementPreview { get; set; }
+    public string? CancelNavigationChallenge { get; set; }
     public NativeSurfaceNavigationPlan? NativeSurfaceNavigation { get; set; }
     public WindTurbineDismantlePreview? WindTurbineDismantle { get; set; }
     public NativeBeltPickupPlan? BeltCargoPickup { get; set; }
@@ -441,6 +449,7 @@ public sealed class PreparedNormalAction
     public AssemblerInputPlan? AssemblerInput { get; set; }
     public DistributorCourierSupplyPlan? DistributorCourierSupply { get; set; }
     public DistributorStorageModePlan? PlannedDistributorStorageMode { get; set; }
+    public HandTransferPlan? HandTransfer { get; set; }
     public ProductionSlotPlan? ProductionSlot { get; set; }
     public ProductionResetPlan? ProductionReset { get; set; }
     public VoyagerMechaWorkSnapshot? VoyagerMechaWork { get; set; }

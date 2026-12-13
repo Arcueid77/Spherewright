@@ -72,7 +72,7 @@ internal sealed partial class NormalGameActionCoordinator
             || native.bulletId != before.bulletId || native.bulletCount != before.bulletCount
             || native.bulletInc != before.bulletInc || native.autoOrbit != before.autoOrbit
             || native.boost != before.boost || native.pcId != before.pcId)
-            throw new InvalidOperationException("Native orbit setting did not preserve exact ejector identity and stock.");
+            throw NativeCheck("Native orbit setting did not preserve exact ejector identity and stock.");
     }
 
     private static bool IsEjectorOrbitApplied(FactoryEntitySnapshot entity, NormalActionPlanPayload plan) =>

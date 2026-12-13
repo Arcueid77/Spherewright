@@ -297,13 +297,13 @@ internal sealed partial class NormalGameActionCoordinator
                 build.ConstructionControl.NativeCreateActionId = action.ActionId;
                 var before = CaptureInventory(player);
                 build.BeforeStructuredSubmission(GameMain.gameTick, GetCount(before, action.Plan.BuildingItemId), BlueprintInventoryHash(before));
-                if (!_blueprints.TryPut(build)) throw new InvalidOperationException("structured_write_ahead_persistence_failed");
+                if (!_blueprints.TryPut(build)) throw NativeCheck("structured_write_ahead_persistence_failed");
                 try { CreatePreparedPrebuildsOnMainThread(action); }
                 finally { TryRecordStructuredSubmission(action, before); }
                 if (build.Objects.Any(o => o.State != BlueprintObjectStates.PendingConstruction))
-                    throw new InvalidOperationException("structured_native_batch_outcome_unproved");
+                    throw NativeCheck("structured_native_batch_outcome_unproved");
             }
-            if (!_blueprints.TryPut(build)) throw new InvalidOperationException("structured_submission_persistence_failed");
+            if (!_blueprints.TryPut(build)) throw NativeCheck("structured_submission_persistence_failed");
             action.Message = submit
                 ? "One ordinary native structured batch was submitted durably; its original finite drone lease owns construction and physical drain."
                 : "Only the exact persisted pending batch resumed under a fresh finite drone lease; Native Create was not called again.";
@@ -332,7 +332,7 @@ internal sealed partial class NormalGameActionCoordinator
         }
         build.ConfirmStructuredSubmission(ordered, GetCount(after, action.Plan.BuildingItemId), BlueprintInventoryHash(after));
         if (ReconcileStructuredConstructionState(build).Count != 0 || !_blueprints.TryPut(build))
-            throw new InvalidOperationException("structured_exact_native_submission_proof_failed");
+            throw NativeCheck("structured_exact_native_submission_proof_failed");
     }
 
     public void UpdateStructuredConstructionNativeTickOnMainThread()

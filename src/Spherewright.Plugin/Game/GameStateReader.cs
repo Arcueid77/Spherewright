@@ -302,6 +302,8 @@ internal sealed partial class GameStateReader
         }
         if (captureMoveInspection)
         {
+            NavigationInspection++;
+            LastNavigationOffer = null;
             if (player.navigation is { } task && (task.hasTask || task.navigating))
             {
                 var matched = MatchesActiveNavigation?.Invoke(player) == true;
@@ -313,6 +315,16 @@ internal sealed partial class GameStateReader
                     MatchesActiveAction = matched,
                     Warning = matched ? null : "No matching active Spherewright action. Native navigation can block movement and persist across saves. Do not repeat movement or assume the task belongs to Spherewright.",
                 };
+            }
+            if (result.NativeNavigationTask is { MatchesActiveAction: false } observation
+                && MatchesActiveNavigation is not null && NavigationOffer.Eligible(player, result.PlanetId))
+            {
+                var offer = new NavigationOffer(player, result, NavigationInspection);
+                observation.Target = CaptureVector((UnityEngine.Vector3)offer.Target);
+                observation.CancelChallenge = offer.Challenge;
+                observation.CancelExpiresAtUtc = offer.Expires;
+                observation.Warning = "This task may belong to the player. Ask explicitly before cancelling this exact local route via prepare_move. No automatic descent.";
+                LastNavigationOffer = offer;
             }
             LastOrdinaryActionInspection = new OrdinaryActionInspection(result, PassiveDriftClockSeconds());
             LastPassiveDriftMoveInspection = player.currentOrder is null
@@ -612,7 +624,7 @@ internal sealed partial class GameStateReader
                 "Invalid search area.", "Supply three finite local coordinates and a radius in (0, 1000] metres."));
         var normalizedType = NormalizeOptional(request.ResourceType);
         var filterHash = ComputeFilterHash(
-            $"kind={normalizedKind ?? "*"}|type={normalizedType ?? "*"}|product={request.ProductItemId?.ToString() ?? "*"}|limit={request.Limit}|area={request.Area?.FilterKey()}");
+            $"kind={normalizedKind ?? "*"}|type={normalizedType ?? "*"}|product={request.ProductItemId?.ToString() ?? "*"}|limit={request.Limit}|compact={request.Compact}|area={request.Area?.FilterKey()}");
         SnapshotPage<ResourceNodeSnapshot>? page;
         if (!string.IsNullOrWhiteSpace(request.Cursor))
         {
@@ -631,7 +643,7 @@ internal sealed partial class GameStateReader
         }
         else
         {
-            var nodes = CaptureResourceNodes(factory!, normalizedKind, normalizedType, request.ProductItemId, request.Area);
+            var nodes = CaptureResourceNodes(factory!, normalizedKind, normalizedType, request.ProductItemId, request.Area, request.Compact);
             if (!_resourceSnapshots.TryCreate(
                     _sessions.SessionId!,
                     factory!.planetId,
@@ -653,7 +665,8 @@ internal sealed partial class GameStateReader
             CapturedAtGameTick = page.Items.Count > 0 ? page.Items[0].CapturedAtGameTick : GameMain.gameTick,
             SnapshotId = page.SnapshotId,
             SnapshotExpiresAtUtc = page.ExpiresAtUtc,
-            Nodes = page.Items.ToList(),
+            CompactNodes = request.Compact ? page.Items.Select(CompactResourceNode.From).ToList() : null,
+            Nodes = request.Compact ? new List<ResourceNodeSnapshot>() : page.Items.ToList(),
             NextCursor = page.NextCursor,
         });
     }
@@ -714,6 +727,7 @@ internal sealed partial class GameStateReader
             return GameCallResult<ListFactoryEntitiesResult>.Failed(limitError);
         }
 
+        if (request.View is not null) return ReadFactoryView(factory!, request);
         var normalizedObjectKind = NormalizeOptional(request.ObjectKind);
         if (normalizedObjectKind is not null
             && normalizedObjectKind != FactoryObjectKinds.Entity
@@ -729,7 +743,7 @@ internal sealed partial class GameStateReader
                 "Invalid search area.", "Supply three finite local coordinates and a radius in (0, 1000] metres."));
         var normalizedComponentKind = NormalizeOptional(request.ComponentKind);
         var filterHash = ComputeFilterHash(
-            $"object={normalizedObjectKind ?? "*"}|component={normalizedComponentKind ?? "*"}|item={request.ItemId?.ToString() ?? "*"}|limit={request.Limit}|area={request.Area?.FilterKey()}|warnings={request.WarningsOnly}");
+            $"object={normalizedObjectKind ?? "*"}|component={normalizedComponentKind ?? "*"}|item={request.ItemId?.ToString() ?? "*"}|limit={request.Limit}|compact={request.Compact}|area={request.Area?.FilterKey()}|warnings={request.WarningsOnly}");
         SnapshotPage<FactoryEntitySnapshot>? page;
         if (!string.IsNullOrWhiteSpace(request.Cursor))
         {
@@ -752,7 +766,7 @@ internal sealed partial class GameStateReader
                 factory!,
                 normalizedObjectKind,
                 normalizedComponentKind,
-                request.ItemId, request.Area, request.WarningsOnly);
+                request.ItemId, request.Area, request.WarningsOnly, request.Compact);
             if (!_factorySnapshots.TryCreate(
                     _sessions.SessionId!,
                     factory!.planetId,
@@ -775,7 +789,8 @@ internal sealed partial class GameStateReader
             CapturedAtGameTick = page.Items.Count > 0 ? page.Items[0].CapturedAtGameTick : GameMain.gameTick,
             SnapshotId = page.SnapshotId,
             SnapshotExpiresAtUtc = page.ExpiresAtUtc,
-            Entities = page.Items.ToList(),
+            CompactEntities = request.Compact ? page.Items.Select(CompactFactoryEntity.From).ToList() : null,
+            Entities = request.Compact ? new List<FactoryEntitySnapshot>() : page.Items.ToList(),
             NextCursor = page.NextCursor,
         });
     }
@@ -3050,7 +3065,7 @@ internal sealed partial class GameStateReader
         PlanetFactory factory,
         string? kind,
         string? resourceType,
-        int? productItemId, LocalSearchArea? area)
+        int? productItemId, LocalSearchArea? area, bool compact)
     {
         var result = new List<ResourceNodeSnapshot>();
         if (kind is null || kind == ResourceNodeKinds.Vein)
@@ -3063,7 +3078,7 @@ internal sealed partial class GameStateReader
                     var pos = factory.veinPool![nodeId].pos;
                     if (!area.Contains(pos.x, pos.y, pos.z)) continue;
                 }
-                var snapshot = TryCaptureVein(factory, nodeId);
+                var snapshot = TryCaptureVein(factory, nodeId, compact, productItemId.HasValue);
                 if (snapshot is not null && ResourceMatches(snapshot, resourceType, productItemId))
                 {
                     result.Add(snapshot);
@@ -3081,7 +3096,7 @@ internal sealed partial class GameStateReader
                     var pos = factory.vegePool![nodeId].pos;
                     if (!area.Contains(pos.x, pos.y, pos.z)) continue;
                 }
-                var snapshot = TryCaptureVegetation(factory, nodeId);
+                var snapshot = TryCaptureVegetation(factory, nodeId, compact, productItemId.HasValue);
                 if (snapshot is not null && ResourceMatches(snapshot, resourceType, productItemId))
                 {
                     result.Add(snapshot);
@@ -3095,7 +3110,7 @@ internal sealed partial class GameStateReader
             .ToList();
     }
 
-    private ResourceNodeSnapshot? TryCaptureVein(PlanetFactory factory, int nodeId)
+    private ResourceNodeSnapshot? TryCaptureVein(PlanetFactory factory, int nodeId, bool compact = false, bool filterByProduct = false)
     {
         if (nodeId <= 0 || nodeId >= factory.veinCursor || nodeId >= factory.veinPool.Length)
         {
@@ -3129,6 +3144,7 @@ internal sealed partial class GameStateReader
             WithinPlayerBuildArea = player?.mecha is not null && distance <= player.mecha.buildArea,
             CapturedAtGameTick = GameMain.gameTick,
         };
+        if (compact && !filterByProduct) return snapshot;
         if (vein.productId > 0)
         {
             snapshot.Yields.Add(new ResourceYieldSnapshot
@@ -3140,12 +3156,13 @@ internal sealed partial class GameStateReader
             });
         }
 
+        if (compact) return snapshot;
         snapshot.StateHash = CanonicalStateHash.Resource(snapshot);
         snapshot.StateHashVersion = CanonicalStateHash.Version;
         return snapshot;
     }
 
-    private ResourceNodeSnapshot? TryCaptureVegetation(PlanetFactory factory, int nodeId)
+    private ResourceNodeSnapshot? TryCaptureVegetation(PlanetFactory factory, int nodeId, bool compact = false, bool filterByProduct = false)
     {
         if (nodeId <= 0 || nodeId >= factory.vegeCursor || nodeId >= factory.vegePool.Length)
         {
@@ -3182,6 +3199,7 @@ internal sealed partial class GameStateReader
             WithinPlayerBuildArea = player?.mecha is not null && distance <= player.mecha.buildArea,
             CapturedAtGameTick = GameMain.gameTick,
         };
+        if (compact && !filterByProduct) return snapshot;
         var miningItems = proto.MiningItem ?? Array.Empty<int>();
         var miningCounts = proto.MiningCount ?? Array.Empty<int>();
         var miningChances = proto.MiningChance ?? Array.Empty<float>();
@@ -3206,6 +3224,7 @@ internal sealed partial class GameStateReader
             });
         }
 
+        if (compact) return snapshot;
         snapshot.StateHash = CanonicalStateHash.Resource(snapshot);
         snapshot.StateHashVersion = CanonicalStateHash.Version;
         return snapshot;
@@ -3215,7 +3234,7 @@ internal sealed partial class GameStateReader
         PlanetFactory factory,
         string? objectKind,
         string? componentKind,
-        int? itemId, LocalSearchArea? area, bool warningsOnly)
+        int? itemId, LocalSearchArea? area, bool warningsOnly, bool compact)
     {
         var result = new List<FactoryEntitySnapshot>();
         if (objectKind is null || objectKind == FactoryObjectKinds.Entity)
@@ -3228,7 +3247,11 @@ internal sealed partial class GameStateReader
                     var pos = factory.entityPool![entityId].pos;
                     if (!area.Contains(pos.x, pos.y, pos.z)) continue;
                 }
-                var snapshot = TryCaptureFactoryEntity(factory, entityId);
+                if (factory.entityPool![entityId].id != entityId || factory.entityPool[entityId].protoId <= 0
+                    || itemId.HasValue && factory.entityPool[entityId].protoId != itemId) continue;
+                if (componentKind is not null && !string.Equals(componentKind,
+                    GetComponentKind(ref factory.entityPool![entityId]), StringComparison.OrdinalIgnoreCase)) continue;
+                var snapshot = TryCaptureFactoryEntity(factory, entityId, compact);
                 if (snapshot is not null && (!warningsOnly || snapshot.HasWarning()) && FactoryEntityMatches(snapshot, componentKind, itemId))
                 {
                     result.Add(snapshot);
@@ -3246,7 +3269,8 @@ internal sealed partial class GameStateReader
                     var pos = factory.prebuildPool![prebuildId].pos;
                     if (!area.Contains(pos.x, pos.y, pos.z)) continue;
                 }
-                var snapshot = TryCapturePrebuild(factory, prebuildId);
+                if (itemId.HasValue && factory.prebuildPool![prebuildId].protoId != itemId) continue;
+                var snapshot = TryCapturePrebuild(factory, prebuildId, compact);
                 if (snapshot is not null && FactoryEntityMatches(snapshot, componentKind, itemId))
                 {
                     result.Add(snapshot);
@@ -3260,7 +3284,7 @@ internal sealed partial class GameStateReader
             .ToList();
     }
 
-    private FactoryEntitySnapshot? TryCaptureFactoryEntity(PlanetFactory factory, int entityId)
+    private FactoryEntitySnapshot? TryCaptureFactoryEntity(PlanetFactory factory, int entityId, bool compact = false)
     {
         if (entityId <= 0 || entityId >= factory.entityCursor || entityId >= factory.entityPool.Length)
         {
@@ -3291,6 +3315,15 @@ internal sealed partial class GameStateReader
             CapturedAtGameTick = GameMain.gameTick,
         };
 
+        if (compact)
+        {
+            CapturePower(factory, ref entity, snapshot, true);
+            CaptureAssembler(factory, ref entity, snapshot, true);
+            CaptureLab(factory, ref entity, snapshot, true);
+            CaptureMiner(factory, ref entity, snapshot, true);
+            CaptureInserter(factory, ref entity, snapshot, true);
+            return snapshot;
+        }
         CaptureConnections(factory, entityId, snapshot.Connections);
         CapturePower(factory, ref entity, snapshot);
         CaptureAssembler(factory, ref entity, snapshot);
@@ -3309,7 +3342,7 @@ internal sealed partial class GameStateReader
         return snapshot;
     }
 
-    private FactoryEntitySnapshot? TryCapturePrebuild(PlanetFactory factory, int prebuildId)
+    private FactoryEntitySnapshot? TryCapturePrebuild(PlanetFactory factory, int prebuildId, bool compact = false)
     {
         if (prebuildId <= 0 || prebuildId >= factory.prebuildCursor || prebuildId >= factory.prebuildPool.Length)
         {
@@ -3340,6 +3373,7 @@ internal sealed partial class GameStateReader
             ConstructionProgress = prebuild.builderValue,
             CapturedAtGameTick = GameMain.gameTick,
         };
+        if (compact) return snapshot;
         CaptureConnections(factory, -prebuildId, snapshot.Connections);
         snapshot.StateHash = CanonicalStateHash.Factory(snapshot);
         snapshot.StateHashVersion = CanonicalStateHash.Version;
@@ -3376,7 +3410,7 @@ internal sealed partial class GameStateReader
     private static void CapturePower(
         PlanetFactory factory,
         ref EntityData entity,
-        FactoryEntitySnapshot snapshot)
+        FactoryEntitySnapshot snapshot, bool compact = false)
     {
         var consumerId = entity.powerConId;
         if (consumerId > 0
@@ -3403,6 +3437,7 @@ internal sealed partial class GameStateReader
             if (generator.id == generatorId && generator.entityId == entity.id)
             {
                 snapshot.PowerNetworkId = generator.networkId;
+                if (compact) return;
                 snapshot.PowerServeRatio = GetPowerServeRatio(factory.powerSystem, generator.networkId);
                 snapshot.Buffers.Add(FactoryBufferSemantics.PowerGeneration(
                     generator.generateCurrentTick, generator.curFuelId, GetItemName(generator.curFuelId)));
@@ -3424,7 +3459,7 @@ internal sealed partial class GameStateReader
     private static void CaptureAssembler(
         PlanetFactory factory,
         ref EntityData entity,
-        FactoryEntitySnapshot snapshot)
+        FactoryEntitySnapshot snapshot, bool compact = false)
     {
         var assemblerId = entity.assemblerId;
         if (assemblerId <= 0
@@ -3440,10 +3475,11 @@ internal sealed partial class GameStateReader
             return;
         }
 
+        snapshot.IsWorking = assembler.replicating;
+        if (compact) return;
         snapshot.RecipeId = assembler.recipeId;
         snapshot.ForceAccelerationMode = assembler.forceAccMode;
         snapshot.RecipeName = assembler.recipeId > 0 ? LDB.recipes.Select(assembler.recipeId)?.name : null;
-        snapshot.IsWorking = assembler.replicating;
         snapshot.Progress = assembler.time;
         snapshot.ProgressRequired = assembler.recipeExecuteData?.timeSpend ?? 0;
         if (assembler.recipeExecuteData is not null)
@@ -3456,7 +3492,7 @@ internal sealed partial class GameStateReader
     private static void CaptureLab(
         PlanetFactory factory,
         ref EntityData entity,
-        FactoryEntitySnapshot snapshot)
+        FactoryEntitySnapshot snapshot, bool compact = false)
     {
         var labId = entity.labId;
         if (labId <= 0
@@ -3472,9 +3508,10 @@ internal sealed partial class GameStateReader
             return;
         }
 
+        snapshot.IsWorking = lab.replicating;
+        if (compact) return;
         snapshot.RecipeId = lab.recipeId;
         snapshot.RecipeName = lab.recipeId > 0 ? LDB.recipes.Select(lab.recipeId)?.name : null;
-        snapshot.IsWorking = lab.replicating;
         snapshot.Progress = lab.researchMode ? lab.hashBytes : lab.time;
         snapshot.ProgressRequired = lab.researchMode
             ? (GameMain.history?.techStates.TryGetValue(lab.techId, out var techState) == true
@@ -3495,7 +3532,7 @@ internal sealed partial class GameStateReader
     private static void CaptureMiner(
         PlanetFactory factory,
         ref EntityData entity,
-        FactoryEntitySnapshot snapshot)
+        FactoryEntitySnapshot snapshot, bool compact = false)
     {
         var minerId = entity.minerId;
         if (minerId <= 0
@@ -3512,6 +3549,7 @@ internal sealed partial class GameStateReader
         }
 
         snapshot.IsWorking = miner.workstate != EWorkState.Idle;
+        if (compact) return;
         snapshot.Progress = miner.time;
         snapshot.ProgressRequired = miner.period;
         snapshot.InsertTargetObjectId = miner.insertTarget == 0 ? null : miner.insertTarget;
@@ -3861,7 +3899,7 @@ internal sealed partial class GameStateReader
     private static void CaptureInserter(
         PlanetFactory factory,
         ref EntityData entity,
-        FactoryEntitySnapshot snapshot)
+        FactoryEntitySnapshot snapshot, bool compact = false)
     {
         var inserterId = entity.inserterId;
         if (inserterId <= 0
@@ -3877,15 +3915,16 @@ internal sealed partial class GameStateReader
             return;
         }
 
+        snapshot.IsWorking = inserter.pickTarget != 0
+            && inserter.insertTarget != 0
+            && (inserter.itemCount > 0 || inserter.time > 0);
+        if (compact) return;
         snapshot.PickTargetObjectId = inserter.pickTarget == 0 ? null : inserter.pickTarget;
         snapshot.InsertTargetObjectId = inserter.insertTarget == 0 ? null : inserter.insertTarget;
         snapshot.FilterItemId = inserter.filter == 0 ? null : inserter.filter;
         snapshot.FilterItemName = inserter.filter > 0 ? GetItemName(inserter.filter) : null;
         snapshot.InserterStage = inserter.stage.ToString();
         snapshot.InserterStackCount = inserter.stackCount;
-        snapshot.IsWorking = inserter.pickTarget != 0
-            && inserter.insertTarget != 0
-            && (inserter.itemCount > 0 || inserter.time > 0);
         snapshot.Progress = inserter.time;
         snapshot.ProgressRequired = inserter.stt;
         if (inserter.itemId > 0 && inserter.itemCount > 0)
