@@ -46,6 +46,12 @@ internal sealed partial class GameSessionTracker
         if (HasPendingRemoteResumeAdoption)
             blockers.Add(new WriteBlocker { Code = BridgeErrorCodes.BridgeNotReady,
                 Message = "The exact remote LastExit continuation awaits its first verified Native pre-player idle handoff; writes and primary resave remain blocked." });
+        if (_ownedSaveState == OwnedSaveStates.SaveFailed && _flightCheckpoints.Admission.IsTrial)
+            blockers.Add(new WriteBlocker
+            {
+                Code = BridgeErrorCodes.BridgeNotReady,
+                Message = "Trial writes stopped because the owned save was not verified. " + _ownedSaveError,
+            });
         if (!_writesConfigured)
         {
             blockers.Add(new WriteBlocker

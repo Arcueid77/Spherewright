@@ -56,6 +56,19 @@ BepInEx/plugins/Arcueid_77-Spherewright/Spherewright.Mcp.exe
 
 Register it as local stdio MCP. Updating through the manager must keep Plugin and MCP together. Another profile/computer requires its own verification.
 
+## Try an unverified DSP update
+
+This feature requires a build with the `ApprovedTrialGameVersion` setting. Use matching Plugin and MCP builds. A newer game may crash, lose progress or change save formats. **Use separate game and save directories with only fresh worlds or copies.** A mod-manager profile alone may still share DSP's saves, autosaves and LastExit.
+
+1. Start the isolated DSP instance and connect the Agent. For an unverified newer build the Agent reads `spherewright_get_status`, shows the exact version and risks, and asks whether to try just that build. Declining or staying silent keeps gameplay blocked.
+2. Reply explicitly, for example “Yes, try the version you just showed me.” The Agent calls `spherewright_decide_game_version_trial`. Once it returns `gameVersionStatus=trial`, continue without restarting. A different build requires new consent.
+3. Tell the Agent “Revoke this trial” at any time. Revocation immediately blocks further gameplay requests without saving or unloading the world.
+4. The active profile stores the approval in `BepInEx/config/dev.spherewright.bridge.cfg` under `[Safety] ApprovedTrialGameVersion`. For manual editing, close DSP, enter the exact version shown by status or clear the value to revoke, then restart DSP. There is no wildcard. Supported versions run normally. Unknown and unverified older builds stay blocked.
+
+Compatibility remains unverified. `AllowWrites` and `AllowUserSaveImport` keep their existing values.
+
+Trial approval grants no migration. An incompatible dependency or unrecognized save layout can still prevent operation. A trial Save uses a fresh native file. Replacing a verified owned primary or returning to the menu with a verified LastExit retains the previous file as a unique `.trial-*.bak` sibling. Rejected staged files may remain as `.unverified`. Keep enough space for these copies. DSP's own automatic saves and manual exits remain under game control.
+
 ## Begin a session
 
 Spherewright starts observation-only. Enable `Safety.AllowWrites=true` only for intended structured actions, then restart DSP normally to load the setting.

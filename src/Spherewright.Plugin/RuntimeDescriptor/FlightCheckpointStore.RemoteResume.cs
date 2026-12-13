@@ -57,7 +57,7 @@ internal sealed partial class FlightCheckpointStore
                 || PluginJson.Serialize(checkpoint) != PluginJson.Serialize(_currentTicket)
                 || PluginJson.Serialize(journey) != PluginJson.Serialize(_voyagerJourney))
                 throw new InvalidDataException("The original protected journey/checkpoint changed.");
-            checkpointLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(checkpoint.CheckpointSaveName), ticket.OwnedSaveName);
+            checkpointLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(checkpoint.CheckpointSaveName), ticket.OwnedSaveName, Admission);
             var journeyJson = PluginJson.Serialize(journey);
             var checkpointJson = PluginJson.Serialize(checkpoint);
             var journalJson = PluginJson.Serialize(ticket.GameplayJournalCheckpoint);
@@ -383,8 +383,8 @@ internal sealed partial class FlightCheckpointStore
         return new LegacyLocalMoveUnknownCapture
         {
             SourceProductSha = (string)root["sourceProductSha"]!, CaptureAttested = (bool)root["captureAttested"]!,
-            Action = PluginJson.Deserialize<ActionResultSnapshot>(action.ToString(Formatting.None)),
-            Session = PluginJson.Deserialize<SessionState>(session.ToString(Formatting.None)),
+            Action = PluginJson.Deserialize<ActionResultSnapshot>(action.ToString(Formatting.None, Array.Empty<JsonConverter>())),
+            Session = PluginJson.Deserialize<SessionState>(session.ToString(Formatting.None, Array.Empty<JsonConverter>())),
             TicketSha256 = (string)root["ticketSha256"]!, JourneySha256 = (string)root["journeySha256"]!,
             CheckpointSha256 = (string)root["checkpointSha256"]!, JournalSha256 = (string)root["journalSha256"]!,
         };

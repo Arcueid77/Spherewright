@@ -37,6 +37,29 @@ internal sealed class SpherewrightConfiguration
 
     public bool RotateBridgeTokenOnStart { get; private set; }
 
+    private ConfigEntry<string> _trialVersion = null!;
+
+    public string ApprovedTrialGameVersion => _trialVersion.Value;
+
+    public void SaveTrialVersion(string exactVersion)
+    {
+        var config = _trialVersion.ConfigFile;
+        var autoSave = config.SaveOnConfigSet;
+        var previous = _trialVersion.Value;
+        try
+        {
+            config.SaveOnConfigSet = false;
+            _trialVersion.Value = exactVersion;
+            config.Save();
+        }
+        catch
+        {
+            _trialVersion.Value = previous;
+            throw;
+        }
+        finally { config.SaveOnConfigSet = autoSave; }
+    }
+
     public bool AllowWrites { get; private set; }
 
     public bool AllowUserSaveImport { get; private set; }
@@ -74,6 +97,9 @@ internal sealed class SpherewrightConfiguration
             RequireCurrentUserAcl = config.Bind("Security", "RequireCurrentUserAcl", true, "Require current-user-only ACLs for Pipe and descriptor.").Value,
             RuntimeDescriptorDirectory = config.Bind("Security", "RuntimeDescriptorDirectory", "%LOCALAPPDATA%/Spherewright/runtime", "Directory used for protected runtime descriptors. Use forward slashes so BepInEx does not interpret backslash escapes.").Value,
             RotateBridgeTokenOnStart = config.Bind("Security", "RotateBridgeTokenOnStart", true, "Rotate the bridge token on each Plugin start.").Value,
+            _trialVersion = config.Bind(
+                "Safety", "ApprovedTrialGameVersion", string.Empty,
+                "Unverified DSP builds can crash or damage saves. Use copies only. Enter the exact four-part version from Spherewright status/log to try only that build. Clear to revoke. Restart DSP after editing. Does not enable writes."),
             AllowWrites = config.Bind("Safety", "AllowWrites", false, "Allow explicitly committed game writes. The default remains read-only.").Value,
             AllowUserSaveImport = config.Bind(
                 "Safety",

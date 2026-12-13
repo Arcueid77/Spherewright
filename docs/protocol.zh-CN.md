@@ -3,6 +3,8 @@
 
 [English](protocol.md) | [简体中文](protocol.zh-CN.md)
 
+支持试跑的开发构建通过已认证的 `spherewright_get_status` 返回 `gameVersionStatus`（`supported`、`blocked` 或 `trial`）和可选的 `compatibilityNotice`。旧版插件可能不含这两个字段。未批准时游戏请求在分派前返回 `UNSUPPORTED_GAME_VERSION`，缺少必要接口可返回 `BRIDGE_NOT_READY`。状态查询只读。符合试跑条件时，`trialPrompt` 要求 Agent 主动询问并等待用户明确同意。`spherewright_decide_game_version_trial` 使用 `gameVersion`、`decision`（`approve` 或 `revoke`）、`trialDecisionToken`、`userConfirmedInConversation=true`。[批准和撤销](release-installation.zh-CN.md#手动批准新版-dsp-试跑)即时生效。一次性令牌绑定当前插件进程、精确版本和决定方向，十分钟后失效（`trialDecisionExpiresAtUtc`）。用户拒绝或未回答就停止。
+
 受管采集指令在既有原生缺能宽限期后停止时，原动作返回 `failureKind=mecha_power_starved`。原终态仍为失败，并可能保留部分库存增量；该原因只供新鲜独立核销，不授权重放或推断成功。旧回执可以没有该原因。此源码变更不代表实机验收。
 
 恢复进度扣账与恢复时窗授权均绑定准确、不可变的Journey。同一已加载会话后续正常新开的旅程使用自身的已耗、截止时间和总额，不能借用旧恢复的额外tick或时钟。原恢复旅程的受保护进度仍只守恒计入一次；进入返航专用任务后由任务时钟优先，进度扣账不被清除。同ID但限额被改动、账目倒退或owned世界/会话绑定破坏仍属未证明。落地补能预算失败现在通过`nativeFirstFailure`保留当次采样的首个失败谓词，仅供诊断，不构成动作准入或physical idle证明。

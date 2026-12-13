@@ -724,7 +724,10 @@ internal sealed partial class GameSessionTracker : IDisposable
         try
         {
             GameMain.gameName = newOwnedSaveName;
-            if (!GameSave.SaveCurrentGame(newOwnedSaveName))
+            var copied = _resumeTickets.Admission.IsTrial
+                ? TrialSave.Save(_resumeTickets.Admission, newOwnedSaveName, newOwnedSaveName, replaceOwnedPrimary: false, out saveReturnedTrue)
+                : GameSave.SaveCurrentGame(newOwnedSaveName);
+            if (!copied)
             {
                 GameMain.gameName = originalGameName;
                 rejection = "DSP's normal save API returned false; the current world remains unowned.";
@@ -787,8 +790,8 @@ internal sealed partial class GameSessionTracker : IDisposable
 
             outcomeUnknown = saveReturnedTrue;
             rejection = saveReturnedTrue
-                ? $"The owned-copy save completed but verification failed ({exception.GetType().Name}); no ownership was adopted."
-                : $"DSP rejected the normal owned-copy save ({exception.GetType().Name}); the current world remains unowned.";
+                ? $"The owned-copy save completed but verification failed ({TrialSave.FailureReason(exception)}). No ownership was adopted."
+                : $"DSP rejected the normal owned-copy save ({TrialSave.FailureReason(exception)}). The current world remains unowned.";
             if (outcomeUnknown)
             {
                 QuarantineUnownedImport(actionId, rejection);
@@ -896,7 +899,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         OwnedWorldResumeSourceKind resumeSource = OwnedWorldResumeSourceKind.None,
         VoyagerRecoveryAuthorization? recoveryAuthorization = null,
         bool savedWorldOpenOnly = false, string? savedWorldOpenActionId = null,
-        long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false)
+        long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
+        bool trialRestart = false)
     {
         if (ticket is null)
         {
@@ -951,7 +955,14 @@ internal sealed partial class GameSessionTracker : IDisposable
             resumeSource,reauthorizingExpiredPrimary,savedWorldOpenActionId,savedWorldOpenKnownProgressGameTick,
             _gameVersion,exactLastExitOpen) is {} openRejection)
             throw new InvalidOperationException(openRejection);
-        if (!savedWorldOpenOnly && remoteEvidence is null && sourceLease is not null && (ticket.GameplayJournalCheckpoint is null
+        if (trialRestart && (!_resumeTickets.Admission.IsTrial || reauthorizingExpiredPrimary || remoteEvidence is not null
+            || sourceLease is null || ticket.GameplayJournalCheckpoint is null || !sourceLease.Prefix.MatchesExpectedIdentity
+            || !sourceLease.Prefix.Peaceful || sourceLease.Prefix.GameVersion != _gameVersion
+            || sourceLease.Prefix.GameTick < ticket.MinimumGameTick
+            || resumeSource != (string.IsNullOrWhiteSpace(ticket.QuarantineActionId)
+                ? OwnedWorldResumeSourceKind.OwnedPrimary : OwnedWorldResumeSourceKind.LastExit)))
+            throw new InvalidOperationException("Trial restart requires the exact same-version leased source.");
+        if (!trialRestart && !savedWorldOpenOnly && remoteEvidence is null && sourceLease is not null && (ticket.GameplayJournalCheckpoint is null
             || !string.IsNullOrWhiteSpace(ticket.QuarantineActionId)
             || !sourceLease.Prefix.MatchesExpectedIdentity
             || !OwnedWorldReauthorizationPolicy.AllowsLeaseTick(sourceLease.Prefix.GameTick,

@@ -12,6 +12,17 @@ public sealed class BridgeStatus
 
     public string GameVersion { get; set; } = string.Empty;
 
+    // Absent on older plugins. A trial never declares the game build supported.
+    public string? GameVersionStatus { get; set; }
+
+    public string? CompatibilityNotice { get; set; }
+
+    public string? TrialPrompt { get; set; }
+
+    public string? TrialDecisionToken { get; set; }
+
+    public DateTimeOffset? TrialDecisionExpiresAtUtc { get; set; }
+
     public bool GameLoaded { get; set; }
 
     public bool WritesConfigured { get; set; }

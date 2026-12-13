@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using BepInEx.Logging;
 using Spherewright.Bridge.Core.Abstractions;
+using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Protocol;
+using Spherewright.Contracts.Errors;
+using Spherewright.Contracts.Sessions;
 using Spherewright.Plugin.Bootstrap;
 using Spherewright.Plugin.Game;
 using Spherewright.Plugin.RuntimeDescriptor;
@@ -14,19 +17,202 @@ internal sealed class SpherewrightBridgeHost : IDisposable
     private readonly SpherewrightConfiguration _configuration;
     private readonly ManualLogSource _logger;
     private readonly GameVersionSnapshotProvider _gameVersionProvider;
-    private readonly GameSessionTracker _sessionTracker;
-    private readonly OverseerLogisticsProgressStore _overseerLogisticsProgressStore;
-    private readonly GameplayJournalManager _gameplayJournalManager;
-    private readonly NormalGameActionCoordinator _normalActionCoordinator;
-    private readonly ResearchResultAutoAcknowledger _researchResultAutoAcknowledger;
     private readonly BridgeStatusSnapshotProvider _statusProvider;
-    private readonly BoundedMainThreadDispatcher _dispatcher;
     private readonly RuntimeDescriptorPublisher _descriptorPublisher;
     private readonly NamedPipeBridgeServer _pipeServer;
     private readonly BridgeRuntimeDescriptor _descriptor;
+    private readonly BridgeIdentity _identity;
+    private readonly BoundedMainThreadDispatcher _decisions = new BoundedMainThreadDispatcher(1);
+    private SpherewrightGameplay? _gameplay;
+    private string? _boundVersion;
     private bool _started;
+
+    public SpherewrightBridgeHost(SpherewrightConfiguration configuration, ManualLogSource logger, string pluginVersion)
+    {
+        _configuration = configuration;
+        _logger = logger;
+        _identity = BridgeIdentity.Create(configuration.PipeNamePrefix);
+        _gameVersionProvider = new GameVersionSnapshotProvider();
+        _statusProvider = new BridgeStatusSnapshotProvider(_identity.BridgeInstanceId, pluginVersion,
+            GameVersionAdmission.Evaluate("unknown", null), configuration.AllowWrites);
+        _descriptorPublisher = new RuntimeDescriptorPublisher(configuration.RuntimeDescriptorDirectory, logger);
+        _pipeServer = new NamedPipeBridgeServer(_identity, pluginVersion, configuration.MaxFrameBytes,
+            configuration.ReadRequestTimeoutSeconds, _statusProvider, _decisions, DecideTrial, logger);
+        _descriptor = new BridgeRuntimeDescriptor
+        {
+            ProcessId = Process.GetCurrentProcess().Id,
+            BridgeInstanceId = _identity.BridgeInstanceId,
+            PipeName = _identity.PipeName,
+            AuthToken = _identity.AuthToken,
+            ProtocolVersion = ProtocolConstants.CurrentVersion,
+            PluginVersion = pluginVersion,
+            CreatedAtUtc = DateTimeOffset.UtcNow,
+        };
+    }
+
+    public void Start()
+    {
+        if (_started) throw new InvalidOperationException("Spherewright bridge host is already started.");
+        RefreshVersion();
+        _pipeServer.Start();
+        _descriptorPublisher.Publish(_descriptor);
+        _started = true;
+    }
+
+    public void PumpMainThread()
+    {
+        if (!_started) return;
+        try
+        {
+            RefreshVersion();
+            _decisions.Pump(1, TimeSpan.FromMilliseconds(_configuration.FrameBudgetMs));
+            _gameplay?.PumpMainThread();
+        }
+        catch (Exception error) when (NativeCompatibility.IsLinkageFailure(error))
+        {
+            BlockDependency(error);
+        }
+    }
+
+    private void RefreshVersion()
+    {
+        // A blocked host serves only authenticated status and trial decisions. Do not
+        // open/retire tickets, hook ticks or dismiss UI before version admission.
+        if (_boundVersion is not null && _gameplay is null) return;
+        string detected;
+        try { detected = _gameVersionProvider.CaptureOnMainThread(); }
+        catch (Exception error) when (NativeCompatibility.IsLinkageFailure(error))
+        {
+            BlockDependency(error);
+            return;
+        }
+        if (_boundVersion == detected || (_boundVersion is null && detected == "unknown")) return;
+        var admission = GameVersionAdmission.Evaluate(detected, _configuration.ApprovedTrialGameVersion);
+        if (_boundVersion is not null)
+        {
+            Block(admission, $"DSP changed from {_boundVersion} to {detected}. Restart DSP to recheck compatibility.");
+            return;
+        }
+
+        _boundVersion = detected;
+        Activate(admission);
+    }
+
+    private GameCallResult<BridgeStatus> DecideTrial(GameVersionTrialRequest request)
+    {
+        var detected = _gameVersionProvider.CaptureOnMainThread();
+        var error = _statusProvider.ConsumeDecision(request, detected, DateTimeOffset.UtcNow);
+        if (error is not null) return GameCallResult<BridgeStatus>.Failed(error);
+
+        var approve = request.Decision == "approve";
+        if (approve)
+        {
+            try { NativeCompatibility.CheckTrialDependencies(); }
+            catch (Exception exception) when (NativeCompatibility.IsLinkageFailure(exception))
+            {
+                BlockDependency(exception);
+                return GameCallResult<BridgeStatus>.Failed(_statusProvider.GameplayBlocker()!);
+            }
+        }
+        try { _configuration.SaveTrialVersion(approve ? detected : string.Empty); }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception);
+            return GameCallResult<BridgeStatus>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
+                "Could not persist the trial decision. The current admission has not changed.", false,
+                "Check BepInEx configuration access and query status before retrying."));
+        }
+
+        var admission = GameVersionAdmission.Evaluate(detected, _configuration.ApprovedTrialGameVersion);
+        if (approve)
+        {
+            try { Activate(admission, dependenciesChecked: true); }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception);
+                Block(admission, "Gameplay initialization failed. Inspect the Plugin log and restart DSP.");
+            }
+            if (_statusProvider.GameplayBlocker() is { } blocker) return GameCallResult<BridgeStatus>.Failed(blocker);
+        }
+        else
+        {
+            // Close the gate before releasing hooks and queued actions. Never
+            // save, unload or replace the user's live world as part of revocation.
+            _statusProvider.SetVersionOnMainThread(admission);
+            StopGameplay();
+        }
+        return GameCallResult<BridgeStatus>.Succeeded(_statusProvider.Capture());
+    }
+
+    private void Activate(GameVersionAdmission admission, bool dependenciesChecked = false)
+    {
+        if (admission.Notice is not null) _logger.LogWarning(admission.Notice);
+        if (admission.Allowed)
+        {
+            try
+            {
+                if (admission.IsTrial && !dependenciesChecked) NativeCompatibility.CheckTrialDependencies();
+                _gameplay = new SpherewrightGameplay(_configuration, _logger, _identity, admission, _statusProvider);
+                _pipeServer.BindGameplay(_gameplay);
+            }
+            catch (Exception error) when (NativeCompatibility.IsLinkageFailure(error))
+            {
+                BlockDependency(error);
+                return;
+            }
+        }
+        _statusProvider.SetVersionOnMainThread(admission);
+    }
+
+    private void BlockDependency(Exception error)
+    {
+        _boundVersion ??= "unknown";
+        Block(GameVersionAdmission.Evaluate(_boundVersion, _configuration.ApprovedTrialGameVersion),
+            NativeCompatibility.DescribeFailure(error));
+        _logger.LogError(error);
+    }
+
+    private void Block(GameVersionAdmission admission, string reason)
+    {
+        _statusProvider.BlockOnMainThread(admission, reason);
+        _logger.LogError(reason);
+        StopGameplay();
+    }
+
+    private void StopGameplay()
+    {
+        var previous = _gameplay;
+        _gameplay = null;
+        previous?.Dispose();
+    }
+
+    public void Dispose()
+    {
+        _started = false;
+        _gameplay?.Dispose();
+        _decisions.Dispose();
+        _pipeServer.Dispose();
+        _descriptorPublisher.Dispose();
+    }
+}
+
+internal sealed class SpherewrightGameplay : IDisposable
+{
+    private readonly SpherewrightConfiguration _configuration;
+    private readonly ManualLogSource _logger;
+    private readonly BridgeStatusSnapshotProvider _statusProvider;
+    private readonly GameSessionTracker _sessionTracker;
+    private readonly OverseerLogisticsProgressStore _overseerLogisticsProgressStore;
+    private readonly ResearchResultAutoAcknowledger _researchResultAutoAcknowledger;
+    internal BoundedMainThreadDispatcher Dispatcher { get; }
+    internal GameStateReader GameStateReader { get; }
+    internal GameplayJournalManager GameplayJournalManager { get; }
+    internal NormalGameActionCoordinator NormalActionCoordinator { get; }
+    internal TestWorldCoordinator TestWorldCoordinator { get; }
+    internal UserSaveImportCoordinator UserSaveImportCoordinator { get; }
+    internal OwnedWorldResumeCoordinator OwnedWorldResumeCoordinator { get; }
+    internal FlightCheckpointReloadCoordinator FlightCheckpointReloadCoordinator { get; }
     private bool _pumpLogged;
-    private int _framesSinceVersionRefresh;
     private GameLogic? _voyagerTickLogic;
     private Action? _voyagerTickHandler;
     private readonly int _unityThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
@@ -37,222 +223,112 @@ internal sealed class SpherewrightBridgeHost : IDisposable
     private ThreadManager? _localPrePlayerManager;
     private ThreadManager.TaskFunc? _localPrePlayerHandler;
 
-    private SpherewrightBridgeHost(
-        SpherewrightConfiguration configuration,
-        ManualLogSource logger,
-        GameVersionSnapshotProvider gameVersionProvider,
-        GameSessionTracker sessionTracker,
-        OverseerLogisticsProgressStore overseerLogisticsProgressStore,
-        GameplayJournalManager gameplayJournalManager,
-        NormalGameActionCoordinator normalActionCoordinator,
-        ResearchResultAutoAcknowledger researchResultAutoAcknowledger,
-        BridgeStatusSnapshotProvider statusProvider,
-        BoundedMainThreadDispatcher dispatcher,
-        RuntimeDescriptorPublisher descriptorPublisher,
-        NamedPipeBridgeServer pipeServer,
-        BridgeRuntimeDescriptor descriptor)
+    internal SpherewrightGameplay(SpherewrightConfiguration configuration, ManualLogSource logger,
+        BridgeIdentity identity, GameVersionAdmission admission, BridgeStatusSnapshotProvider statusProvider)
     {
         _configuration = configuration;
         _logger = logger;
-        _gameVersionProvider = gameVersionProvider;
-        _sessionTracker = sessionTracker;
-        _overseerLogisticsProgressStore = overseerLogisticsProgressStore;
-        _gameplayJournalManager = gameplayJournalManager;
-        _normalActionCoordinator = normalActionCoordinator;
-        _researchResultAutoAcknowledger = researchResultAutoAcknowledger;
         _statusProvider = statusProvider;
-        _dispatcher = dispatcher;
-        _descriptorPublisher = descriptorPublisher;
-        _pipeServer = pipeServer;
-        _descriptor = descriptor;
-        _sessionTracker.SetRemoteResumeLoadCompleteGuard(OnRemoteResumeNativeLoadComplete);
-        _normalActionCoordinator.SetStoppedSpaceObserverProof(ProveStoppedSpaceObserver);
-    }
-
-    public static SpherewrightBridgeHost Create(
-        SpherewrightConfiguration configuration,
-        ManualLogSource logger,
-        string pluginVersion)
-    {
-        var identity = BridgeIdentity.Create(configuration.PipeNamePrefix);
-        var versionProvider = new GameVersionSnapshotProvider();
-        var gameVersion = versionProvider.CaptureOnMainThread();
-        var statusProvider = new BridgeStatusSnapshotProvider(
-            identity.BridgeInstanceId,
-            pluginVersion,
-            gameVersion,
-            configuration.AllowWrites);
-        var dispatcher = new BoundedMainThreadDispatcher(configuration.MaxMainThreadQueue);
+        var gameVersion = admission.GameVersion;
+        Dispatcher = new BoundedMainThreadDispatcher(configuration.MaxMainThreadQueue);
         var resumeTickets = new OwnedWorldResumeTicketStore(
             configuration.RuntimeDescriptorDirectory,
             identity.BridgeInstanceId,
             gameVersion,
-            logger);
-        var flightCheckpoints = new FlightCheckpointStore(identity.BridgeInstanceId, gameVersion, logger);
-        var sessionTracker = new GameSessionTracker(
+            logger, admission);
+        var flightCheckpoints = new FlightCheckpointStore(identity.BridgeInstanceId, gameVersion, logger, admission);
+        _sessionTracker = new GameSessionTracker(
             configuration.AllowWrites,
             configuration.AllowUserSaveImport,
             gameVersion,
             resumeTickets,
             flightCheckpoints,
             logger);
-        var userSaveImportCoordinator = new UserSaveImportCoordinator(
+        UserSaveImportCoordinator = new UserSaveImportCoordinator(
             configuration.AllowUserSaveImport,
             configuration.AllowWrites,
             configuration.PlanTokenLifetimeSeconds,
             configuration.IdempotencyRetentionMinutes,
             configuration.MaxIdempotencyEntriesPerSession,
-            sessionTracker);
-        var overseerLogisticsProgressStore = new OverseerLogisticsProgressStore(
+            _sessionTracker);
+        GameplayJournalManager = new GameplayJournalManager(
             configuration.RuntimeDescriptorDirectory,
             gameVersion,
-            sessionTracker,
+            _sessionTracker,
             logger);
-        var gameStateReader = new GameStateReader(sessionTracker, overseerLogisticsProgressStore,
-            new GovernorDeclarationStore(configuration.RuntimeDescriptorDirectory, gameVersion, sessionTracker, logger));
-        gameStateReader.VoyagerCheckpoints = flightCheckpoints;
-        var gameplayJournalManager = new GameplayJournalManager(
+        _overseerLogisticsProgressStore = new OverseerLogisticsProgressStore(
             configuration.RuntimeDescriptorDirectory,
             gameVersion,
-            sessionTracker,
+            _sessionTracker,
             logger);
-        sessionTracker.SetGameplayJournalCheckpointProvider(
-            gameplayJournalManager.CaptureResumeCheckpointOnMainThread);
-        sessionTracker.SetQuiescentSurfaceJournalProvider(
-            gameplayJournalManager.CaptureQuiescentSurfaceCheckpointOnMainThread);
-        var normalActionCoordinator = new NormalGameActionCoordinator(
+        GameStateReader = new GameStateReader(_sessionTracker, _overseerLogisticsProgressStore,
+            new GovernorDeclarationStore(configuration.RuntimeDescriptorDirectory, gameVersion, _sessionTracker, logger));
+        GameStateReader.VoyagerCheckpoints = flightCheckpoints;
+        _sessionTracker.SetGameplayJournalCheckpointProvider(
+            GameplayJournalManager.CaptureResumeCheckpointOnMainThread);
+        _sessionTracker.SetQuiescentSurfaceJournalProvider(
+            GameplayJournalManager.CaptureQuiescentSurfaceCheckpointOnMainThread);
+        NormalActionCoordinator = new NormalGameActionCoordinator(
             configuration.PlanTokenLifetimeSeconds,
             configuration.IdempotencyRetentionMinutes,
             configuration.MaxIdempotencyEntriesPerSession,
-            sessionTracker,
-            gameStateReader,
+            _sessionTracker,
+            GameStateReader,
             flightCheckpoints,
-            new BlueprintBuildStore(configuration.RuntimeDescriptorDirectory, gameVersion, sessionTracker, logger, () =>
+            new BlueprintBuildStore(configuration.RuntimeDescriptorDirectory, gameVersion, _sessionTracker, logger, () =>
             {
-                var journal = gameplayJournalManager.CaptureOnMainThread(sessionTracker.SessionId);
+                var journal = GameplayJournalManager.CaptureOnMainThread(_sessionTracker.SessionId);
                 return journal.Success ? journal.Value : null;
             }));
-        var researchResultAutoAcknowledger = new ResearchResultAutoAcknowledger(
+        _researchResultAutoAcknowledger = new ResearchResultAutoAcknowledger(
             configuration.AutoAcknowledgeResearchResults,
             logger);
-        sessionTracker.SetRemoteResumeAdmissionGuard(normalActionCoordinator.AdmitVerifiedVoyagerRemoteResumeOnMainThread,
-            normalActionCoordinator.PreflightVerifiedVoyagerRemoteResumeOnMainThread,
-            normalActionCoordinator.ObserveVerifiedRemoteResumeUniverseOnMainThread,
-            normalActionCoordinator.ContinueVerifiedRemoteInitializationOnMainThread);
-        var testWorldCoordinator = new TestWorldCoordinator(
+        _sessionTracker.SetRemoteResumeAdmissionGuard(NormalActionCoordinator.AdmitVerifiedVoyagerRemoteResumeOnMainThread,
+            NormalActionCoordinator.PreflightVerifiedVoyagerRemoteResumeOnMainThread,
+            NormalActionCoordinator.ObserveVerifiedRemoteResumeUniverseOnMainThread,
+            NormalActionCoordinator.ContinueVerifiedRemoteInitializationOnMainThread);
+        TestWorldCoordinator = new TestWorldCoordinator(
             configuration.AllowWrites,
             configuration.PlanTokenLifetimeSeconds,
             configuration.IdempotencyRetentionMinutes,
             configuration.MaxIdempotencyEntriesPerSession,
-            sessionTracker);
-        var ownedWorldResumeCoordinator = new OwnedWorldResumeCoordinator(
+            _sessionTracker);
+        OwnedWorldResumeCoordinator = new OwnedWorldResumeCoordinator(
             configuration.AllowWrites,
             configuration.PlanTokenLifetimeSeconds,
             configuration.IdempotencyRetentionMinutes,
             configuration.MaxIdempotencyEntriesPerSession,
-            sessionTracker,
+            _sessionTracker,
             resumeTickets);
-        var flightCheckpointReloadCoordinator = new FlightCheckpointReloadCoordinator(
+        FlightCheckpointReloadCoordinator = new FlightCheckpointReloadCoordinator(
             configuration.AllowWrites,
             configuration.PlanTokenLifetimeSeconds,
             configuration.IdempotencyRetentionMinutes,
             configuration.MaxIdempotencyEntriesPerSession,
-            sessionTracker,
+            _sessionTracker,
             flightCheckpoints,
-            normalActionCoordinator);
-        var descriptorPublisher = new RuntimeDescriptorPublisher(configuration.RuntimeDescriptorDirectory, logger);
-        var pipeServer = new NamedPipeBridgeServer(
-            identity,
-            pluginVersion,
-            configuration.MaxFrameBytes,
-            configuration.ReadRequestTimeoutSeconds,
-            statusProvider,
-            dispatcher,
-            gameStateReader,
-            gameplayJournalManager,
-            testWorldCoordinator,
-            userSaveImportCoordinator,
-            ownedWorldResumeCoordinator,
-            flightCheckpointReloadCoordinator,
-            normalActionCoordinator,
-            logger);
-        var descriptor = new BridgeRuntimeDescriptor
-        {
-            ProcessId = Process.GetCurrentProcess().Id,
-            BridgeInstanceId = identity.BridgeInstanceId,
-            PipeName = identity.PipeName,
-            AuthToken = identity.AuthToken,
-            ProtocolVersion = ProtocolConstants.CurrentVersion,
-            PluginVersion = pluginVersion,
-            CreatedAtUtc = DateTimeOffset.UtcNow,
-        };
-
-        return new SpherewrightBridgeHost(
-            configuration,
-            logger,
-            versionProvider,
-            sessionTracker,
-            overseerLogisticsProgressStore,
-            gameplayJournalManager,
-            normalActionCoordinator,
-            researchResultAutoAcknowledger,
-            statusProvider,
-            dispatcher,
-            descriptorPublisher,
-            pipeServer,
-            descriptor);
+            NormalActionCoordinator);
+        _sessionTracker.SetRemoteResumeLoadCompleteGuard(OnRemoteResumeNativeLoadComplete);
+        NormalActionCoordinator.SetStoppedSpaceObserverProof(ProveStoppedSpaceObserver);
+        GameMain.onGameEnded += OnNativeGameEnded;
+        _gameEndHooked = true;
     }
 
-    public void Start()
+    internal void PumpMainThread()
     {
-        if (_started)
-        {
-            throw new InvalidOperationException("Spherewright bridge host is already started.");
-        }
-
-        try
-        {
-            _pipeServer.Start();
-            _descriptorPublisher.Publish(_descriptor);
-            GameMain.onGameEnded += OnNativeGameEnded;
-            _gameEndHooked = true;
-            _started = true;
-        }
-        catch
-        {
-            _pipeServer.Dispose();
-            _descriptorPublisher.Dispose();
-            throw;
-        }
-    }
-
-    public void PumpMainThread()
-    {
-        if (!_started)
-        {
-            return;
-        }
-
         RefreshVoyagerNativeTickBinding();
         RefreshVoyagerLocalPrePlayerBinding();
         _sessionTracker.PumpRemoteResumeInitializationOnMainThread();
         _sessionTracker.UpdateOnMainThread();
         _statusProvider.UpdateGameLoadedOnMainThread(_sessionTracker.GameLoaded);
-        _gameplayJournalManager.UpdateOnMainThread();
-        _normalActionCoordinator.UpdateOnMainThread();
+        GameplayJournalManager.UpdateOnMainThread();
+        NormalActionCoordinator.UpdateOnMainThread();
         _sessionTracker.ObservePausedOwnedSaveOnMainThread();
         _researchResultAutoAcknowledger.UpdateOnMainThread();
 
-        _dispatcher.Pump(
+        Dispatcher.Pump(
             _configuration.MaxRequestsPerFrame,
             TimeSpan.FromMilliseconds(_configuration.FrameBudgetMs));
-
-        _framesSinceVersionRefresh++;
-        if (_framesSinceVersionRefresh >= 120)
-        {
-            _framesSinceVersionRefresh = 0;
-            _statusProvider.UpdateGameVersionOnMainThread(_gameVersionProvider.CaptureOnMainThread());
-        }
 
         if (!_pumpLogged)
         {
@@ -271,17 +347,9 @@ internal sealed class SpherewrightBridgeHost : IDisposable
             _gameEndHooked = false;
         }
         _sessionTracker.Dispose();
-        if (!_started)
-        {
-            return;
-        }
-
-        _started = false;
         _overseerLogisticsProgressStore.Dispose();
-        _gameplayJournalManager.Dispose();
-        _pipeServer.Dispose();
-        _descriptorPublisher.Dispose();
-        _dispatcher.Dispose();
+        GameplayJournalManager.Dispose();
+        Dispatcher.Dispose();
     }
 
     private void RefreshVoyagerNativeTickBinding()
@@ -305,10 +373,10 @@ internal sealed class SpherewrightBridgeHost : IDisposable
         // multiple FixedUpdates in one rendered frame. Do not pump RPCs or save here.
         try
         {
-            _normalActionCoordinator.VoyagerNativeTickAvailable = true;
-            _normalActionCoordinator.VoyagerLastNativeTickObservedAtUtc = DateTimeOffset.UtcNow;
-            _normalActionCoordinator.UpdateVoyagerNativeTickOnMainThread();
-            _normalActionCoordinator.UpdateStructuredConstructionNativeTickOnMainThread();
+            NormalActionCoordinator.VoyagerNativeTickAvailable = true;
+            NormalActionCoordinator.VoyagerLastNativeTickObservedAtUtc = DateTimeOffset.UtcNow;
+            NormalActionCoordinator.UpdateVoyagerNativeTickOnMainThread();
+            NormalActionCoordinator.UpdateStructuredConstructionNativeTickOnMainThread();
         }
         catch (Exception exception)
         {
@@ -326,7 +394,7 @@ internal sealed class SpherewrightBridgeHost : IDisposable
 
     private string? OnRemoteResumeNativeLoadComplete()
     {
-        if (!_started || System.Threading.Thread.CurrentThread.ManagedThreadId != _unityThreadId)
+        if (!_gameEndHooked || System.Threading.Thread.CurrentThread.ManagedThreadId != _unityThreadId)
             return "remote_resume_loader_main_thread_unproved";
         RefreshVoyagerNativeTickBinding();
         RefreshVoyagerLocalPrePlayerBinding();
@@ -340,13 +408,13 @@ internal sealed class SpherewrightBridgeHost : IDisposable
         // Begin/InitLogic completed, but no Native601 has run in this callback.
         // Do not set Available, publish an idle owner, release leases or resave.
         _sessionTracker.UpdateOnMainThread();
-        _gameplayJournalManager.UpdateOnMainThread();
+        GameplayJournalManager.UpdateOnMainThread();
         return _sessionTracker.PreflightRemoteResumeBeforeFirstPlayerOnMainThread();
     }
 
     private bool ProveStoppedSpaceObserver()
     {
-        if(!_started || System.Threading.Thread.CurrentThread.ManagedThreadId!=_unityThreadId)return false;
+        if(!_gameEndHooked || System.Threading.Thread.CurrentThread.ManagedThreadId!=_unityThreadId)return false;
         RefreshVoyagerLocalPrePlayerBinding();
         var logic=GameMain.logic;var manager=logic?.threadController?.threadManager;
         return logic is not null && manager is not null && _localPrePlayerHandler is not null
@@ -389,7 +457,7 @@ internal sealed class SpherewrightBridgeHost : IDisposable
             && task != (int)EGameLogicTask.FactoryConstructionSystem && task!=601) || ordinal != -1) return;
         if (!ReferenceEquals(sourceObserver, _localPrePlayerHandler)) return; // A retired observer cannot borrow a newer binding's proof.
         if (System.Threading.Thread.CurrentThread.ManagedThreadId != _unityThreadId)
-        { _normalActionCoordinator.VoyagerLocalPrePlayerTickAvailable = false; return; }
+        { NormalActionCoordinator.VoyagerLocalPrePlayerTickAvailable = false; return; }
         // Native task501 Physics has returned. Ascending synchronized tasks put
         // the next601 Player after this observer, once per actual game tick,
         // including several logic ticks in a single rendered frame.
@@ -402,7 +470,7 @@ internal sealed class SpherewrightBridgeHost : IDisposable
             { StopVoyagerLocalPrePlayerControl(); return; }
             if(task==601)
             {
-                _normalActionCoordinator.ObserveStoppedSpaceReturnPlayerTickOnMainThread();
+                NormalActionCoordinator.ObserveStoppedSpaceReturnPlayerTickOnMainThread();
                 return;
             }
             if (task == (int)EGameLogicTask.UniverseSimulator)
@@ -414,23 +482,23 @@ internal sealed class SpherewrightBridgeHost : IDisposable
             }
             if (task == (int)EGameLogicTask.FactoryConstructionSystem)
             {
-                _normalActionCoordinator.ObserveStructuredConstructionNativeFactoryPassOnMainThread(world);
+                NormalActionCoordinator.ObserveStructuredConstructionNativeFactoryPassOnMainThread(world);
                 return;
             }
-            _normalActionCoordinator.VoyagerLocalPrePlayerTickAvailable = true;
-            _normalActionCoordinator.VoyagerLocalPrePlayerObservedAtUtc = DateTimeOffset.UtcNow;
+            NormalActionCoordinator.VoyagerLocalPrePlayerTickAvailable = true;
+            NormalActionCoordinator.VoyagerLocalPrePlayerObservedAtUtc = DateTimeOffset.UtcNow;
             _sessionTracker.GuardReturnOnlyTaskOnMainThread(DateTimeOffset.UtcNow);
             if (_sessionTracker.HasPendingRemoteResumeAdoption)
             {
                 // Only this exact Native501 return may acknowledge the new idle
                 // owner. Ordinary Update/poll cannot release its held evidence.
                 _sessionTracker.UpdateOnMainThread();
-                _gameplayJournalManager.UpdateOnMainThread();
+                GameplayJournalManager.UpdateOnMainThread();
                 if (!_sessionTracker.TryAdmitRemoteResumeOnMainThread()) return;
             }
-            _normalActionCoordinator.UpdateStructuredConstructionPrePlayerTickOnMainThread();
-            _normalActionCoordinator.UpdateVoyagerLocalPrePlayerTickOnMainThread();
-            _normalActionCoordinator.UpdateStoppedSpaceReturnPrePlayerTickOnMainThread();
+            NormalActionCoordinator.UpdateStructuredConstructionPrePlayerTickOnMainThread();
+            NormalActionCoordinator.UpdateVoyagerLocalPrePlayerTickOnMainThread();
+            NormalActionCoordinator.UpdateStoppedSpaceReturnPrePlayerTickOnMainThread();
         }
         catch (Exception exception)
         {
@@ -442,13 +510,13 @@ internal sealed class SpherewrightBridgeHost : IDisposable
 
     private void StopVoyagerLocalPrePlayerControl()
     {
-        _normalActionCoordinator.PauseStoppedSpaceReturnsOnObserverLoss();
-        _normalActionCoordinator.VoyagerLocalPrePlayerTickAvailable = false;
+        NormalActionCoordinator.PauseStoppedSpaceReturnsOnObserverLoss();
+        NormalActionCoordinator.VoyagerLocalPrePlayerTickAvailable = false;
         _sessionTracker.StopPendingRemoteFirstFrameOnMainThread();
         try
         {
-            _normalActionCoordinator.StopStructuredConstructionForHostShutdownOnMainThread();
-            _normalActionCoordinator.StopVoyagerLocalForHostShutdownOnMainThread();
+            NormalActionCoordinator.StopStructuredConstructionForHostShutdownOnMainThread();
+            NormalActionCoordinator.StopVoyagerLocalForHostShutdownOnMainThread();
         }
         catch (Exception exception) { LogVoyagerStopFailure(exception); }
         finally
@@ -466,8 +534,8 @@ internal sealed class SpherewrightBridgeHost : IDisposable
         // commands are released. A command release is not proof of native exit.
         try
         {
-            _normalActionCoordinator.StopStructuredConstructionForHostShutdownOnMainThread();
-            _normalActionCoordinator.StopVoyagerForHostShutdownOnMainThread();
+            NormalActionCoordinator.StopStructuredConstructionForHostShutdownOnMainThread();
+            NormalActionCoordinator.StopVoyagerForHostShutdownOnMainThread();
         }
         catch (Exception exception) { LogVoyagerStopFailure(exception); }
         finally

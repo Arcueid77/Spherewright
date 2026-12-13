@@ -8,6 +8,7 @@ namespace Spherewright.Plugin.Game;
 // session substitutes prove ordering/identity, never Unity flight or real saves.
 internal static partial class GameMain
 {
+    internal static bool errored { get; set; }
     internal static long gameTick;
     internal static string? gameName;
     internal static FlightStartTestPlanet localPlanet = new();
@@ -24,7 +25,7 @@ internal static partial class GameSave
 {
     internal static int FlightStartSaveCalls;
     internal static Func<string, bool>? FlightStartSave;
-    internal static bool SaveCurrentGame(string name)
+    public static bool SaveCurrentGame(string name)
     {
         FlightStartSaveCalls++;
         return FlightStartSave?.Invoke(name) ?? false;

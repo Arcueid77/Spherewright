@@ -2,6 +2,8 @@
 # Spherewright Agent 指南：开局与核心操作
 
 [English](https://github.com/Arcueid77/Spherewright/blob/main/docs/agent-playbook.md) | [简体中文](agent-playbook.zh-CN.md)
+每次连接先调用 `spherewright_get_status`。启动时若版本为 `unknown`，等 DSP 完成初始化再查。看到 `trialPrompt` 就主动用用户的语言询问，说明完整版本、崩溃和坏档风险、只用隔离的新档或副本、可以随时撤销。等用户明确同意这个版本，才能带本次状态中的版本和令牌调用 `spherewright_decide_game_version_trial`。泛泛的开玩指令不算同意。拒绝或未回答就停止，令牌过期或版本变更要重新询问。返回 `trial` 后重新读取会话，仍按原写入与恢复规则操作。用户要求撤销时用新状态提交 `revoke` 并停止操作。不要向用户展示令牌。
+
 
 站内货物新增显式 `station-storage-to-player` 转移子集：当地已建2103/2104站、唯一现物且零增产点槽位、所选槽无在途订单、精确数量1..100、空手、普通建造交互范围及已证背包容量。原生 `StationComponent.TakeItem` 与 `StorageComponent.AddItemStacked` 在同一tick核对数量/增产点守恒；其余槽配置、站状态及背包物料必须不变。此手动UI操作不要求站点供电。prepare必须有 `stationCargoWithdrawal`，终态须有 `stationCargoWithdrawalReadback`；缺少同源回执不暴露token。后续正常机甲自动补给可能移动刚收到的燃料：保留即时原回执，再分别读背包/燃料舱，不重放转移。
 

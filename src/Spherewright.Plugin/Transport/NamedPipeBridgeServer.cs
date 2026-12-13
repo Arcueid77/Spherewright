@@ -30,14 +30,10 @@ internal sealed class NamedPipeBridgeServer : IDisposable
     private readonly TimeSpan _readRequestTimeout;
     private readonly HandshakeAuthenticator _authenticator;
     private readonly BridgeStatusSnapshotProvider _statusProvider;
-    private readonly BoundedMainThreadDispatcher _dispatcher;
-    private readonly GameStateReader _gameStateReader;
-    private readonly GameplayJournalManager _gameplayJournalManager;
-    private readonly TestWorldCoordinator _testWorldCoordinator;
-    private readonly UserSaveImportCoordinator _userSaveImportCoordinator;
-    private readonly OwnedWorldResumeCoordinator _ownedWorldResumeCoordinator;
-    private readonly FlightCheckpointReloadCoordinator _flightCheckpointReloadCoordinator;
-    private readonly NormalGameActionCoordinator _normalActionCoordinator;
+    private readonly BoundedMainThreadDispatcher _decisions;
+    private readonly Func<GameVersionTrialRequest, GameCallResult<BridgeStatus>> _decideTrial;
+    private SpherewrightGameplay? _gameplay;
+    private SpherewrightGameplay Gameplay => _gameplay ?? throw new InvalidOperationException("Gameplay is blocked.");
     private readonly ManualLogSource _logger;
     private readonly CancellationTokenSource _shutdown = new CancellationTokenSource();
     private Task? _serverTask;
@@ -50,14 +46,8 @@ internal sealed class NamedPipeBridgeServer : IDisposable
         int maxFrameBytes,
         int readRequestTimeoutSeconds,
         BridgeStatusSnapshotProvider statusProvider,
-        BoundedMainThreadDispatcher dispatcher,
-        GameStateReader gameStateReader,
-        GameplayJournalManager gameplayJournalManager,
-        TestWorldCoordinator testWorldCoordinator,
-        UserSaveImportCoordinator userSaveImportCoordinator,
-        OwnedWorldResumeCoordinator ownedWorldResumeCoordinator,
-        FlightCheckpointReloadCoordinator flightCheckpointReloadCoordinator,
-        NormalGameActionCoordinator normalActionCoordinator,
+        BoundedMainThreadDispatcher decisions,
+        Func<GameVersionTrialRequest, GameCallResult<BridgeStatus>> decideTrial,
         ManualLogSource logger)
     {
         _pipeName = identity.PipeName;
@@ -67,16 +57,13 @@ internal sealed class NamedPipeBridgeServer : IDisposable
         _readRequestTimeout = TimeSpan.FromSeconds(readRequestTimeoutSeconds);
         _authenticator = new HandshakeAuthenticator(identity.BridgeInstanceId, identity.AuthToken);
         _statusProvider = statusProvider;
-        _dispatcher = dispatcher;
-        _gameStateReader = gameStateReader;
-        _gameplayJournalManager = gameplayJournalManager;
-        _testWorldCoordinator = testWorldCoordinator;
-        _userSaveImportCoordinator = userSaveImportCoordinator;
-        _ownedWorldResumeCoordinator = ownedWorldResumeCoordinator;
-        _flightCheckpointReloadCoordinator = flightCheckpointReloadCoordinator;
-        _normalActionCoordinator = normalActionCoordinator;
+        _decisions = decisions;
+        _decideTrial = decideTrial;
         _logger = logger;
     }
+
+    // Published before the status lock admits any gameplay request.
+    internal void BindGameplay(SpherewrightGameplay gameplay) => _gameplay = gameplay;
 
     public void Start()
     {
@@ -219,7 +206,14 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                 continue;
             }
 
-            switch (header!.Method)
+            if (header!.Method != BridgeMethods.GetBridgeStatus && header.Method != BridgeMethods.DecideGameVersionTrial
+                && _statusProvider.GameplayBlocker() is { } blocker)
+            {
+                await WriteErrorAsync(pipe, header.RequestId, blocker, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            switch (header.Method)
             {
                 case BridgeMethods.GetBridgeStatus:
                     await WriteResultAsync(
@@ -229,12 +223,29 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                         _statusProvider.Capture(),
                         cancellationToken).ConfigureAwait(false);
                     break;
+                case BridgeMethods.DecideGameVersionTrial:
+                    {
+                        var request = PluginJson.Deserialize<BridgeRequestEnvelope<GameVersionTrialRequest>>(requestJson);
+                        if (request?.Payload is null)
+                        {
+                            await WriteInvalidPayloadAsync(pipe, header.RequestId, cancellationToken).ConfigureAwait(false);
+                            break;
+                        }
+
+                        var deadline = DateTimeOffset.UtcNow + _readRequestTimeout;
+                        await DispatchAndWriteAsync(pipe, header.RequestId, null,
+                            () => DateTimeOffset.UtcNow >= deadline || cancellationToken.IsCancellationRequested
+                                ? GameCallResult<BridgeStatus>.Failed(BridgeError.Create(BridgeErrorCodes.RequestTimeout,
+                                    "Trial decision expired before dispatch.", false, "Query status before retrying."))
+                                : _decideTrial(request.Payload), cancellationToken, _decisions).ConfigureAwait(false);
+                        break;
+                    }
                 case BridgeMethods.GetSessionState:
                     await DispatchAndWriteAsync(
                         pipe,
                         header.RequestId,
                         null,
-                        _gameStateReader.GetSessionStateOnMainThread,
+                        Gameplay.GameStateReader.GetSessionStateOnMainThread,
                         cancellationToken).ConfigureAwait(false);
                     break;
                 case BridgeMethods.GetPlayerState:
@@ -250,7 +261,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.GetPlayerStateOnMainThread(header.SessionId, request.Payload,
+                            () => Gameplay.GameStateReader.GetPlayerStateOnMainThread(header.SessionId, request.Payload,
                                 captureMoveInspection: true),
                             cancellationToken).ConfigureAwait(false);
                         break;
@@ -268,7 +279,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.GetProgressionStateOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetProgressionStateOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -277,7 +288,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                         pipe,
                         header.RequestId,
                         header.SessionId,
-                        () => _gameplayJournalManager.CaptureOnMainThread(header.SessionId),
+                        () => Gameplay.GameplayJournalManager.CaptureOnMainThread(header.SessionId),
                         cancellationToken).ConfigureAwait(false);
                     break;
                 case BridgeMethods.GetRecipeCatalog:
@@ -293,7 +304,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.GetRecipeCatalogOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetRecipeCatalogOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -307,7 +318,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                         }
 
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _gameStateReader.GetFoundryPlanOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetFoundryPlanOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -320,7 +331,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _gameStateReader.GetGovernorPlanOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetGovernorPlanOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -333,7 +344,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _gameStateReader.InspectBlueprintOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
+                            () => Gameplay.GameStateReader.InspectBlueprintOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
                         break;
                     }
                 case BridgeMethods.GetBlueprintBuilds:
@@ -341,7 +352,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                         var request = PluginJson.Deserialize<BridgeRequestEnvelope<BlueprintBuildRequest>>(requestJson);
                         if (request?.Payload is null) { await WriteInvalidPayloadAsync(pipe, header.RequestId, cancellationToken).ConfigureAwait(false); break; }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _normalActionCoordinator.GetBlueprintBuildsOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
+                            () => Gameplay.NormalActionCoordinator.GetBlueprintBuildsOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
                         break;
                     }
                 case BridgeMethods.PrepareBlueprintBuild:
@@ -349,7 +360,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                         var request = PluginJson.Deserialize<BridgeRequestEnvelope<PrepareBlueprintBuildRequest>>(requestJson);
                         if (request?.Payload is null) { await WriteInvalidPayloadAsync(pipe, header.RequestId, cancellationToken).ConfigureAwait(false); break; }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _normalActionCoordinator.PrepareBlueprintBuildOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
+                            () => Gameplay.NormalActionCoordinator.PrepareBlueprintBuildOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
                         break;
                     }
                 case BridgeMethods.CommitBlueprintBuild:
@@ -360,7 +371,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                         var request = PluginJson.Deserialize<BridgeRequestEnvelope<PrepareCancelBlueprintRequest>>(requestJson);
                         if (request?.Payload is null) { await WriteInvalidPayloadAsync(pipe, header.RequestId, cancellationToken).ConfigureAwait(false); break; }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _normalActionCoordinator.PrepareCancelBlueprintOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
+                            () => Gameplay.NormalActionCoordinator.PrepareCancelBlueprintOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
                         break;
                     }
                 case BridgeMethods.CommitCancelBlueprint:
@@ -375,7 +386,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _gameStateReader.ExportBlueprintOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
+                            () => Gameplay.GameStateReader.ExportBlueprintOnMainThread(header.SessionId, request.Payload), cancellationToken).ConfigureAwait(false);
                         break;
                     }
                 case BridgeMethods.ListResourceNodes:
@@ -391,7 +402,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.ListResourceNodesOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.ListResourceNodesOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -408,7 +419,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.InspectResourceNodeOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.InspectResourceNodeOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -425,7 +436,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.ListFactoryEntitiesOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.ListFactoryEntitiesOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -442,7 +453,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.InspectFactoryEntityOnMainThread(
+                            () => Gameplay.GameStateReader.InspectFactoryEntityOnMainThread(
                                 header.SessionId, request.Payload, allowCurrentStarRemoteReadOnly: true),
                             cancellationToken).ConfigureAwait(false);
                         break;
@@ -456,7 +467,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _gameStateReader.GetDysonStateOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetDysonStateOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -473,7 +484,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.GetPowerSummaryOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetPowerSummaryOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -490,7 +501,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.GetOverseerProductionOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetOverseerProductionOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -507,7 +518,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.GetOverseerSummaryOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetOverseerSummaryOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -524,7 +535,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.GetOverseerDiagnosticBundleOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetOverseerDiagnosticBundleOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -558,7 +569,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareMoveOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareMoveOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -578,7 +589,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareInterplanetaryFlightOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareInterplanetaryFlightOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -599,7 +610,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _normalActionCoordinator.PrepareVoyagerFlightOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareVoyagerFlightOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -616,7 +627,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _normalActionCoordinator.PrepareCancelVoyagerFlightOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareCancelVoyagerFlightOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -637,7 +648,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareHarvestOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareHarvestOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -657,7 +668,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareHandcraftOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareHandcraftOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -677,7 +688,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareSelectResearchOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareSelectResearchOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -697,7 +708,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareBuildOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareBuildOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -717,7 +728,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareDismantleOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareDismantleOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -730,7 +741,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _normalActionCoordinator.PrepareUpgradeOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareUpgradeOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -753,7 +764,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareConfigureBuildingOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareConfigureBuildingOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -773,7 +784,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareTransferOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareTransferOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -793,7 +804,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareLogisticsStationFleetTransferOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareLogisticsStationFleetTransferOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -818,7 +829,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareRefuelOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareRefuelOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -838,7 +849,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareSupplyMechaWarpersOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareSupplyMechaWarpersOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -859,7 +870,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareSaveOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareSaveOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -879,7 +890,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareReturnToMainMenuOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareReturnToMainMenuOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -899,7 +910,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.PrepareQuarantineReconciliationOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PrepareQuarantineReconciliationOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -916,7 +927,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.GetLocalStarSystemOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetLocalStarSystemOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -929,7 +940,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _gameStateReader.GetVoyagerStarCatalogOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.GetVoyagerStarCatalogOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -942,7 +953,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _gameStateReader.PreviewVoyagerRouteOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.PreviewVoyagerRouteOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -955,7 +966,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             break;
                         }
                         await DispatchAndWriteAsync(pipe, header.RequestId, header.SessionId,
-                            () => _normalActionCoordinator.PreviewSameSessionSurfaceRecoveryOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.PreviewSameSessionSurfaceRecoveryOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -972,7 +983,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _normalActionCoordinator.CommitQuarantineReconciliationOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.NormalActionCoordinator.CommitQuarantineReconciliationOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -989,7 +1000,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.ListAssemblersOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.ListAssemblersOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1006,7 +1017,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _gameStateReader.InspectAssemblerOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.GameStateReader.InspectAssemblerOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1015,7 +1026,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                         pipe,
                         header.RequestId,
                         header.SessionId,
-                        () => _gameStateReader.GetBuildCatalogOnMainThread(header.SessionId),
+                        () => Gameplay.GameStateReader.GetBuildCatalogOnMainThread(header.SessionId),
                         cancellationToken).ConfigureAwait(false);
                     break;
                 case BridgeMethods.PrepareNewGame:
@@ -1031,7 +1042,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             null,
-                            () => _testWorldCoordinator.PrepareOnMainThread(request.Payload),
+                            () => Gameplay.TestWorldCoordinator.PrepareOnMainThread(request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1048,7 +1059,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             null,
-                            () => _testWorldCoordinator.CommitOnMainThread(request.Payload),
+                            () => Gameplay.TestWorldCoordinator.CommitOnMainThread(request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1065,7 +1076,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _userSaveImportCoordinator.PrepareOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.UserSaveImportCoordinator.PrepareOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1082,7 +1093,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             header.SessionId,
-                            () => _userSaveImportCoordinator.CommitOnMainThread(header.SessionId, request.Payload),
+                            () => Gameplay.UserSaveImportCoordinator.CommitOnMainThread(header.SessionId, request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1099,7 +1110,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             null,
-                            () => _ownedWorldResumeCoordinator.PrepareOnMainThread(request.Payload),
+                            () => Gameplay.OwnedWorldResumeCoordinator.PrepareOnMainThread(request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1116,7 +1127,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             null,
-                            () => _ownedWorldResumeCoordinator.CommitOnMainThread(request.Payload),
+                            () => Gameplay.OwnedWorldResumeCoordinator.CommitOnMainThread(request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1133,7 +1144,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             null,
-                            () => _flightCheckpointReloadCoordinator.PrepareOnMainThread(request.Payload),
+                            () => Gameplay.FlightCheckpointReloadCoordinator.PrepareOnMainThread(request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1150,7 +1161,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                             pipe,
                             header.RequestId,
                             null,
-                            () => _flightCheckpointReloadCoordinator.CommitOnMainThread(request.Payload),
+                            () => Gameplay.FlightCheckpointReloadCoordinator.CommitOnMainThread(request.Payload),
                             cancellationToken).ConfigureAwait(false);
                         break;
                     }
@@ -1171,31 +1182,31 @@ internal sealed class NamedPipeBridgeServer : IDisposable
 
     private GameCallResult<ActionResultSnapshot> GetActionResultOnMainThread(GetActionResultRequest request)
     {
-        if (_userSaveImportCoordinator.TryGetActionResultOnMainThread(request.ActionId, out var importResult)
+        if (Gameplay.UserSaveImportCoordinator.TryGetActionResultOnMainThread(request.ActionId, out var importResult)
             && importResult is not null)
         {
             return GameCallResult<ActionResultSnapshot>.Succeeded(importResult);
         }
 
-        if (_normalActionCoordinator.TryGetActionResultOnMainThread(request.ActionId, out var normalResult)
+        if (Gameplay.NormalActionCoordinator.TryGetActionResultOnMainThread(request.ActionId, out var normalResult)
             && normalResult is not null)
         {
             return GameCallResult<ActionResultSnapshot>.Succeeded(normalResult);
         }
 
-        if (_ownedWorldResumeCoordinator.TryGetActionResultOnMainThread(request.ActionId, out var resumeResult)
+        if (Gameplay.OwnedWorldResumeCoordinator.TryGetActionResultOnMainThread(request.ActionId, out var resumeResult)
             && resumeResult is not null)
         {
             return GameCallResult<ActionResultSnapshot>.Succeeded(resumeResult);
         }
 
-        if (_flightCheckpointReloadCoordinator.TryGetActionResultOnMainThread(request.ActionId, out var checkpointResult)
+        if (Gameplay.FlightCheckpointReloadCoordinator.TryGetActionResultOnMainThread(request.ActionId, out var checkpointResult)
             && checkpointResult is not null)
         {
             return GameCallResult<ActionResultSnapshot>.Succeeded(checkpointResult);
         }
 
-        return _testWorldCoordinator.GetActionResultOnMainThread(request);
+        return Gameplay.TestWorldCoordinator.GetActionResultOnMainThread(request);
     }
 
     private async Task DispatchNormalCommitAsync(
@@ -1217,7 +1228,7 @@ internal sealed class NamedPipeBridgeServer : IDisposable
             pipe,
             header.RequestId,
             header.SessionId,
-            () => _normalActionCoordinator.CommitOnMainThread(actionKind, header.SessionId, request.Payload, expectedVoyagerMode),
+            () => Gameplay.NormalActionCoordinator.CommitOnMainThread(actionKind, header.SessionId, request.Payload, expectedVoyagerMode),
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -1226,9 +1237,10 @@ internal sealed class NamedPipeBridgeServer : IDisposable
         string requestId,
         string? sessionId,
         Func<GameCallResult<T>> operation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        BoundedMainThreadDispatcher? dispatcher = null)
     {
-        if (!_dispatcher.TryEnqueue(operation, out var completion))
+        if (!(dispatcher ?? Gameplay.Dispatcher).TryEnqueue(operation, out var completion))
         {
             await WriteErrorAsync(
                 pipe,
@@ -1252,9 +1264,10 @@ internal sealed class NamedPipeBridgeServer : IDisposable
                 requestId,
                 BridgeError.Create(
                     BridgeErrorCodes.RequestTimeout,
-                    "The Unity main-thread read request timed out.",
-                    true,
-                    "Wait for DSP to become responsive and retry."),
+                    "The Unity main-thread request timed out.",
+                    dispatcher is null,
+                    dispatcher is null ? "Wait for DSP to become responsive and retry."
+                        : "Check spherewright_get_status for the decision outcome before continuing."),
                 cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -1263,6 +1276,14 @@ internal sealed class NamedPipeBridgeServer : IDisposable
         try
         {
             result = await completion.ConfigureAwait(false);
+        }
+        catch (Exception exception) when (NativeCompatibility.IsLinkageFailure(exception))
+        {
+            _logger.LogError(exception);
+            await WriteErrorAsync(pipe, requestId, BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
+                NativeCompatibility.DescribeFailure(exception), false,
+                "Inspect the Plugin log. Reconcile any pending action before retrying."), cancellationToken).ConfigureAwait(false);
+            return;
         }
         catch (Exception exception)
         {

@@ -50,8 +50,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
                 }
                 catch (ArgumentException) { }
             }
-            using var source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), previous.OwnedSaveName);
-            using var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(previous.OwnedSaveName), previous.OwnedSaveName);
+            using var source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), previous.OwnedSaveName, Admission);
+            using var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(previous.OwnedSaveName), previous.OwnedSaveName, Admission);
             if (!source.Prefix.MatchesExpectedIdentity || !primary.Prefix.MatchesExpectedIdentity
                 || !source.Prefix.Peaceful || !primary.Prefix.Peaceful
                 || source.Prefix.GameVersion != _gameVersion || primary.Prefix.GameVersion != _gameVersion

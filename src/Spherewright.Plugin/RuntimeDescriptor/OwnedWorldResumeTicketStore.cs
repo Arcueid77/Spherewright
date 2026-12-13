@@ -11,6 +11,7 @@ namespace Spherewright.Plugin.RuntimeDescriptor;
 
 internal sealed partial class OwnedWorldResumeTicketStore
 {
+    internal GameVersionAdmission Admission { get; }
     public string CurrentGameVersion => _gameVersion;
     private const int TicketVersion = 1;
     private readonly string _ticketPath;
@@ -26,17 +27,20 @@ internal sealed partial class OwnedWorldResumeTicketStore
         string configuredRuntimeDirectory,
         string bridgeInstanceId,
         string gameVersion,
-        ManualLogSource logger)
+        ManualLogSource logger, GameVersionAdmission admission)
         : this(RuntimeDescriptorPublisher.ResolveRuntimeDirectory(configuredRuntimeDirectory),
             Path.Combine(Path.GetDirectoryName(typeof(OwnedWorldResumeTicketStore).Assembly.Location)
                 ?? throw new InvalidOperationException("The Spherewright Plugin directory is unavailable."), "runtime-handoff"),
-            bridgeInstanceId, gameVersion, logger)
+            bridgeInstanceId, gameVersion, logger, admission)
     {
     }
 
     internal OwnedWorldResumeTicketStore(string runtimeDirectory, string handoffDirectory,
-        string bridgeInstanceId, string gameVersion, ManualLogSource logger)
+        string bridgeInstanceId, string gameVersion, ManualLogSource logger, GameVersionAdmission? admission = null)
     {
+        Admission = admission ?? GameVersionAdmission.Evaluate(gameVersion, null);
+        if (Admission.GameVersion != gameVersion && admission is not null)
+            throw new ArgumentException("Runtime version differs from admission.", nameof(admission));
         _runtimeDirectory = runtimeDirectory;
         _ticketPath = Path.Combine(_runtimeDirectory, "owned-world-resume.json");
         WindowsCurrentUserSecurity.EnsureSecureDirectory(handoffDirectory);

@@ -189,13 +189,14 @@ public sealed class OwnedSavePrefixReaderTests
 
     internal static MemoryStream Fixture(string identity = Identity, bool sandbox = false,
         int accountVersion = 0, int dataVersion = 13, int patch = 22, string accountName = "not-exposed",
-        int versionPatch = 34, int versionBuild = 28529, int gameDescVersion = 9)
+        int versionPatch = 34, int versionBuild = 28529, int gameDescVersion = 9, int header = 7, byte environment = 0)
     {
         var stream = new MemoryStream();
         using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(Encoding.ASCII.GetBytes("VFSAVE"));
-            writer.Write(0L); writer.Write(7); writer.Write(sandbox); writer.Write(true);
+            writer.Write(0L); writer.Write(header); writer.Write(sandbox); writer.Write(true);
+            if (header == 8) writer.Write(environment);
             foreach (var value in new[] { 0, 10, versionPatch, versionBuild }) writer.Write(value);
             writer.Write(12345L); writer.Write(new DateTime(2026, 9, 17, 0, 0, 0, DateTimeKind.Utc).Ticks);
             writer.Write(3); writer.Write(new byte[] { 1, 2, 3 });

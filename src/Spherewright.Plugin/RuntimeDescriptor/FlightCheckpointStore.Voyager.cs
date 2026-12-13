@@ -165,7 +165,7 @@ internal sealed partial class FlightCheckpointStore
         { rejection = "Only an exact normally completed owned Save at the returned home can close this journey."; return false; }
         try
         {
-            using var lease = Spherewright.Bridge.Core.Safety.OwnedSaveRecoveryLease.Open(GameSave.SavePath(journey.OwnedSaveName), journey.OwnedSaveName);
+            using var lease = Spherewright.Bridge.Core.Safety.OwnedSaveRecoveryLease.Open(GameSave.SavePath(journey.OwnedSaveName), journey.OwnedSaveName, Admission);
             if (!lease.Prefix.Peaceful || lease.Prefix.GameVersion != _gameVersion
                 || lease.Prefix.GameTick != lastOwnedSaveGameTick || lease.Fingerprint != expectedFileFingerprint)
             { rejection = "The original normal Save's full-file proof no longer matches; header tick alone cannot close the journey."; return false; }

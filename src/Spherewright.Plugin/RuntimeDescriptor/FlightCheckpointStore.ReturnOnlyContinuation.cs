@@ -42,9 +42,9 @@ internal sealed partial class FlightCheckpointStore
             if (PluginJson.Serialize(ReadVoyagerRecord()) != PluginJson.Serialize(j)
                 || !CurrentContinuationCheckpointMatchesDisk())
             { e.Require("durable_task_context", false); failure = e.Failure("return_only_continuation_context_changed"); return false; }
-            source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName);
+            source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), ticket.OwnedSaveName, Admission);
             e.Require("fixed_lastexit_file", true);
-            primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName);
+            primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, Admission);
             e.Require("primary_file", true);
             journal = credentials.OpenReauthorizationJournalLease(ticket, provenance, savedWorldOpenOnly: true);
             e.Require("original_journal", true);

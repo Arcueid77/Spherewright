@@ -508,7 +508,7 @@ public sealed partial class SpherewrightToolsTests
         using var provider = services.BuildServiceProvider();
         var tools = provider.GetServices<McpServerTool>().ToArray();
         var tool = Assert.Single(tools, t => t.ProtocolTool.Name == "spherewright_prepare_resume_owned_game");
-        Assert.Equal(76, tools.Length);
+        Assert.Equal(77, tools.Length);
         var schema = tool.ProtocolTool.InputSchema;
         var names = new[] { "recoveryDeadlineUtc", "recoveryScope", "maximumChargeGameTicks", "maximumChargeWallSeconds" };
         foreach (var name in names)
@@ -2113,6 +2113,7 @@ public sealed partial class SpherewrightToolsTests
                 "spherewright_commit_transfer",
                 "spherewright_commit_upgrade",
                 "spherewright_commit_voyager_flight",
+                "spherewright_decide_game_version_trial",
                 "spherewright_export_blueprint",
                 "spherewright_get_action_result",
                 "spherewright_get_blueprint_builds",
@@ -2176,6 +2177,11 @@ public sealed partial class SpherewrightToolsTests
         Assert.All(
             tools.Where(tool => tool.ProtocolTool.Name.StartsWith("spherewright_commit_", StringComparison.Ordinal)),
             tool => Assert.True(tool.ProtocolTool.Annotations?.DestructiveHint));
+        var trial = tools.Single(tool => tool.ProtocolTool.Name == "spherewright_decide_game_version_trial").ProtocolTool;
+        Assert.False(trial.Annotations!.ReadOnlyHint);
+        Assert.False(trial.Annotations.IdempotentHint);
+        Assert.Equal(new[] { "gameVersion", "decision", "trialDecisionToken", "userConfirmedInConversation" },
+            trial.InputSchema.GetProperty("required").EnumerateArray().Select(item => item.GetString()));
         Assert.DoesNotContain(tools, tool => tool.ProtocolTool.Name.Contains("basic_production_line", StringComparison.Ordinal));
     }
 
@@ -2416,6 +2422,60 @@ public sealed partial class SpherewrightToolsTests
         var result = await SpherewrightTools.PrepareBuildAsync(bridge, "session", 104, 2011, "player");
         Assert.False(result.IsError);
         Assert.Equal(0, bridge.LastBuildRequest!.InitialSorterFilterItemId);
+    }
+
+    [Fact]
+    public async Task TrialPromptAsksBeforeApprovalAndForwardsOnlyAnExplicitDecision()
+    {
+        var response = SuccessResult();
+        var status = response.Value!;
+        status.GameVersion = "0.12.0.42";
+        status.GameVersionStatus = "blocked";
+        status.TrialPrompt = "DSP 0.12.0.42 may damage saves. Try only this version?";
+        status.TrialDecisionToken = "single-use";
+        var client = new FakeBridgeClient(response);
+        var first = await SpherewrightTools.GetStatusAsync(client, CancellationToken.None);
+        var text = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(first.Content)).Text;
+        Assert.Contains(status.TrialPrompt, text);
+        Assert.Contains("Ask the user", text);
+        Assert.DoesNotContain(status.TrialDecisionToken, text);
+        Assert.Contains("spherewright_decide_game_version_trial",
+            first.StructuredContent!.Value.GetProperty("recommendedFirstStep").GetString());
+        Assert.Null(client.TrialRequest);
+        var refusal = await SpherewrightTools.DecideGameVersionTrialAsync(client, status.GameVersion, "approve",
+            status.TrialDecisionToken, false, CancellationToken.None);
+        Assert.True(refusal.IsError);
+        Assert.Null(client.TrialRequest);
+        status.GameVersionStatus = "trial";
+        status.TrialPrompt = null;
+        var decision = await SpherewrightTools.DecideGameVersionTrialAsync(client, status.GameVersion, "approve",
+            "single-use", true, CancellationToken.None);
+        Assert.False(decision.IsError);
+        Assert.Equal("approve", client.TrialRequest!.Decision);
+        Assert.Equal("0.12.0.42", client.TrialRequest.GameVersion);
+        Assert.Equal("single-use", client.TrialRequest.TrialDecisionToken);
+        Assert.True(client.TrialRequest.UserConfirmedInConversation);
+        var revoked = await SpherewrightTools.DecideGameVersionTrialAsync(client, status.GameVersion, "revoke",
+            "new-token", true, CancellationToken.None);
+        Assert.Contains("Trial revoked", Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(revoked.Content)).Text);
+        Assert.Equal("revoke", client.TrialRequest!.Decision);
+    }
+
+    [Theory]
+    [InlineData("blocked")]
+    [InlineData("trial")]
+    public async Task StatusToolSurfacesTheLocalVersionDecisionInTextAndStructuredStatus(string state)
+    {
+        var response = SuccessResult();
+        response.Value!.GameVersion = "0.12.0.42";
+        response.Value.GameVersionStatus = state;
+        response.Value.CompatibilityNotice = "DSP 0.12.0.42 unverified. Check ApprovedTrialGameVersion.";
+        var result = await SpherewrightTools.GetStatusAsync(new FakeBridgeClient(response), CancellationToken.None);
+        Assert.False(result.IsError);
+        var status = result.StructuredContent!.Value.GetProperty("status");
+        Assert.Equal(state, status.GetProperty("gameVersionStatus").GetString());
+        Assert.Equal(response.Value.CompatibilityNotice, status.GetProperty("compatibilityNotice").GetString());
+        Assert.Equal(response.Value.CompatibilityNotice, Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
     [Fact]
@@ -3204,7 +3264,7 @@ public sealed partial class SpherewrightToolsTests
         using var provider = services.BuildServiceProvider();
         var tools = provider.GetServices<McpServerTool>().ToArray();
         var tool = Assert.Single(tools, t => t.ProtocolTool.Name == "spherewright_preview_same_session_surface_recovery");
-        Assert.Equal(76, tools.Length); Assert.True(tool.ProtocolTool.Annotations!.ReadOnlyHint);
+        Assert.Equal(77, tools.Length); Assert.True(tool.ProtocolTool.Annotations!.ReadOnlyHint);
         Assert.False(tool.ProtocolTool.Annotations.DestructiveHint); Assert.True(tool.ProtocolTool.Annotations.IdempotentHint);
         var schema = tool.ProtocolTool.InputSchema;
         foreach (var name in new[] { "sessionId", "planetId", "originalActionId", "expectedRevision", "expectedPlayerStateHash", "targetX", "targetY", "targetZ" })
@@ -3872,6 +3932,15 @@ public sealed partial class SpherewrightToolsTests
         public GetOverseerDiagnosticBundleRequest? LastOverseerDiagnosticBundleRequest { get; private set; }
 
         public OverseerDiagnosticBundleSnapshot? DiagnosticBundleSnapshot { get; set; }
+
+        public GameVersionTrialRequest? TrialRequest { get; private set; }
+
+        public Task<BridgeCallResult<BridgeStatus>> DecideGameVersionTrialAsync(
+            GameVersionTrialRequest request, CancellationToken cancellationToken)
+        {
+            TrialRequest = request;
+            return Task.FromResult(_result);
+        }
 
         public Task<BridgeCallResult<BridgeStatus>> GetBridgeStatusAsync(CancellationToken cancellationToken)
         {

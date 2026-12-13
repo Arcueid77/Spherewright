@@ -60,7 +60,7 @@ internal sealed partial class FlightCheckpointStore
             // checkpoint's separate, already-retired LOAD capability.
             var checkpointPath = GameSave.SavePath(checkpoint.CheckpointSaveName);
             if ((File.GetAttributes(checkpointPath) & FileAttributes.ReparsePoint) != 0) return false;
-            checkpointLease = OwnedSaveRecoveryLease.Open(checkpointPath, ownedSaveName);
+            checkpointLease = OwnedSaveRecoveryLease.Open(checkpointPath, ownedSaveName, Admission);
             if (!checkpointLease.Prefix.MatchesExpectedIdentity || !checkpointLease.Prefix.Peaceful || checkpointLease.Prefix.Sandbox
                 || checkpointLease.Prefix.GameVersion != _gameVersion || checkpointLease.Prefix.GameTick != checkpoint.SavedGameTick
                 || checkpointLease.Fingerprint != checkpoint.CheckpointFileFingerprint)

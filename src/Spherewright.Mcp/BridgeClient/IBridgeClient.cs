@@ -33,6 +33,9 @@ public interface IBridgeClient
 
     Task<BridgeCallResult<BridgeStatus>> GetBridgeStatusAsync(CancellationToken cancellationToken);
 
+    Task<BridgeCallResult<BridgeStatus>> DecideGameVersionTrialAsync(
+        GameVersionTrialRequest request, CancellationToken cancellationToken);
+
     Task<BridgeCallResult<SessionState>> GetSessionStateAsync(CancellationToken cancellationToken);
 
     Task<BridgeCallResult<PlayerStateSnapshot>> GetPlayerStateAsync(

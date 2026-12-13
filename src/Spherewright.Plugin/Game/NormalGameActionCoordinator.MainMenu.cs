@@ -32,6 +32,7 @@ internal sealed partial class NormalGameActionCoordinator
             && factory is not null && TryObserveOwnedConstructionDrones(factory, player.mecha.constructionModule, out var idle, out _) && idle;
         var rejection = ProtectedMainMenuReturn.ReadinessBlocker(otherActionActive, gameReady,
             pausedPreservation, GameMain.isPaused, physicallyIdle);
+        rejection ??= TrialSave.CheckLastExit(_flightCheckpoints.Admission, _sessions.OwnedSaveName, preserve: false);
         return rejection is null ? null : Stale(rejection);
     }
 
@@ -54,10 +55,12 @@ internal sealed partial class NormalGameActionCoordinator
             },
             tick =>
             {
-                using var file = OwnedSaveRecoveryLease.Open(GameSave.SavePath(action.Plan.SaveOwnedName), action.Plan.SaveOwnedName);
-                return file.Prefix.MatchesExpectedIdentity && file.Prefix.GameTick == tick && tick == GameMain.gameTick
-                    && file.Prefix.GameVersion == _sessions.CurrentNativeGameVersion && file.Prefix.Peaceful
-                    && MainMenuIdleBlocker(action, action.Plan.SavePreservation is not null) is null;
+                using var file = OwnedSaveRecoveryLease.Open(GameSave.SavePath(action.Plan.SaveOwnedName), action.Plan.SaveOwnedName, _flightCheckpoints.Admission);
+                if (!file.Prefix.MatchesExpectedIdentity || file.Prefix.GameTick != tick || tick != GameMain.gameTick
+                    || file.Prefix.GameVersion != _sessions.CurrentNativeGameVersion || !file.Prefix.Peaceful
+                    || MainMenuIdleBlocker(action, action.Plan.SavePreservation is not null) is not null) return false;
+                action.TrialExitError = TrialSave.CheckLastExit(_flightCheckpoints.Admission, action.Plan.SaveOwnedName, preserve: true);
+                return action.TrialExitError is null;
             },
             () =>
             {
@@ -84,13 +87,14 @@ internal sealed partial class NormalGameActionCoordinator
             operation.Readback.FailedPredicate);
         action.Message = operation.Succeeded
             ? "The complete current owned Save was verified and DSP returned to its idle main menu in the same process."
-            : "Main-menu return stopped at " + operation.Readback.FailedPredicate + "; retain this original action and inspect saved/runtime state before any new action.";
+            : action.TrialExitError ?? "Main-menu return stopped at " + operation.Readback.FailedPredicate + "; retain this original action and inspect saved/runtime state before any new action.";
         if (!operation.Succeeded && _sessions.IsCurrentSessionOwned)
             _sessions.QuarantineWritesOnMainThread(action.ActionId, action.Message);
     }
 
     private sealed partial class ActionRecord
     {
+        public string? TrialExitError { get; set; }
         public ProtectedMainMenuReturn? MainMenuReturn { get; set; }
     }
 }
