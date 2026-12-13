@@ -834,6 +834,15 @@ internal sealed partial class GameStateReader
                     snapshot.StorageCapacityStateHash = NormalGameActionCoordinator.TryCaptureStorageCapacityStateHash(factory, snapshot);
                 }
             }
+            if (snapshot is not null && request.PlanetId == localPlanetId)
+            {
+                ref var machine = ref factory.entityPool[request.ObjectId];
+                if (machine.assemblerId > 0 && machine.labId == 0 && snapshot.RecipeId > 0)
+                    snapshot.ProductionSlotStateHash = CanonicalStateHash.ProductionSlot(snapshot, machine.assemblerId);
+                else if (machine.labId > 0 && machine.assemblerId == 0
+                    && snapshot.Stack is { Complete: true, Layers.Count: 1, Attachments.Count: 0 })
+                    snapshot.ProductionSlotStateHash = CanonicalStateHash.ProductionSlot(snapshot, machine.labId);
+            }
             if (allowCurrentStarRemoteReadOnly && snapshot?.LogisticsStation is not null)
                 snapshot.LogisticsStation.ActiveVessels = CaptureActiveLogisticsVessels(factory, request.ObjectId);
         }
