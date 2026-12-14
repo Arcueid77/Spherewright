@@ -52,7 +52,7 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void ExecuteMechaResearchSupplyOnMainThread(ActionRecord action)
     {
-        if (RevalidateMechaResearchSupplyOnMainThread(action.Plan) is {} error) throw new InvalidOperationException(error.Message);
+        if (RevalidateMechaResearchSupplyOnMainThread(action.Plan) is {} error) throw new StartCheckException("research_supply_binding", "The prepared mecha research supply failed the final native state check.");
         // Exact UIMechaLab.SwitchAutoManageLabItems setting path. Never invoke
         // ManageTakeback or clear itemPoints: the empty-buffer guard prevents
         // Native floor-and-clear from losing a partial research cube.

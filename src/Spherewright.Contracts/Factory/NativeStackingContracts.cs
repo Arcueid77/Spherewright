@@ -94,6 +94,9 @@ public sealed class NativeStackDeviceState
     public int? FluidCapacity { get; set; }
     public bool? InputEnabled { get; set; }
     public bool? OutputEnabled { get; set; }
+    public int? SplitterId { get; set; }
+    public int? InputPrioritySlot { get; set; }
+    public int? OutputPrioritySlot { get; set; }
     public bool? InputPriority { get; set; }
     public bool? OutputPriority { get; set; }
     public int? OutputFilterItemId { get; set; }

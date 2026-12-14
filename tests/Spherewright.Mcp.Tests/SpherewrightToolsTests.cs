@@ -2820,6 +2820,59 @@ public sealed partial class SpherewrightToolsTests
         if(error)Assert.Equal(JsonValueKind.Null,result.StructuredContent!.Value.GetProperty("result").ValueKind);
     }
 
+    [Theory]
+    [InlineData(0, 3, 1001, false)]
+    [InlineData(-1, -1, 0, false)]
+    [InlineData(0, 3, 1001, true)]
+    public async Task SplitterRequiresExactPriorityEcho(int input, int output, int filter, bool oldPlugin)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            ConfigurePlan = new PreparedNormalAction
+            {
+                Prepared = true, CommitAllowedNow = true, PlanToken = "once", TargetObjectId = 12,
+                ActionKind = NormalActionKinds.ConfigureBuilding, ExpectedStateHash = "bound",
+                PlannedSplitterPriority = oldPlugin ? null : new SplitterPriorityPlan
+                {
+                    EntityId = 12, ComponentId = 9, InputSlot = input, OutputSlot = output, FilterItemId = filter,
+                    StackStateHash = "stack", InputBeltObjectId = input < 0 ? 0 : 7, OutputBeltObjectId = output < 0 ? 0 : 8,
+                },
+            },
+        };
+        var result = await SpherewrightTools.PrepareConfigureBuildingAsync(bridge, "local", 101, 12, 0,
+            "stack", mode: BuildingConfigurationModes.SplitterPriority, filterItemId: filter,
+            splitterInputSlot: input, splitterOutputSlot: output);
+        Assert.Equal(oldPlugin, result.IsError);
+        Assert.Equal(input, bridge.LastConfigureRequest!.SplitterInputSlot);
+        Assert.Equal(output, bridge.LastConfigureRequest.SplitterOutputSlot);
+        if (oldPlugin) Assert.Equal(JsonValueKind.Null, result.StructuredContent!.Value.GetProperty("result").ValueKind);
+    }
+
+    [Fact]
+    public async Task RefusesBurialIfTheOtherEndOnlyPlansOrdinaryFoundation()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            ConfigurePlan = new PreparedNormalAction
+            {
+                Prepared = true, CommitAllowedNow = true, PlanToken = "ordinary", ExpectedStateHash = "bound",
+                ActionKind = NormalActionKinds.ConfigureBuilding,
+                PlannedTerrainFoundation = new()
+                {
+                    SessionId = "local", PlanetId = 101, RequestedPosition = new() { Y = 200 },
+                    SnappedPosition = new() { Y = 200 }, TileIndex = 7, FoundationItemId = 1131,
+                    FoundationCount = 1, AffectedRadiusMetres = 4f, BindingHash = "bound",
+                },
+                ItemBudget = new() { new() { ItemId = 1131, Count = 1, Direction = "construction-consumption" } },
+            },
+        };
+        var result = await SpherewrightTools.PrepareConfigureBuildingAsync(bridge, "local", 101, 0, 0, "player",
+            mode: BuildingConfigurationModes.TerrainFoundation, terrainFoundationPosition: new Vector3Snapshot { Y = 200 }, buryVeins: true);
+        Assert.True(bridge.LastConfigureRequest!.BuryVeins);
+        Assert.True(result.IsError);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent!.Value.GetProperty("result").ValueKind);
+    }
+
     [Fact]
     public async Task WarehouseOperationMapsNativeDisabledGridCountAndFreshHash()
     {

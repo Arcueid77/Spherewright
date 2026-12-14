@@ -36,6 +36,16 @@ public static class ActionStartDiagnostics
         _ => "The native operation failed unexpectedly.",
     };
 
-    public static string Describe(Exception error, Type owner) =>
-        $"{Site(error, owner)} ({error.GetType().Name.Substring(0, Math.Min(64, error.GetType().Name.Length))}). {Reason(error)}";
+    public static string Describe(Exception error, Type owner)
+    {
+        // Reflection wrappers are common on version-specific calls. Attribute
+        // the throw to our caller, but classify the actual underlying failure.
+        var site = Site(error, owner);
+        var cause = error;
+        for (var depth = 0; depth < 4 && cause.InnerException is { } inner
+            && cause is System.Reflection.TargetInvocationException or TypeInitializationException; depth++)
+            cause = inner;
+        var name = cause.GetType().Name;
+        return $"{site} ({name.Substring(0, Math.Min(64, name.Length))}). {Reason(cause)}";
+    }
 }

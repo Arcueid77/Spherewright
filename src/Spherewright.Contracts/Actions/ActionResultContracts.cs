@@ -89,6 +89,8 @@ public sealed class ActionResultSnapshot
     public HandcraftCompletionReadback? HandcraftReadback { get; set; }
     public StorageConfigurationReadback? StorageConfigurationReadback { get; set; }
 
+    public SplitterPriorityReadback? SplitterPriorityReadback { get; set; }
+    public TerrainFoundationReadback? TerrainFoundationReadback { get; set; }
     public TankValveReadback? TankValveReadback { get; set; }
     public BeltPathReversalReadback? BeltPathReversalReadback { get; set; }
     public MechaWarperSupplyReadback? MechaWarperSupplyReadback { get; set; }

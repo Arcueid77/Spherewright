@@ -55,7 +55,7 @@ internal sealed partial class NormalGameActionCoordinator
         var plan = action.Plan;
         if (plan.MechaWarperAutoSupplyAttempted) throw NativeCheck("The original checkbox write must never be repeated.");
         if (RevalidateMechaWarperAutoSupplyOnMainThread(plan, action.ActionId) is {} error)
-            throw new InvalidOperationException(error.Message);
+            throw new StartCheckException("warper_auto_supply_binding", "The prepared automatic warper supply failed the final native state check.");
         if (!TryCaptureMechaWarperSupply(plan.SessionId, plan.PlanetId, action.ActionId,
                 plan.MechaWarperSupplyBinding, out var binding, out var before) || before is null || binding is null)
             throw NativeCheck("The exact pre-write native binding is unavailable.");

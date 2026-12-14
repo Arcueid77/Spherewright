@@ -241,7 +241,7 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void ExecuteBeltReversal(ActionRecord action)
     {
-        if (RevalidateBeltReversal(action.Plan) is { } error) throw new InvalidOperationException(error.Message);
+        if (RevalidateBeltReversal(action.Plan) is { } error) throw new StartCheckException("belt_reverse_binding", "The prepared belt reversal failed the final native state check.");
         var before = action.Plan.BeltReversal!; var window = before.Window;
         var package = CapturePlayerPackageState(before.Player);
         try

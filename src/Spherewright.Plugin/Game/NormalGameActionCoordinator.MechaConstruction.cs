@@ -42,7 +42,7 @@ internal sealed partial class NormalGameActionCoordinator
     private void ExecuteEnableMechaConstructionOnMainThread(ActionRecord action)
     {
         if (RevalidateEnableMechaConstructionOnMainThread(action.Plan) is { } error)
-            throw new InvalidOperationException(error.Message);
+            throw new StartCheckException("drone_enable_binding", "The prepared construction drone enablement failed the final native state check.");
         var player = GameMain.mainPlayer;
         var module = player.mecha.constructionModule;
         // Same ordinary command as the native mecha construction-drone switch.

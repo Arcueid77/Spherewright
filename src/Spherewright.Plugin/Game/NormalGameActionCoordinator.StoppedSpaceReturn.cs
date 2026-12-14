@@ -162,7 +162,7 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void StartStoppedSpaceHomeReturn(ActionRecord action)
     {
-        if(RevalidateStoppedSpaceHomeReturn(action.Plan) is {} error)throw new InvalidOperationException(error.Message);
+        if(RevalidateStoppedSpaceHomeReturn(action.Plan) is {} error)throw new StartCheckException("space_return_binding", "The prepared stopped-space return failed the final native state check.");
         var b=action.Plan.StoppedSpaceHomeReturn!;
         b.Record=new StoppedSpaceReturnRecord {ActionId=action.ActionId,SessionId=action.SessionId,
             SourceFailedActionId=b.OriginalFailedAction,OriginalLedger=b.OriginalLedger,SourceTick=b.Permit.SavedTick,

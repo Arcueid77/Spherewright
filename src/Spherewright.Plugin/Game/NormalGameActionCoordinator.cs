@@ -215,6 +215,8 @@ internal sealed partial class NormalGameActionCoordinator
             return InvalidPlan("Crude-oil veins cannot be harvested by the player's manual mining action.");
         }
 
+        if (resource.Buried == true)
+            return InvalidPlan("The selected vein is buried. Expose it before harvesting.");
         if (!resource.WithinPlayerBuildArea)
         {
             return GameCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
@@ -855,8 +857,6 @@ internal sealed partial class NormalGameActionCoordinator
 
     // Only fixed, public diagnostics may enter a retained receipt. Native
     // exceptions can carry player names, file paths or private identifiers.
-    // Use only for reviewed, static check descriptions. Third-party messages may
-    // contain paths and credentials and always use the sanitized fallback below.
     private static StartCheckException NativeCheck(string description,
         [System.Runtime.CompilerServices.CallerMemberName] string stage = "") => new(stage, description);
 
@@ -1005,6 +1005,16 @@ internal sealed partial class NormalGameActionCoordinator
                 ExecuteSaveOnMainThread(action);
                 break;
             case NormalActionKinds.ConfigureBuilding:
+                if (plan.ConfigureMode == BuildingConfigurationModes.SplitterPriority)
+                {
+                    ExecuteSplitterPriority(action);
+                    break;
+                }
+                if (plan.ConfigureMode == BuildingConfigurationModes.TerrainFoundation)
+                {
+                    ExecuteTerrainFoundation(action);
+                    break;
+                }
                 if (plan.ConfigureMode == BuildingConfigurationModes.ReverseBeltPath)
                 {
                     ExecuteBeltReversal(action);
@@ -1600,6 +1610,10 @@ internal sealed partial class NormalGameActionCoordinator
             case NormalActionKinds.Save:
                 return RevalidateSaveOnMainThread(plan);
             case NormalActionKinds.ConfigureBuilding:
+                if (plan.ConfigureMode == BuildingConfigurationModes.SplitterPriority)
+                    return RevalidateSplitterPriority(plan, out _) ? null : Stale("The splitter, links, presets or selected ports changed.");
+                if (plan.ConfigureMode == BuildingConfigurationModes.TerrainFoundation)
+                    return RevalidateTerrainFoundation(plan);
                 if (plan.ConfigureMode == BuildingConfigurationModes.DysonStructure)
                     return RevalidateDysonStructureOnMainThread(plan);
                 if (plan.ConfigureMode == BuildingConfigurationModes.DysonSwarmOrbit)
@@ -1917,6 +1931,8 @@ internal sealed partial class NormalGameActionCoordinator
             DysonStructureReadback = action.DysonStructureReadback,
             DysonSwarmOrbitReadback = action.DysonSwarmOrbitReadback,
             StorageConfigurationReadback = action.StorageConfigurationReadback,
+            SplitterPriorityReadback = action.SplitterPriorityReadback,
+            TerrainFoundationReadback = action.TerrainFoundationReadback,
             TankValveReadback = action.TankValveReadback,
             BeltPathReversalReadback = action.BeltPathReversalReadback,
             StackConstructionReadback = action.StackConstructionReadback,
@@ -2221,7 +2237,7 @@ internal sealed partial class NormalGameActionCoordinator
             tool.buildPreviews.Add(preview);
             if (!tool.CheckBuildConditions() || preview.condition != EBuildCondition.Ok)
             {
-                throw new InvalidOperationException($"DSP rejected the prepared building with {preview.condition}.");
+                throw new StartCheckException("build_condition", $"DSP rejected the prepared building with {preview.condition}.");
             }
 
             tool.CreatePrebuilds();
@@ -2334,7 +2350,7 @@ internal sealed partial class NormalGameActionCoordinator
         {
             if (!CanLabEnterResearchMode(factory, plan.EntityId, plan.ConfigureTechId, out var researchReason))
             {
-                throw new InvalidOperationException(researchReason);
+                throw new StartCheckException("lab_current_technology", "The selected lab or current research target changed.");
             }
 
             ref var lab = ref factory.factorySystem.labPool[entity.labId];
@@ -2348,7 +2364,7 @@ internal sealed partial class NormalGameActionCoordinator
         {
             if (!CanSetSorterFilter(factory, plan.EntityId, plan.ConfigureFilterItemId, out var sorterReason))
             {
-                throw new InvalidOperationException(sorterReason);
+                throw new StartCheckException("sorter_filter", "The selected sorter no longer accepts the prepared filter.");
             }
 
             ref var inserter = ref factory.factorySystem.inserterPool[entity.inserterId];
@@ -2390,7 +2406,7 @@ internal sealed partial class NormalGameActionCoordinator
                     out var maximumChargeEnergyPerTick,
                     out var chargeReason))
             {
-                throw new InvalidOperationException(chargeReason);
+                throw new StartCheckException("station_charge", "The station power consumer or requested charge setting is unavailable.");
             }
 
             var station = factory.transport.GetStationComponent(entity.stationId)
@@ -2441,7 +2457,7 @@ internal sealed partial class NormalGameActionCoordinator
                     remoteLogic,
                     out var stationReason))
             {
-                throw new InvalidOperationException(stationReason);
+                throw new StartCheckException("station_storage", "The station slot, item or requested logistics rules are no longer valid.");
             }
 
             var station = factory.transport.GetStationComponent(entity.stationId)
@@ -2483,7 +2499,7 @@ internal sealed partial class NormalGameActionCoordinator
                     out var stationBeltReason)
                 || stationBeltItemId != plan.ConfigureStationBeltItemId)
             {
-                throw new InvalidOperationException(stationBeltReason);
+                throw new StartCheckException("station_belt", "The selected station port or bound storage item changed.");
             }
 
             var station = factory.transport.GetStationComponent(entity.stationId)
@@ -2524,7 +2540,7 @@ internal sealed partial class NormalGameActionCoordinator
             ?? throw NativeCheck("The configured recipe disappeared.");
         if (!CanDeviceRunRecipe(factory, plan.EntityId, recipe, out var reason))
         {
-            throw new InvalidOperationException(reason);
+            throw new StartCheckException("machine_recipe", "The selected machine can no longer run the prepared recipe.");
         }
 
         if (entity.labId > 0)

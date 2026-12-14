@@ -362,6 +362,8 @@ internal sealed partial class NormalGameActionCoordinator
                 "The bound vein amount, identity, group, or miner count changed after inspection.");
         }
 
+        if (resource.Buried == true)
+            return BuildPreparation.Failed(BridgeErrorCodes.InvalidResourceTarget, "A buried vein cannot be bound to a miner.");
         var isOil = string.Equals(resource.ResourceType, EVeinType.Oil.ToString(), StringComparison.OrdinalIgnoreCase);
         if ((item.prefabDesc.oilMiner || item.prefabDesc.minerType == EMinerType.Oil) != isOil)
         {
@@ -1529,7 +1531,7 @@ internal sealed partial class NormalGameActionCoordinator
         if (action.Plan.BuildKind == NormalBuildKinds.Belt)
         {
             if (!TryValidateNewBeltOccupancy(factory, action.Plan.BuildSteps, out var occupied))
-                throw new InvalidOperationException("The prepared new belt site changed before construction: " + occupied);
+                throw new StartCheckException("belt_site", "The prepared new belt site changed before construction.");
             var tool = new SpherewrightPathBuildTool();
             tool._Init(GameMain.data!);
             tool.SetFactoryReferences();
@@ -1544,10 +1546,10 @@ internal sealed partial class NormalGameActionCoordinator
             try
             {
                 if (!TryAttachSourceCover(factory, item, action.Plan.BuildSteps, previews, tool, out sourceCover, out var sourceRejection))
-                    throw new InvalidOperationException("The prepared source cover is no longer valid: " + sourceRejection);
+                    throw new StartCheckException("belt_source", "The prepared source cover is no longer valid.");
                 tool.buildPreviews.AddRange(previews);
                 if (!TryAttachDestinationCover(factory, item, action.Plan.BuildSteps, previews, tool, out destinationCover, out var destinationRejection))
-                    throw new InvalidOperationException("The prepared destination cover is no longer valid: " + destinationRejection);
+                    throw new StartCheckException("belt_destination", "The prepared destination cover is no longer valid.");
                 if (!tool.CheckFullPathConditions() || !PreviewsExactlyMatch(action.Plan.BuildSteps, previews))
                     throw new StartCheckException("build_belt_rejected", "DSP rejected or changed the exact prepared belt path at commit.");
                 if (!SourceCoverMatches(sourceCover, action.Plan.BuildSteps[0].SourceBeltAnchor))
@@ -1565,7 +1567,7 @@ internal sealed partial class NormalGameActionCoordinator
             create = () =>
             {
                 if (StructuredEmptySourcePrecreateBlocker(action.Plan) is { } sourceBlocker)
-                    throw new InvalidOperationException(sourceBlocker);
+                    throw new StartCheckException("belt_source_occupied", "The source is no longer empty for preconstruction.");
                 CreateWithBeltCoverProof(factory, tool, sourceCover, destinationCover, previews,
                     action.Plan.BuildSteps[0].SourceBeltAnchor, action.Plan.BuildSteps[action.Plan.BuildSteps.Count - 1].DestinationBeltAnchor);
             };
@@ -2274,6 +2276,16 @@ internal sealed partial class NormalGameActionCoordinator
         {
             return GameCallResult<PreparedNormalAction>.Failed(common.Error);
         }
+
+        if (!SplitterPriorityPolicy.ValidRequest(request))
+            return InvalidPlan("Use splitter-priority with both physical slots (-1 clears), an optional filter and stack.stateHash.");
+        if (request.Mode == BuildingConfigurationModes.SplitterPriority)
+            return PrepareSplitterPriority(requestedSessionId!, request, common.Session!);
+
+        if (TerrainFoundationPolicy.ValidateRequest(request) is { } terrainError)
+            return InvalidPlan(terrainError);
+        if (request.Mode == BuildingConfigurationModes.TerrainFoundation)
+            return PrepareTerrainFoundation(requestedSessionId!, request, common.Session!);
 
         if (request.DysonSwarmOrbit is not null && request.Mode != BuildingConfigurationModes.DysonSwarmOrbit)
             return InvalidPlan("Swarm orbit parameters require dyson-swarm-orbit mode.");

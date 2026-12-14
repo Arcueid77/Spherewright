@@ -340,10 +340,10 @@ internal sealed partial class NormalGameActionCoordinator
     private void ExecuteSaveOnMainThread(ActionRecord action)
     {
         var preservationBlocker = SavePreservationBlocker(action.Plan, action);
-        if (preservationBlocker is not null) throw new InvalidOperationException(preservationBlocker.Message);
+        if (preservationBlocker is not null) throw new StartCheckException("save_preservation", "The original pause or preservation conditions changed before saving.");
         if (!_sessions.TrySaveOwnedWorldNowOnMainThread(out var error, action.Plan.SavePreservation))
         {
-            throw new InvalidOperationException(error ?? "DSP's normal save API did not confirm success.");
+            throw new StartCheckException("save_confirmation", "DSP did not confirm a normal save. Inspect the original receipt and recovery state.");
         }
 
         var session = _sessions.CaptureOnMainThread();

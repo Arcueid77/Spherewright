@@ -56,7 +56,7 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void ApplyMinimalDysonTargetOnMainThread(NormalActionPlanPayload plan)
     {
-        if(RevalidateMinimalDysonTargetOnMainThread(plan) is { } error)throw new InvalidOperationException(error.Message);
+        if(RevalidateMinimalDysonTargetOnMainThread(plan) is { } error)throw new StartCheckException("dyson_target_binding", "The prepared receiving node failed the final native state check.");
         var layer=plan.MinimalTargetLayer!;var target=plan.MinimalTarget!;
         var pos=new Vector3(target.Radius,0f,0f);
         // This is the same ordinary business operation as the Native node
