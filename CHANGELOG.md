@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.6.2 — Maintenance
+
+- Approve or revoke an unverified DSP trial for one exact version through the Agent. Keep separate save directories and use new worlds or copies.
+- Added clearer action failures, navigation checks, larger owned saves, live warehouse filters, pump removal, production and fluid transfers, ground pickup and queued research removal.
+- Added splitter priorities, opt-in single-tile vein burial, compact factory queries, production windows, site previews and bounded construction waits. [Release notes](docs/release-notes/v0.6.2.md)
+
 ## 0.6.1 — Maintenance
 
 - Fixed upgrade diagnostics, native assembler timing, and upgrade quarantine reconciliation.

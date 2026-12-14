@@ -4,7 +4,7 @@
 
 ## Choose a version and layout
 
-For Windows x64 on DSP `0.10.35.29151` and BepInEx `5.4.17.0`, get the matching manual ZIP, Thunderstore-layout ZIP and checksums from the [v0.6.1 release](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.1). See the [maintenance notes](release-notes/v0.6.1.md) for the source and qualification scope.
+For Windows x64 on DSP `0.10.35.29151` and BepInEx `5.4.17.0`, get the matching manual ZIP, Thunderstore-layout ZIP and checksums from the [v0.6.2 release](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2). See the [maintenance notes](release-notes/v0.6.2.md) for the source and qualification scope.
 
 Choose a version from the [official Releases](https://github.com/Arcueid77/Spherewright/releases) or a reviewed local archive. The package manifest identifies that build's version, source commit and payload hashes; use the matching checksum record. Historical production-acceptance source `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` and its original ZIP hashes are recorded in [validation](validation/v0.4.0.md). The separate 2026-10-17 package-callability source is `e018b7f45c70f5fe029418cad987af794b5cb9bf`; those historical packages retain their own source identity.
 

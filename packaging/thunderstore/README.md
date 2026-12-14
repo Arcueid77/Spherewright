@@ -10,6 +10,8 @@ Spherewright connects an external Agent to **Dyson Sphere Program** through MCP.
 
 Supported native version is DSP `0.10.35.29151` with BepInEx `5.4.17`. The exact source commit and every payload hash are recorded in `spherewright-manifest.json`. Install the Plugin and MCP from one build.
 
+A newer, unverified DSP version requires explicit approval in the Agent conversation for that exact build. Use an isolated game and save directory with a new world or copies. You can revoke approval at any time.
+
 - Observe production, power, logistics, research and exploration-visible star systems. Plan finite routes and factories with explicit materials, energy and return reserves.
 - Perform bounded ordinary interstellar travel, Native warper supply, local construction, station configuration and logistics observation through fresh prepare/commit actions.
 - Inspect and configure the first-sail/carrier-rocket chain, including real flight, swarm and minimum receiving-node observations.
@@ -35,7 +37,7 @@ A new owned world uses the normal peaceful, non-sandbox1× flow. Importing a pla
 
 Every write requires its fresh applicable Native plan. Keep the original accepted action ID and reconcile its terminal result before issuing dependent work. Materials, research, power, drones, game time and return reserves remain ordinary gameplay constraints. Historical failures and unknowns retain their original receipts.
 
-[Installation](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-installation.md) · [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-notes/v0.6.1.md) · [Releases](https://github.com/Arcueid77/Spherewright/releases) · [Source and issues](https://github.com/Arcueid77/Spherewright). MIT licensed.
+[Installation](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-installation.md) · [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md) · [Releases](https://github.com/Arcueid77/Spherewright/releases) · [Source and issues](https://github.com/Arcueid77/Spherewright). MIT licensed.
 
 ## 中文
 
@@ -44,6 +46,8 @@ Spherewright 通过 MCP 将外部 Agent 接入**《戴森球计划》**。此 Wi
 ### 版本与能力
 
 支持 DSP `0.10.35.29151` 和 BepInEx `5.4.17`。准确源码提交及各程序文件校验值记录在 `spherewright-manifest.json`，Plugin 与 MCP 须来自同一构建。
+
+未验证的新版 DSP 需要在 Agent 对话中单独批准本次检测到的精确版本，可随时撤销。请使用独立的游戏目录和存档目录，只用新档或副本。
 
 - 观察生产、供电、物流、科研及原生探索可见恒星，按明确物料、能源及返航储备规划有限航线和工厂。
 - 通过新鲜 prepare/commit 执行有限正常跨星航行、原生翘曲器补给、当地施工、物流站配置及运输观察。
@@ -70,4 +74,4 @@ Spherewright 通过 MCP 将外部 Agent 接入**《戴森球计划》**。此 Wi
 
 每笔写入使用新鲜、适用的原生方案。保留原接受动作 ID，先核销其终态，再执行依赖步骤。物料、科研、电力、无人机、游戏时间及返航储备均沿正常玩法约束。历史失败和 unknown 保留原回执。
 
-[安装](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-installation.zh-CN.md) · [发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-notes/v0.6.1.zh-CN.md) · [发行下载](https://github.com/Arcueid77/Spherewright/releases) · [源码与反馈](https://github.com/Arcueid77/Spherewright)。MIT 许可。
+[安装](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-installation.zh-CN.md) · [发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.zh-CN.md) · [发行下载](https://github.com/Arcueid77/Spherewright/releases) · [源码与反馈](https://github.com/Arcueid77/Spherewright)。MIT 许可。

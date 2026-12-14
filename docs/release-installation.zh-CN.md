@@ -4,7 +4,7 @@
 
 ## 选择版本与包布局
 
-Windows x64 上使用 DSP `0.10.35.29151` 和 BepInEx `5.4.17.0` 时，可从 [v0.6.1 发行页](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.1)取得相同版本的手动包、Thunderstore 布局包和校验和。验证范围见[维护版说明](release-notes/v0.6.1.zh-CN.md)。
+Windows x64 上使用 DSP `0.10.35.29151` 和 BepInEx `5.4.17.0` 时，可从 [v0.6.2 发行页](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)取得相同版本的手动包、Thunderstore 布局包和校验和。验证范围见[维护版说明](release-notes/v0.6.2.zh-CN.md)。
 
 从[官方发行](https://github.com/Arcueid77/Spherewright/releases)或已审核本地包选择版本。包清单记录该构建的版本、源码提交与 payload hash，并应使用配套校验和记录。历史生产验收源码 `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` 及其原 ZIP hash 见[验收](validation/v0.4.0.zh-CN.md)。另行记录的 2026-10-17 包调用验收源码为 `e018b7f45c70f5fe029418cad987af794b5cb9bf`；这些历史包保留各自源码身份。
 
