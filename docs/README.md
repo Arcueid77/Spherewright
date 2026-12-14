@@ -34,7 +34,7 @@ Maintained guides have equivalent English and Simplified Chinese editions. Open 
 - [Documentation maintenance](documentation-audit.md) / [中文](documentation-audit.zh-CN.md): the dated 2026-10-16 review and its verification boundary.
 - [Store package template](../packaging/thunderstore/README.md) and [historical package notes](../packaging/thunderstore/changelog/0.3.3.md) are inline bilingual.
 
-The latest formal release is `v0.6.0`, built from `78274df5e93ca912a2d4b6670f7eb707d3562e94`. The manifest records archive checksums and the build used for live validation. [GitHub Release](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0)
+The latest formal release is [v0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2), built from `f342fb87011e8db2134424ac5cf97d1f1477285c`. [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md) · [Checksums](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/SHA256SUMS.txt)
 
 ## Native research
 

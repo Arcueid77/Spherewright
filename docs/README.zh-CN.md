@@ -34,7 +34,7 @@
 - [文档维护](documentation-audit.md) / [中文](documentation-audit.zh-CN.md)：2026-10-16 的定期审查及其核验边界。
 - [商店包模板](../packaging/thunderstore/README.md)及[历史包说明](../packaging/thunderstore/changelog/0.3.3.md)为页内双语。
 
-最新正式版本为 `v0.6.0`，打包源码 `78274df5e93ca912a2d4b6670f7eb707d3562e94`。发行清单记录包体校验值和实机验收所用的构建。[GitHub 发行](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0)
+最新正式版本为 [v0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)，打包源码 `f342fb87011e8db2134424ac5cf97d1f1477285c`。[发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.zh-CN.md) · [校验和](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/SHA256SUMS.txt)
 
 ## 原生研究
 

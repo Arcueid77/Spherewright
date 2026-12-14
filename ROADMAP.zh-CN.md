@@ -10,7 +10,7 @@
 
 | 项目 | 当前基线 | 剩余工作 / 边界 |
 | --- | --- | --- |
-| 最新正式版本 | [0.6.0 Ascension](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0)，源码 `78274df5e93ca912a2d4b6670f7eb707d3562e94`，DSP `0.10.35.29151`、BepInEx `5.4.17.0` | GitHub 提供手动包，[Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/) 已上架 0.6.0 |
+| 最新正式版本 | [0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)，源码 `f342fb87011e8db2134424ac5cf97d1f1477285c`，DSP `0.10.35.29151`、BepInEx `5.4.17.0` | GitHub 提供手动包和 Thunderstore 布局包 |
 | Voyager 基线 | 原三项条款已在各自源码范围内验收，同源交审双包保留于 Lab | 保留既有证据，不重放原验收门制造进度 |
 | 首帆/首枚运载火箭扩展 | 2026-11-06 在选定实装/交审源码 `d3b7ac897bb44d62c8a7ed54c51a55ff2b8de7b0` 记录有界实机验收 | 通用戴森结构设计和持续发射网络仍归 0.6；后续每个源码单独验证 |
 | Ascension 实机结果 | 冷恢复保留了已完成的 150 个结构点与 224 个壳面单元。同一接收站在日照采样窗口内持续测得正功率。 | 实机版本 `e221b263`。[采样条件及实测范围](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md) |

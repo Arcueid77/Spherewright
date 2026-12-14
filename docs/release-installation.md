@@ -6,13 +6,13 @@
 
 If you opened this guide inside an extracted Windows manual package, use the version, source commit and compatibility fields in that package's `manifest.json`. Verify the ZIP against its matching SHA-256 record and run the included `install.ps1`.
 
-For a direct Windows x64 installation, use [Spherewright v0.6.0 (Ascension)](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0). It supports DSP `0.10.35.29151` and BepInEx `5.4.17`.
+For a direct Windows x64 installation, use [Spherewright v0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2). It supports DSP `0.10.35.29151` and BepInEx `5.4.17`.
 
-- [Download the v0.6.0 Windows x64 manual ZIP](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.0/Spherewright-0.6.0-win-x64.zip), then follow the manual package steps below.
-- [Download the v0.6.0 checksums](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.0/SHA256SUMS.txt). Verify the ZIP against the SHA-256 from the same release. Do not mix packages, checksums, Plugin or MCP across versions.
-- For a managed installation, select `Arcueid_77-Spherewright` version `0.6.0` in Thunderstore Mod Manager or r2modman. The same layout is also offered as a GitHub release asset. [Thunderstore package](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/) · [GitHub layout ZIP](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.0/Spherewright-0.6.0-thunderstore.zip)
+- [Download the v0.6.2 Windows x64 manual ZIP](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/Spherewright-0.6.2-win-x64.zip), then follow the manual package steps below.
+- [Download the v0.6.2 checksums](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/SHA256SUMS.txt). Verify the ZIP against the SHA-256 from the same release. Do not mix packages, checksums, Plugin or MCP across versions.
+- Get the [v0.6.2 Thunderstore layout](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/Spherewright-0.6.2-thunderstore.zip) on GitHub. When installing through a mod manager, check the available version on [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/).
 
-The download section of `INSTALL.md` and its Chinese companion inside the original 0.6.0 manual ZIP still describes GitHub 0.4.0 and Thunderstore 0.3.3. Use the 0.6.0 downloads and checksums above for this archive.
+For the trial approval steps and safety limits, see [Try an unverified DSP update](#try-an-unverified-dsp-update) and the [v0.6.2 release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md).
 
 Both layouts provide the same gameplay and MCP capabilities.
 
@@ -112,9 +112,11 @@ Back up the protected Journal together with ticket replicas. Missing, truncated,
 - Installation transaction-crash recovery, another computer, broad third-party Mods, Dark Fog/combat and multiplayer/Nebula are not validated. A startup guard cannot stop an older Plugin already loaded in memory.
 - Report exact Spherewright/DSP/BepInEx versions, the structured error and sanitized evidence. Never publish Saves, save names, tokens, runtime descriptors or private paths.
 
-See the [v0.6.0 release notes](release-notes/v0.6.0.md) and [publication and verification scope](https://github.com/Arcueid77/Spherewright-Lab/blob/c012e723d75c35e1d72d82f3bb5f286926259945/releases/v0.6.0/publication-2026-11-21.md).
-
 ## Historical installation and live acceptance records
+
+The download section of `INSTALL.md` and its Chinese companion inside the original 0.6.0 manual ZIP still describes GitHub 0.4.0 and Thunderstore 0.3.3. For that archive, use the original [v0.6.0 downloads and checksums](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0).
+
+See the [v0.6.0 release notes](release-notes/v0.6.0.md) and [publication and verification scope](https://github.com/Arcueid77/Spherewright-Lab/blob/c012e723d75c35e1d72d82f3bb5f286926259945/releases/v0.6.0/publication-2026-11-21.md).
 
 Choose a version from the [official Releases](https://github.com/Arcueid77/Spherewright/releases) or a reviewed local archive. The package manifest identifies that build's version, source commit and payload hashes; use the matching checksum record. Historical production-acceptance source `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` and its original ZIP hashes are recorded in [validation](validation/v0.4.0.md). The separate 2026-10-17 package-callability source is `e018b7f45c70f5fe029418cad987af794b5cb9bf`; those historical packages retain their own source identity.
 

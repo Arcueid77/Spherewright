@@ -10,7 +10,7 @@ Plugin, MCP, Contracts and Bridge.Core form one version-coupled monorepo. [Spher
 
 | Item | Current state |
 | --- | --- |
-| Latest formal release | [`v0.6.0`](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0), published 2026-11-21 from `78274df5e93ca912a2d4b6670f7eb707d3562e94` for DSP `0.10.35.29151` and BepInEx `5.4.17.0` |
+| Latest formal release | [`v0.6.2`](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2), published 2026-12-14 from `f342fb87011e8db2134424ac5cf97d1f1477285c` for DSP `0.10.35.29151` and BepInEx `5.4.17.0` |
 | 0.6 Ascension | In one peaceful 1× save, an Agent completed a shell through normal production and launches. All 150 structure points and 224 cells survived a cold reload, and the same receiver produced power during the sampled daylight intervals. [Live acceptance](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md) |
 | Voyager baseline | All three original clauses are accepted within their recorded source scopes; the same-source review pair is retained in Lab |
 | First-sail/carrier-rocket extension | Bounded live acceptance recorded 2026-11-06: local off-world manufacture, four sails launched into the swarm, one carrier rocket arrival with one added Native structure point, auxiliary delivery and normal save/cold continuation |
@@ -18,9 +18,11 @@ Plugin, MCP, Contracts and Bridge.Core form one version-coupled monorepo. [Spher
 | Stacking implementation source | `19cd5eb505ffd30f4832f3bfbf0ced9ddad4a889`, with9 models/19 directed pairs, warehouse-layer filters and real piler aggregation. Both implementation layouts passed cold continuation with47 members and the complete backpack preserved |
 | 0.5 publication | GitHub tag and six release assets are published and downloaded-byte-verified. The release source adds eight Markdown files to the live-accepted implementation. Thunderstore publicly lists0.5.0 on2026-11-11 |
 
-For a direct Windows installation, download the manual ZIP and its checksum. For Thunderstore Mod Manager or r2modman, select `Arcueid_77-Spherewright` 0.6.0. [GitHub downloads](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
+For Windows, get the manual ZIP and matching SHA-256 from [GitHub v0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2). Both the manual and Thunderstore layouts are available there. [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md) · [Thunderstore listing](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
 
-The release manifest identifies the archived source and the build used for live validation. [Product status](docs/project-status.md) · [Roadmap](ROADMAP.md) · [Ascension live record](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md)
+For a newer DSP build, [approve a trial in chat](docs/release-installation.md#try-an-unverified-dsp-update) for that exact version only. Use separate game and save directories with a new world or copies.
+
+[Product status](docs/project-status.md) · [Roadmap](ROADMAP.md) · [Ascension live record](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md)
 
 ## Capabilities and boundaries
 

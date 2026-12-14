@@ -10,6 +10,14 @@
 - Open protected owned saves from the exact Native source. The Home recovery path after an explicit owner discard binds the latest current-version primary and the disclosed progress boundary.
 - Verify manual and Thunderstore package manifests, install both components transactionally from the manual package, and compare public MCP and Contracts interfaces from exact archives.
 
+## 0.6.2 — Maintenance (2026-12-14)
+
+- Approve or revoke a trial for one detected DSP version. Added factory diagnostics, guarded transfers, site previews, navigation recovery options and larger owned saves. [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md)
+
+## 0.6.1 — Maintenance
+
+- Improved upgrade verification, blueprint persistence and warehouse capacity changes during deliveries. [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.1/docs/release-notes/v0.6.1.md)
+
 ## 0.6.0 — Ascension (2026-11-21)
 
 - Start the main-menu readback wait after the normal save and native exit call, allowing slow menu transitions and accepting an actually verified menu on a delayed poll.

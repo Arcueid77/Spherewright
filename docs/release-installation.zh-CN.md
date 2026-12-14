@@ -6,13 +6,13 @@
 
 若本指南来自已解压的 Windows 手动包，以同目录 `manifest.json` 记载的版本、源码提交和兼容信息为准。用对应的 SHA-256 核对 ZIP，再运行包内 `install.ps1`。
 
-Windows x64 直接安装推荐 [Spherewright v0.6.0（Ascension）](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0)，支持 DSP `0.10.35.29151` 和 BepInEx `5.4.17`。
+Windows x64 直接安装推荐 [Spherewright v0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)，支持 DSP `0.10.35.29151` 和 BepInEx `5.4.17`。
 
-- [下载 v0.6.0 Windows x64 手动安装包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.0/Spherewright-0.6.0-win-x64.zip)，然后按下方「手动包」安装。
-- [下载 v0.6.0 校验和](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.0/SHA256SUMS.txt)。请用同一版本发行页上的 SHA-256 核对 ZIP；不要混用不同版本的安装包、校验和、Plugin 或 MCP。
-- 使用 Thunderstore Mod Manager 或 r2modman 时，选择 `Arcueid_77-Spherewright` 的 `0.6.0` 版本。GitHub 发行页也提供这种布局的压缩包。[Thunderstore 商店](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/) · [GitHub 布局包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.0/Spherewright-0.6.0-thunderstore.zip)
+- [下载 v0.6.2 Windows x64 手动安装包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/Spherewright-0.6.2-win-x64.zip)，然后按下方「手动包」安装。
+- [下载 v0.6.2 校验和](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/SHA256SUMS.txt)。请用同一版本发行页上的 SHA-256 核对 ZIP。不要混用不同版本的安装包、校验和、Plugin 或 MCP。
+- GitHub 提供 [v0.6.2 Thunderstore 布局包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/Spherewright-0.6.2-thunderstore.zip)。使用 Mod 管理器安装时，请核对 [Thunderstore 商店](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)提供的版本。
 
-原版 0.6.0 手动 ZIP 内的 `INSTALL.md` 及中文安装指南沿用了旧下载说明，列的是 GitHub 0.4.0 和 Thunderstore 0.3.3。安装这个包时请使用上面的 0.6.0 下载链接和校验和。
+新版 DSP 的批准方法和安全限制见[手动批准新版 DSP 试跑](#手动批准新版-dsp-试跑)和 [v0.6.2 发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.zh-CN.md)。
 
 两种布局提供相同的游戏和 MCP 能力。
 
@@ -112,9 +112,11 @@ Spherewright 默认仅观察。仅在确实准备授权结构化动作时设置 
 - 安装事务崩溃恢复、另一台计算机、广泛第三方 Mod、黑雾战斗及多人/Nebula 尚未验证。启动门不能阻止旧 Plugin 已经驻留内存。
 - 报告准确 Spherewright/DSP/BepInEx 版本、结构化错误及脱敏证据，不发布 Save、存档名、token、运行时描述文件或私有路径。
 
-另见 [v0.6.0 发行说明](release-notes/v0.6.0.zh-CN.md)及[发布和验收范围](https://github.com/Arcueid77/Spherewright-Lab/blob/c012e723d75c35e1d72d82f3bb5f286926259945/releases/v0.6.0/publication-2026-11-21.md)。
-
 ## 历史安装与实机验收记录
+
+原版 0.6.0 手动 ZIP 内的 `INSTALL.md` 及中文安装指南沿用了旧下载说明，列的是 GitHub 0.4.0 和 Thunderstore 0.3.3。安装该版本时请使用原始 [v0.6.0 下载链接和校验和](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0)。
+
+另见 [v0.6.0 发行说明](release-notes/v0.6.0.zh-CN.md)及[发布和验收范围](https://github.com/Arcueid77/Spherewright-Lab/blob/c012e723d75c35e1d72d82f3bb5f286926259945/releases/v0.6.0/publication-2026-11-21.md)。
 
 从[官方发行](https://github.com/Arcueid77/Spherewright/releases)或已审核本地包选择版本。包清单记录该构建的版本、源码提交与 payload hash，并应使用配套校验和记录。历史生产验收源码 `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` 及其原 ZIP hash 见[验收](validation/v0.4.0.zh-CN.md)。另行记录的 2026-10-17 包调用验收源码为 `e018b7f45c70f5fe029418cad987af794b5cb9bf`；这些历史包保留各自源码身份。
 

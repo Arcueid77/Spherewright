@@ -4,6 +4,10 @@
 
 ## 正式版本
 
+**[Spherewright 0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)** 于 2026-12-14 发布，源码 `f342fb87`，支持 Windows x64、DSP `0.10.35.29151` 和 BepInEx `5.4.17.0`。两个包均返回 77 个 MCP 工具和 1 份指南，六个发行附件下载后的哈希均与本地一致。DSP `0.10.35.29659` 仍需手动批准试跑。[安装指南](release-installation.zh-CN.md) · [验证范围](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.zh-CN.md)
+
+## 0.6.0 Ascension
+
 **Spherewright 0.6.0（Ascension）** 于 2026-11-21 发布，支持 Windows x64、DSP `0.10.35.29151` 和 BepInEx `5.4.17`。可手动安装，也可通过 Mod 管理器安装。[安装指南](release-installation.zh-CN.md) · [GitHub](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
 
 | 证据 | 结果 |

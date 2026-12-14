@@ -10,7 +10,7 @@ The release baseline was reviewed on 2026-11-22. This roadmap defines the versio
 
 | Item | Current baseline | Remaining work / boundary |
 | --- | --- | --- |
-| Latest formal release | [0.6.0 Ascension](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0), source `78274df5e93ca912a2d4b6670f7eb707d3562e94`, DSP `0.10.35.29151` and BepInEx `5.4.17.0` | Manual ZIP on GitHub and version 0.6.0 on [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/) |
+| Latest formal release | [0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2), source `f342fb87011e8db2134424ac5cf97d1f1477285c`, DSP `0.10.35.29151` and BepInEx `5.4.17.0` | Manual and Thunderstore-layout ZIPs on GitHub |
 | Voyager baseline | All three original clauses are accepted within their recorded source scopes; the same-source review pair is retained in Lab | Preserve accepted evidence; do not replay the original gates to manufacture progress |
 | First-sail/carrier-rocket extension | Bounded live acceptance recorded 2026-11-06 on selected runtime/review source `d3b7ac897bb44d62c8a7ed54c51a55ff2b8de7b0` | General Dyson structural design and sustained launch networks remain in 0.6; each later source requires separate qualification |
 | Ascension live result | A completed design with 150 structure points and 224 cells survived cold recovery. The same receiver produced power in the measured daylight intervals. | Live build `e221b263`. [Sampling conditions and remaining coverage](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md) |

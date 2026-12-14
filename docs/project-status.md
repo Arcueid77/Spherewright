@@ -4,6 +4,10 @@
 
 ## Published release
 
+**[Spherewright 0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)** was released on 2026-12-14 from `f342fb87` for Windows x64, DSP `0.10.35.29151` and BepInEx `5.4.17.0`. Both archives exposed 77 MCP tools and one playbook. All six downloads matched their local hashes. DSP `0.10.35.29659` remains an opt-in trial. [Installation](release-installation.md) · [Validation scope](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md)
+
+## 0.6.0 Ascension
+
 **Spherewright 0.6.0 (Ascension)** was released on 2026-11-21 for Windows x64, DSP `0.10.35.29151` and BepInEx `5.4.17`. Direct installation and mod-manager installation are both available. [Install](release-installation.md) · [GitHub](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
 
 | Evidence | Result |
