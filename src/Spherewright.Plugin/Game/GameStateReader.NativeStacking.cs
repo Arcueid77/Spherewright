@@ -150,6 +150,20 @@ internal sealed partial class GameStateReader
                 fields.Add(device?.TechId);
                 fields.Add(device?.InputEnabled);
                 fields.Add(device?.OutputEnabled);
+                if (device?.SplitterId is int splitterId)
+                {
+                    // Ignore ordinary round-robin rotation. Physical slots, directions and
+                    // the two priority identities must remain stable during a delivery.
+                    fields.Add("splitter-slots-v1");
+                    fields.Add(splitterId);
+                    fields.Add(device.InputPrioritySlot);
+                    fields.Add(device.OutputPrioritySlot);
+                    foreach (var belt in device.NativeBeltIds!)
+                    {
+                        fields.Add(belt);
+                        fields.Add(belt > 0 && device.NativeInputBeltIds!.Contains(belt));
+                    }
+                }
                 fields.Add(device?.InputPriority);
                 fields.Add(device?.OutputPriority);
                 fields.Add(device?.OutputFilterItemId);
@@ -246,14 +260,19 @@ internal sealed partial class GameStateReader
             if (entity.splitterId >= factory.cargoTraffic.splitterCursor || entity.splitterId >= pool.Length
                 || pool[entity.splitterId].id != entity.splitterId || pool[entity.splitterId].entityId != entity.id)
                 throw new InvalidOperationException("stack_splitter_component_unavailable");
+            var physical = new[] { pool[entity.splitterId].beltA, pool[entity.splitterId].beltB,
+                pool[entity.splitterId].beltC, pool[entity.splitterId].beltD };
             var splitter = pool[entity.splitterId];
             return new NativeStackDeviceState
             {
                 NextComponentId = splitter.topId, PreviousComponentId = splitter.bottomId,
+                SplitterId = splitter.id,
+                InputPrioritySlot = splitter.inPriority ? Array.IndexOf(physical, splitter.input0) : -1,
+                OutputPrioritySlot = splitter.outPriority ? Array.IndexOf(physical, splitter.output0) : -1,
                 InputPriority = splitter.inPriority, OutputPriority = splitter.outPriority,
                 OutputFilterItemId = splitter.outFilter, OutputFilterPreset = splitter.outFilterPreset,
                 PrioritySlotPresets = splitter.prioritySlotPresets,
-                NativeBeltIds = new() { splitter.beltA, splitter.beltB, splitter.beltC, splitter.beltD },
+                NativeBeltIds = physical.ToList(),
                 NativeInputBeltIds = new() { splitter.input0, splitter.input1, splitter.input2, splitter.input3 },
                 NativeOutputBeltIds = new() { splitter.output0, splitter.output1, splitter.output2, splitter.output3 },
             };

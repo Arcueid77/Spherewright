@@ -6,13 +6,17 @@ namespace Spherewright.Bridge.Core.Safety;
 
 public static class HandTransferPolicy
 {
-    public static bool Supports(string direction) => direction is TransferDirections.GroundToPlayer
+    public static bool Supports(string direction) => direction is TransferDirections.GroundToPlayer or TransferDirections.PlayerToGround
         or TransferDirections.PlayerToTank or TransferDirections.TankToPlayer;
 
     public static bool Matches(PreparedNormalAction? p, string direction, int selector, int item, int count, string sourceHash)
         => p is { Prepared: true, ActionKind: NormalActionKinds.Transfer, HandTransfer: { } hand }
         && !string.IsNullOrEmpty(p.PlanToken) && !string.IsNullOrEmpty(p.ExpectedStateHash)
-        && Supports(direction) && hand.Direction == direction && hand.Selector == selector && selector > 0
+        && Supports(direction) && hand.Direction == direction && hand.Selector == selector
+        && (direction == TransferDirections.PlayerToGround
+            ? selector == 0 && item != 1099 && count <= 100 && hand.PackageGrid is >= 0
+                && hand.TargetCountBefore == 0 && hand.TargetIncBefore == 0
+            : selector > 0)
         && item > 0 && hand.ItemId == item && count > 0 && count == hand.Count
         && hand.Inc >= 0 && hand.Inc <= count * 10L && !string.IsNullOrEmpty(sourceHash) && hand.SourceHash == sourceHash
         && (direction != TransferDirections.GroundToPlayer || hand.TargetCountBefore == count && hand.TargetIncBefore == hand.Inc)
@@ -56,7 +60,7 @@ public static class HandTransferPolicy
         IReadOnlyDictionary<int, (int Count, int Inc)> before, IReadOnlyDictionary<int, (int Count, int Inc)> after)
     {
         if (!Supports(p.Direction) || p.Count <= 0 || p.ItemId <= 0 || p.Inc < 0 || p.Inc > 10L * p.Count) return false;
-        var sign = p.Direction == TransferDirections.PlayerToTank ? -1 : 1;
+        var sign = p.Direction is TransferDirections.PlayerToTank or TransferDirections.PlayerToGround ? -1 : 1;
         foreach (var item in before.Keys.Union(after.Keys).Union(new[] { p.ItemId }))
         {
             before.TryGetValue(item, out var x);

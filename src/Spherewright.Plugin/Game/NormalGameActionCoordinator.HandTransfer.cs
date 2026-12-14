@@ -19,6 +19,7 @@ internal sealed partial class NormalGameActionCoordinator
         internal PlanetFactory Factory = null!;
         internal HandTransferPlan Plan = null!;
         internal GroundPickupOffer? Pickup;
+        internal TrashContainer? DropContainer;
         internal NativeStackSnapshot? Stack;
         internal UITankWindow? Window;
         internal Array? Tanks;
@@ -38,7 +39,7 @@ internal sealed partial class NormalGameActionCoordinator
         var player = GameMain.mainPlayer;
         var factory = GameMain.localPlanet?.factory;
         binding = new HandBinding();
-        if (!HandTransferPolicy.Supports(p.Direction) || p.Selector <= 0 || p.ItemId <= 0 || p.Count < 1
+        if (!HandTransferPolicy.Supports(p.Direction) || (p.Direction == TransferDirections.PlayerToGround ? p.Selector != 0 : p.Selector <= 0) || p.ItemId <= 0 || p.Count < 1
             || LDB.items.Select(p.ItemId) is not { StackSize: > 0 } item || player?.mecha is null
             || !player.isAlive || player.planetId != planet || factory is null || !ReferenceEquals(player.factory, factory)
             || player.package is not { size: > 0 and <= 4096, grids: { } grids } bag || bag.size > grids.Length
@@ -51,6 +52,19 @@ internal sealed partial class NormalGameActionCoordinator
 
         binding = new HandBinding { Player = player, Factory = factory, Package = bag, Plan = p };
         using var copy = new StorageCopy(bag);
+        if (p.Direction == TransferDirections.PlayerToGround)
+        {
+            if (p.ItemId == 1099 || p.Count > Math.Min(100, item.StackSize) || !NativeNavigationGroundedStop(player)
+                || !BuildUiIsIdle(player) || !LocalRawMovementInputIdle() || player.controller?.actionPick is not
+                    { canPick: true, picking: false, pickFilters: { } filters }
+                || filters.TryGetValue(p.ItemId, out var allowed) && allowed == 0
+                || GameMain.data.trashSystem?.container is not { } container || !DropSlot(container, out _))
+                return "Dropping requires an idle grounded player, one eligible stack and a known free native pile slot.";
+            NativeCompatibility.RequireMethod(typeof(Player), "SetHandItems", false, typeof(void), typeof(int), typeof(int), typeof(int));
+            NativeCompatibility.RequireMethod(typeof(Player), "ThrowHandItems", false, typeof(void));
+            binding.DropContainer = container;
+            return ProjectHandDebit(copy.Value, bag, p);
+        }
         if (p.Direction == TransferDirections.GroundToPlayer)
         {
             NativeCompatibility.RequireMethod(typeof(TrashSystem), "RemoveTrash", false, typeof(void), typeof(int));
@@ -93,16 +107,7 @@ internal sealed partial class NormalGameActionCoordinator
             {
                 if (!HandTransferPolicy.CanDeposit(device.FluidId!.Value, p.TargetCountBefore, device.FluidCapacity!.Value, p.ItemId, p.Count))
                     return "Insufficient space or a different fluid in this tank.";
-                var grid = Array.FindIndex(grids, 0, bag.size, cell => cell.itemId == p.ItemId && cell.count >= p.Count);
-                if (grid < 0) return "The entire deposit must fit in one source grid.";
-                var id = p.ItemId;
-                var count = p.Count;
-                copy.Value.TakeItemFromGrid(grid, ref id, ref count, out var inc);
-                if (id != p.ItemId || count != p.Count || inc < 0 || inc > 10 * count)
-                    return "The projected native hand debit is ambiguous.";
-                p.PackageGrid = grid;
-                p.Inc = inc;
-                return null;
+                return ProjectHandDebit(copy.Value, bag, p);
             }
             if (device.FluidId != p.ItemId || HandTransferPolicy.WithdrawalInc(p.TargetCountBefore, p.TargetIncBefore, p.Count) is not int points)
                 return "Native withdrawal needs matching stock and an even count unless emptying the tank.";
@@ -112,12 +117,41 @@ internal sealed partial class NormalGameActionCoordinator
             ? null : "Free package space for the complete transfer, including all proliferator points.";
     }
 
+    private static string? ProjectHandDebit(StorageComponent copy, StorageComponent bag, HandTransferPlan p)
+    {
+        var grid = Array.FindIndex(bag.grids, 0, bag.size, cell => cell.itemId == p.ItemId && cell.count >= p.Count);
+        if (grid < 0) return "The entire transfer must fit in one source grid.";
+        var id = p.ItemId;
+        var count = p.Count;
+        copy.TakeItemFromGrid(grid, ref id, ref count, out var inc);
+        if (id != p.ItemId || count != p.Count || inc < 0 || inc > 10 * count)
+            return "The projected native hand debit is ambiguous.";
+        p.PackageGrid = grid;
+        p.Inc = inc;
+        return null;
+    }
+
+    private static bool DropSlot(TrashContainer c, out int slot)
+    {
+        slot = -1;
+        if (c.trashObjPool is null || c.trashDataPool is null || c.trashRecycle is null
+            || c.trashCursor < 0 || c.trashCursor > c.trashObjPool.Length || c.trashCursor > c.trashDataPool.Length
+            || c.trashRecycleCursor < 0 || c.trashRecycleCursor > c.trashCursor || c.trashRecycleCursor > c.trashRecycle.Length)
+            return false;
+        slot = c.trashRecycleCursor == 0 ? c.trashCursor : c.trashRecycle[c.trashRecycleCursor - 1];
+        return slot >= 0 && slot < c.trashObjPool.Length && slot < c.trashDataPool.Length
+            && (c.trashRecycleCursor == 0 || slot < c.trashCursor)
+            && c.trashObjPool[slot].item == 0 && c.trashObjPool[slot].count == 0;
+    }
+
     private GameCallResult<PreparedNormalAction> PrepareHandTransfer(string? session, PrepareTransferRequest r)
     {
         var common = ValidatePrepareCommon(session, r.PlanetId, r.StateHashVersion);
         if (common.Error is not null) return GameCallResult<PreparedNormalAction>.Failed(common.Error);
         var state = _reader.GetPlayerStateOnMainThread(session, new LocalPlanetRequest { PlanetId = r.PlanetId });
         if (state.Value is null || state.Value.StateHash != r.ExpectedPlayerStateHash) return StalePlan("Inspect the full player state again.");
+        if (r.Direction == TransferDirections.PlayerToGround && r.ExpectedStorageStateHash != state.Value.StateHash)
+            return InvalidPlan("Use the full player stateHash in both fields for an explicit drop.");
         var p = new HandTransferPlan { Direction = r.Direction, Selector = r.StorageEntityId, ItemId = r.ItemId,
             Count = r.Count, SourceHash = r.ExpectedStorageStateHash };
         _reader.PickupOffers.TryGetValue(p.Selector, out var offer);
@@ -133,7 +167,7 @@ internal sealed partial class NormalGameActionCoordinator
         {
             prepared.HandTransfer = p;
             prepared.ItemBudget.Add(new() { Direction = p.Direction, ItemId = p.ItemId, Count = p.Count });
-            if (bound.Pickup is null) prepared.TargetObjectId = p.Selector;
+            if (bound.Stack is not null) prepared.TargetObjectId = p.Selector;
         }
         return result;
     }
@@ -147,6 +181,7 @@ internal sealed partial class NormalGameActionCoordinator
         var error = BindHand(plan.SessionId, plan.PlanetId, p, old.Pickup, out var current);
         return error is null && ReferenceEquals(current.Player, old.Player) && ReferenceEquals(current.Factory, old.Factory)
             && ReferenceEquals(current.Package, old.Package) && ReferenceEquals(current.Window, old.Window)
+            && ReferenceEquals(current.DropContainer, old.DropContainer)
             && ReferenceEquals(current.Tanks, old.Tanks) && current.Tank == old.Tank
             && current.Stack?.StateHash == old.Stack?.StateHash && PluginJson.Serialize(p) == PluginJson.Serialize(old.Plan)
             ? null : Stale(error ?? "The selected pile, tank, fluid, package or native window changed.");
@@ -159,7 +194,27 @@ internal sealed partial class NormalGameActionCoordinator
         var tick = GameMain.gameTick;
         var before = ProductionResetPackage(b.Package);
         var receipt = new HandTransferReadback { Transfer = p, CapturedAtGameTick = tick };
-        if (b.Pickup is { } pickup)
+        if (b.DropContainer is { } drop)
+        {
+            if (!ReferenceEquals(GameMain.data.trashSystem.container, drop) || !DropSlot(drop, out var slot)
+                || !EmptyHand(b.Player) || !NativeNavigationGroundedStop(b.Player))
+                throw new StartCheckException("drop_binding", "The player or free pile slot changed.");
+            var cursor = drop.trashCursor;
+            var recycled = drop.trashRecycleCursor;
+            b.Player.SetHandItems(p.ItemId, p.Count, p.PackageGrid!.Value);
+            if (b.Player.inhandItemId != p.ItemId || b.Player.inhandItemCount != p.Count || b.Player.inhandItemInc != p.Inc)
+                throw new StartCheckException("drop_debit", "The requested package debit could not be verified.");
+            b.Player.ThrowHandItems();
+            var pile = drop.trashObjPool[slot];
+            if (drop.trashCursor != cursor + (recycled == 0 ? 1 : 0)
+                || drop.trashRecycleCursor != Math.Max(0, recycled - 1)
+                || pile.item != p.ItemId || pile.count != p.Count || pile.inc != p.Inc || drop.trashDataPool[slot].life != 0)
+                throw new StartCheckException("drop_pile", "The native throw did not create exactly one matching pile.");
+            receipt.PileCreated = true;
+            receipt.TargetCountAfter = pile.count;
+            receipt.TargetIncAfter = pile.inc;
+        }
+        else if (b.Pickup is { } pickup)
         {
             var c = pickup.Container;
             var recycled = c.trashRecycleCursor;

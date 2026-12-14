@@ -432,8 +432,8 @@ internal sealed partial class NormalGameActionCoordinator
             var expectedDelta = GetCount(expectedRecovery, itemId);
             if (actualDelta != expectedDelta)
             {
-                throw new InvalidOperationException(
-                    $"Normal dismantle inventory recovery for item {itemId} was {actualDelta}, not the expected {expectedDelta}.");
+                throw new StartCheckException("dismantle_inventory",
+                    $"Dismantle recovery for item {itemId} was {actualDelta}, expected {expectedDelta}.");
             }
         }
 

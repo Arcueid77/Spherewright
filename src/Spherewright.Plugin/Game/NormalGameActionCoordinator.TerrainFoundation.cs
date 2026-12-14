@@ -21,6 +21,24 @@ internal sealed partial class NormalGameActionCoordinator
     private static readonly MethodInfo? CloneNativePlatform = typeof(object)
         .GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic);
 
+    // Accept only the two layouts for which the single-tile projection is understood.
+    // Game version approval never implies support for a new reform method.
+    private static bool KnownFoundationInterface()
+    {
+        var methods = typeof(PlanetFactory).GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .Where(method => method.Name == "FlattenTerrainReform").ToArray();
+        if (methods.Length != 1 || methods[0].ReturnType != typeof(void)
+            || NativeFlattenFoundation?.ReturnType != typeof(void)
+            || NativeReformScratch?.FieldType != typeof(Dictionary<int, int>)) return false;
+        var parameters = methods[0].GetParameters();
+        if (parameters.Length is not (5 or 6) || parameters[0].ParameterType != typeof(Vector3)
+            || parameters[1].ParameterType != typeof(float) || parameters[2].ParameterType != typeof(int)
+            || parameters[3].ParameterType != typeof(bool) || parameters[3].Name != "veinBuried"
+            || parameters[parameters.Length - 1].ParameterType != typeof(float)
+            || parameters[parameters.Length - 1].DefaultValue is not 3f) return false;
+        return parameters.Length == 5 || (parameters[4].ParameterType == typeof(bool) && parameters[4].Name == "keepVeges");
+    }
+
     private GameCallResult<PreparedNormalAction> PrepareTerrainFoundation(
         string sessionId, PrepareConfigureBuildingRequest request, SessionState session)
     {
@@ -30,13 +48,14 @@ internal sealed partial class NormalGameActionCoordinator
         if (request.ExpectedFactoryStateHash != player.Value.StateHash)
             return StalePlan("terrain_foundation_player_changed");
         var playerHash = CanonicalStateHash.PlayerAction(player.Value);
-        var binding = CaptureTerrainFoundation(sessionId, request.PlanetId, playerHash, request.TerrainFoundationPosition!, out var blocker);
+        var binding = CaptureTerrainFoundation(sessionId, request.PlanetId, playerHash, request.TerrainFoundationPosition!, request.BuryVeins, out var blocker);
         if (binding is null)
             return InvalidPlan(blocker);
 
         var payload = NormalActionPlanPayload.ForTerrainFoundation(binding, playerHash);
-        var result = AddPreparedPlan(payload, session, 1,
-            "One ordinary Native foundation tile and its exact soil-pile exchange. Verify the original same-tick readback.");
+        var result = AddPreparedPlan(payload, session, 1, request.BuryVeins
+            ? "Place one foundation and bury only the approved veins. Verify terrain, costs and unchanged ore amounts."
+            : "One ordinary Native foundation tile and its exact soil-pile exchange. Verify the original same-tick readback.");
         if (result.Success && result.Value is { } prepared)
         {
             prepared.PlannedTerrainFoundation = binding.Plan;
@@ -50,8 +69,10 @@ internal sealed partial class NormalGameActionCoordinator
     }
 
     private NativeTerrainFoundationBinding? CaptureTerrainFoundation(string sessionId, int planetId, string playerHash,
-        Vector3Snapshot requested, out string blocker)
+        Vector3Snapshot requested, bool buryVeins, out string blocker)
     {
+        blocker = "terrain_foundation_unsupported_native_reform_interface";
+        if (!KnownFoundationInterface()) return null;
         blocker = "terrain_foundation_native_context_unavailable";
         var world = GameMain.data;
         var player = GameMain.mainPlayer;
@@ -106,7 +127,8 @@ internal sealed partial class NormalGameActionCoordinator
             return null;
         blocker = "terrain_foundation_tile_already_painted_or_banned";
         var tile = indices[0];
-        if (count != 1 || tile < 0 || tile >= platform.maxReformCount || snapPlatform.IsReformBanned(tile))
+        if (count != 1 || tile < 0 || tile >= platform.maxReformCount || snapPlatform.IsReformBanned(tile)
+            || snapPlatform.GetReformType(tile) != 0)
             return null;
 
         var raw = planet.data;
@@ -115,10 +137,10 @@ internal sealed partial class NormalGameActionCoordinator
         if (heightIndex < 0 || heightIndex >= raw.heightData.Length)
             return null;
         // The ordinary Native flatten path expands its effect by the centre height difference.
-        var influence = SingleFoundationBrushRadius + 3f
-            + Mathf.Min(9f, Mathf.Abs((raw.heightData[heightIndex] - planet.realRadius * 100f + 20f) * .01f * 2f));
+        var influence = SingleFoundationBrushRadius
+            + (3f + Mathf.Min(9f, Mathf.Abs((raw.heightData[heightIndex] - planet.realRadius * 100f + 20f) * .01f * 2f)));
         blocker = "terrain_foundation_affected_area_occupied";
-        if (Vector3.Distance(player.position, centre) <= influence || TerrainFoundationAreaOccupied(factory, centre, influence))
+        if (Vector3.Distance(player.position, centre) <= influence || TerrainFoundationAreaOccupied(factory, centre, influence, buryVeins))
             return null;
 
         var changes = new Dictionary<int, int>();
@@ -142,31 +164,36 @@ internal sealed partial class NormalGameActionCoordinator
         if (player.sandCount < soilCost || (soilCost < 0 && player.sandCount > long.MaxValue + soilCost))
             return null;
 
+        var veins = new List<FoundationVein>();
+        byte[]? expectedTerrain = null;
+        if (buryVeins && !TryProjectVeins(factory, centre, influence, changes, veins, out expectedTerrain, out blocker))
+            return null;
         var beforePaint = snapPlatform.reformData[tile];
         var patch = string.Join(";", changes.OrderBy(row => row.Key).Select(row =>
             $"{row.Key}:{row.Value}:{raw.heightData[row.Key]}:{raw.GetModLevel(row.Key)}"));
         var bindingHash = CanonicalStateHash.Combine("terrain-foundation-v1", sessionId, planetId, playerHash, tile,
-            centre.x, centre.y, centre.z, influence, beforePaint, quantity.Count, player.sandCount, cost, gain, patch);
-        return new NativeTerrainFoundationBinding(world, factory, platform, player, item, centre, points[0], changes,
+            centre.x, centre.y, centre.z, influence, beforePaint, quantity.Count, player.sandCount, cost, gain, patch,
+            buryVeins, Spherewright.Plugin.Transport.PluginJson.Serialize(veins));
+        return new NativeTerrainFoundationBinding(world, factory, platform, player, item, centre, points[0], changes, expectedTerrain,
             new TerrainFoundationPlan
             {
                 SessionId = sessionId, PlanetId = planetId,
                 RequestedPosition = Snapshot(position), SnappedPosition = Snapshot(centre), TileIndex = tile,
                 BeforeReformType = snapPlatform.GetReformType(tile), FoundationItemId = item.ID, FoundationCount = 1,
                 SoilPileBefore = player.sandCount, SoilPileCost = soilCost, AffectedRadiusMetres = influence,
-                BindingHash = bindingHash,
+                BuryVeins = buryVeins, AffectedVeins = veins, BindingHash = bindingHash,
             });
     }
 
-    private static bool TerrainFoundationAreaOccupied(PlanetFactory factory, Vector3 centre, float radius)
+    private static bool TerrainFoundationAreaOccupied(PlanetFactory factory, Vector3 centre, float radius, bool buryVeins)
     {
         var near = factory.planet.physics.nearColliderLogic;
         var ids = new int[1024];
         if (near.GetEntitiesInAreaWhenReformNonAlloc(centre, radius, ref ids) != 0
             || near.GetEntitiesInAreaNonAlloc(centre, radius, ref ids) != 0
             || near.GetVegetablesInAreaNonAlloc(centre, radius, ids) != 0
-            || near.GetVeinsInAreaNonAlloc(centre, radius, ref ids) != 0
-            || near.GetVeinsInOceanInAreaNonAlloc(centre, radius, ref ids) != 0)
+            || (!buryVeins && near.GetVeinsInAreaNonAlloc(centre, radius, ref ids) != 0)
+            || (!buryVeins && near.GetVeinsInOceanInAreaNonAlloc(centre, radius, ref ids) != 0))
             return true;
         var prebuilds = factory.prebuildPool;
         if (prebuilds is null || factory.prebuildCursor < 1 || factory.prebuildCursor > prebuilds.Length)
@@ -177,6 +204,84 @@ internal sealed partial class NormalGameActionCoordinator
                 || (prebuilds[i].pos2 - centre).sqrMagnitude <= squareRadius))
                 return true;
         return false;
+    }
+
+    // Reproduce the game's one-tile height calculation on a detached mod map.
+    // Querying the old height would choose the wrong veins at the brush edge.
+    private static bool TryProjectVeins(PlanetFactory factory, Vector3 centre, float influence,
+        Dictionary<int, int> changes, List<FoundationVein> rows, out byte[]? expectedTerrain, out string blocker)
+    {
+        expectedTerrain = null;
+        blocker = "terrain_foundation_native_vein_preview_unavailable";
+        var planet = factory.planet;
+        var raw = planet.data;
+        if (raw.modData is null || raw.modData.Length < (raw.heightData.Length + 1) / 2
+            || raw.modData.Length > 4_194_304 || factory.veinPool is null || factory.veinCursor < 1
+            || factory.veinCursor > factory.veinPool.Length || CloneNativePlatform is null) return false;
+        var near = planet.physics.nearColliderLogic;
+        var ids = new int[1024];
+        var count = near.GetVeinsInAreaNonAlloc(centre, influence, ref ids);
+        blocker = "terrain_foundation_requires_one_to_64_visible_unmined_veins";
+        if (count is < 1 or > TerrainFoundationPolicy.MaxVeins || count > ids.Length) return false;
+
+        var preview = (PlanetRawData)CloneNativePlatform.Invoke(raw, null)!;
+        expectedTerrain = preview.modData = raw.modData.ToArray();
+        var plane = Mathf.RoundToInt((centre.magnitude - 0.2f - planet.realRadius) / 1.3333333f);
+        var cutoff = plane * 133 + (short)(planet.realRadius * 100f + 20f) - 60;
+        foreach (var change in changes)
+        {
+            var index = change.Key;
+            if (change.Value <= 0 || (planet.levelized && raw.heightData[index] < cutoff)) continue;
+            if (planet.levelized && preview.GetModLevel(index) < 3) preview.SetModPlane(index, plane);
+            preview.AddModLevel(index, change.Value);
+        }
+
+        var seen = new HashSet<int>();
+        foreach (var id in ids.Take(count).OrderBy(i => i))
+        {
+            if (id <= 0 || id >= factory.veinCursor || !seen.Add(id)) return false;
+            ref var v = ref factory.veinPool[id];
+            if (v.id != id || v.type == EVeinType.None || v.productId <= 0 || v.amount <= 0 || v.groupIndex <= 0
+                || v.colliderId <= 0 || v.minerCount != 0 || v.minerId0 != 0 || v.minerId1 != 0
+                || v.minerId2 != 0 || v.minerId3 != 0 || v.pos.magnitude <= planet.realRadius - 45f)
+                return false;
+            var collider = planet.physics.GetColliderData(v.colliderId);
+            if (collider.objId != id || collider.objType != EObjectType.Vein) return false;
+            var height = preview.QueryModifiedHeight(v.pos) - 0.13f;
+            var distance = (v.pos.normalized * height - centre).sqrMagnitude;
+            if (!(height > 0f) || !(distance >= 0f) || !TerrainFoundationPolicy.IsFinitePosition(Snapshot(v.pos)))
+                return false;
+            var bury = TerrainFoundationPolicy.InsideBurialBrush(distance, SingleFoundationBrushRadius);
+            var outer = SingleFoundationBrushRadius - 0.15f + 10f;
+            var expected = distance > outer * outer ? v.pos
+                : v.pos.normalized * (bury ? planet.realRadius - 50f : height);
+            if (!TerrainFoundationPolicy.IsFinitePosition(Snapshot(expected))) return false;
+            rows.Add(new FoundationVein
+            {
+                NodeId = id, ProductItemId = v.productId, GroupIndex = v.groupIndex, Amount = v.amount,
+                ResourceType = v.type.ToString(), Position = Snapshot(v.pos),
+                ExpectedPosition = Snapshot(expected), WillBury = bury,
+            });
+        }
+        blocker = "terrain_foundation_no_vein_inside_burial_brush";
+        return rows.Any(row => row.WillBury);
+    }
+
+    private static bool VerifyReformedVeins(PlanetFactory factory, TerrainFoundationPlan plan)
+    {
+        if (!TerrainFoundationPolicy.ValidVeins(plan)) return false;
+        foreach (var row in plan.AffectedVeins)
+        {
+            ref var v = ref factory.veinPool[row.NodeId];
+            if (v.id != row.NodeId || v.productId != row.ProductItemId || v.type.ToString() != row.ResourceType
+                || v.groupIndex != row.GroupIndex || v.amount != row.Amount || v.minerCount != 0
+                || !((v.pos - ToVector(row.ExpectedPosition)).sqrMagnitude < 0.000001f)
+                || (v.pos.magnitude < factory.planet.realRadius - 45f) != row.WillBury) return false;
+            var collider = factory.planet.physics.GetColliderData(v.colliderId);
+            if (collider.objType != EObjectType.Vein || collider.objId != row.NodeId
+                || (collider.pos.magnitude < factory.planet.realRadius - 45f) != row.WillBury) return false;
+        }
+        return true;
     }
 
     private BridgeError? RevalidateTerrainFoundation(NormalActionPlanPayload plan) =>
@@ -195,7 +300,7 @@ internal sealed partial class NormalGameActionCoordinator
         error = Stale("terrain_foundation_original_player_or_binding_changed");
         if (before is null || playerHash != plan.PlayerStateHash)
             return null;
-        var after = CaptureTerrainFoundation(plan.SessionId, plan.PlanetId, playerHash, before.Plan.RequestedPosition, out var blocker);
+        var after = CaptureTerrainFoundation(plan.SessionId, plan.PlanetId, playerHash, before.Plan.RequestedPosition, before.Plan.BuryVeins, out var blocker);
         if (after is null)
         {
             error = Stale(blocker);
@@ -211,9 +316,10 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void ExecuteTerrainFoundation(ActionRecord action)
     {
-        var binding = CaptureCommittedTerrainFoundation(action.Plan, out var error)
-            ?? throw new InvalidOperationException(error?.Message ?? "terrain_foundation_original_binding_lost");
+        var binding = CaptureCommittedTerrainFoundation(action.Plan, out _)
+            ?? throw new StartCheckException("terrain_binding", "Terrain or player changed before execution.");
         var plan = binding.Plan;
+        var tick = GameMain.gameTick;
         var expected = ProductionResetPackage(binding.Package);
         var beforeCount = expected[plan.FoundationItemId].Count;
         if (beforeCount == 1) expected.Remove(plan.FoundationItemId);
@@ -227,11 +333,11 @@ internal sealed partial class NormalGameActionCoordinator
             tool._Init(binding.World);
             tool.SetFactoryReferences();
             if (!ReferenceEquals(tool.factory, binding.Factory) || !ReferenceEquals(tool.player, binding.Player))
-                throw new InvalidOperationException("terrain_foundation_native_tool_binding_lost");
+                throw new StartCheckException("terrain_foundation", "terrain_foundation_native_tool_binding_lost");
             tool.brushSize = 1;
             tool.brushType = StandardFoundationReformType;
             tool.brushColor = 0;
-            tool.buryVeins = false;
+            tool.buryVeins = plan.BuryVeins;
             tool.handItem = binding.Item;
             tool.cursorPointCount = 1;
             tool.cursorPoints[0] = binding.Point;
@@ -247,9 +353,14 @@ internal sealed partial class NormalGameActionCoordinator
             tool._Free();
         }
         var current = ProductionResetPackage(binding.Package);
-        if (!SameNativePackageContents(expected, current) || binding.Player.sandCount != plan.SoilPileBefore - plan.SoilPileCost
+        if (GameMain.gameTick != tick || !SameNativePackageContents(expected, current) || binding.Player.sandCount != plan.SoilPileBefore - plan.SoilPileCost
             || binding.Platform.reformData is null || !binding.Platform.reformData.SequenceEqual(expectedPaint))
-            throw new InvalidOperationException("terrain_foundation_same_tick_debit_and_tile_readback_unproved");
+            throw new StartCheckException("terrain_foundation", "terrain_foundation_same_tick_debit_and_tile_readback_unproved");
+
+        if (plan.BuryVeins && (binding.ExpectedTerrain is null
+            || !binding.Factory.planet.data.modData.SequenceEqual(binding.ExpectedTerrain)
+            || !VerifyReformedVeins(binding.Factory, plan)))
+            throw new StartCheckException("terrain_vein_readback", "Native burial, terrain or ore conservation could not be verified.");
 
         action.TargetItemId = plan.FoundationItemId;
         action.TerrainFoundationReadback = new TerrainFoundationReadback
@@ -257,13 +368,15 @@ internal sealed partial class NormalGameActionCoordinator
             SnappedPosition = plan.SnappedPosition, TileIndex = plan.TileIndex, BeforeReformType = plan.BeforeReformType,
             AfterReformType = binding.Platform.GetReformType(plan.TileIndex), FoundationCountBefore = beforeCount,
             FoundationCountAfter = beforeCount - 1, SoilPileBefore = plan.SoilPileBefore, SoilPileAfter = binding.Player.sandCount,
+            BuriedVeinIds = plan.AffectedVeins.Where(v => v.WillBury).Select(v => v.NodeId).ToList(),
+            VeinAmountsPreserved = plan.BuryVeins ? true : null,
             OtherTilePaintPreserved = true, OtherPackageStockPreserved = true, CapturedAtGameTick = GameMain.gameTick,
         };
         Complete(action, "Native single-tile foundation consumed one owned item with the prepared soil-pile change.");
     }
 
     private sealed class NativeTerrainFoundationBinding(GameData world, PlanetFactory factory, PlatformSystem platform,
-        Player player, ItemProto item, Vector3 centre, Vector3 point, Dictionary<int, int> changes, TerrainFoundationPlan plan)
+        Player player, ItemProto item, Vector3 centre, Vector3 point, Dictionary<int, int> changes, byte[]? expectedTerrain, TerrainFoundationPlan plan)
     {
         public GameData World { get; } = world;
         public PlanetFactory Factory { get; } = factory;
@@ -274,6 +387,7 @@ internal sealed partial class NormalGameActionCoordinator
         public Vector3 Centre { get; } = centre;
         public Vector3 Point { get; } = point;
         public Dictionary<int, int> Changes { get; } = changes;
+        public byte[]? ExpectedTerrain { get; } = expectedTerrain;
         public TerrainFoundationPlan Plan { get; } = plan;
     }
 

@@ -25,5 +25,6 @@ public sealed class HandTransferReadback
     public int PackageIncAfter { get; set; }
     public bool ConservationVerified { get; set; }
     public int VerifiedTankLayers { get; set; }
+    public bool PileCreated { get; set; }
     public bool PileRemoved { get; set; }
 }

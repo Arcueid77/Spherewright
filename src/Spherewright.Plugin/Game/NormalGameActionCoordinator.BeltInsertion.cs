@@ -129,7 +129,7 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void ExecuteNativeBeltInsertion(ActionRecord action)
     {
-        if (RevalidateNativeBeltInsertion(action.Plan) is { } error) throw new InvalidOperationException(error.Message);
+        if (RevalidateNativeBeltInsertion(action.Plan) is { } error) throw new StartCheckException("belt_insert_binding", "The prepared belt insertion failed the final native state check.");
         var binding = action.Plan.BeltInsertion!;
         var before = ProductionResetPackage(binding.Package);
         var itemId = action.Plan.TransferItemId;

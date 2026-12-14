@@ -40,6 +40,7 @@ public static class NormalBuildKinds
 
 public static class TransferDirections
 {
+    public const string PlayerToGround = "player-to-ground";
     public const string GroundToPlayer = "ground-to-player";
     public const string TankToPlayer = "tank-to-player";
     public const string PlayerToTank = "player-to-tank";
@@ -95,6 +96,7 @@ public static class BuildingConfigurationModes
     public const string PowerExchangerDischarge = "power-exchanger-discharge";
     public const string MinimalDysonReceivingNode = "dyson-minimal-receiving-node";
     public const string DysonStructure = "dyson-structure";
+    public const string SplitterPriority = "splitter-priority";
     public const string TerrainFoundation = "terrain-foundation";
     public const string DysonSwarmOrbit = "dyson-swarm-orbit";
     public const string EnableMechaConstructionDrones = "enable-mecha-construction-drones";
@@ -255,6 +257,9 @@ public sealed class PrepareBuildRequest
 
 public sealed class PrepareConfigureBuildingRequest
 {
+    public int? SplitterInputSlot { get; set; }
+    public int? SplitterOutputSlot { get; set; }
+    public bool BuryVeins { get; set; }
     public Vector3Snapshot? TerrainFoundationPosition { get; set; }
     public Spherewright.Contracts.Celestial.DysonStructureRequest? DysonStructure { get; set; }
     public Spherewright.Contracts.Celestial.DysonSwarmOrbitRequest? DysonSwarmOrbit { get; set; }
@@ -474,6 +479,7 @@ public sealed class PreparedNormalAction
     public PowerExchangerModePlan? PlannedPowerExchangerMode { get; set; }
     public MinimalDysonTargetSnapshot? PlannedMinimalDysonTarget { get; set; }
     public Spherewright.Contracts.Celestial.DysonStructurePlan? PlannedDysonStructure { get; set; }
+    public SplitterPriorityPlan? PlannedSplitterPriority { get; set; }
     public TerrainFoundationPlan? PlannedTerrainFoundation { get; set; }
     public Spherewright.Contracts.Celestial.DysonSwarmOrbitPlan? PlannedDysonSwarmOrbit { get; set; }
 

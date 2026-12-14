@@ -81,6 +81,7 @@ public sealed class ResourceNodeSnapshot
     public int GroupIndex { get; set; }
 
     public int MinerCount { get; set; }
+    public bool? Buried { get; set; }
 
     public Vector3Snapshot Position { get; set; } = new Vector3Snapshot();
 
@@ -129,6 +130,7 @@ public sealed class CompactResourceNode
     public int RemainingAmount { get; set; }
     public int GroupIndex { get; set; }
     public int MinerCount { get; set; }
+    public bool? Buried { get; set; }
     public float DistanceFromPlayer { get; set; }
 
     public static CompactResourceNode From(ResourceNodeSnapshot row) => new()
@@ -140,6 +142,7 @@ public sealed class CompactResourceNode
         RemainingAmount = row.RemainingAmount,
         GroupIndex = row.GroupIndex,
         MinerCount = row.MinerCount,
+        Buried = row.Buried,
         DistanceFromPlayer = row.DistanceFromPlayer,
     };
 }

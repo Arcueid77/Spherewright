@@ -60,7 +60,7 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void ApplyEjectorOrbitOnMainThread(NormalActionPlanPayload plan)
     {
-        if (RevalidateEjectorOrbitOnMainThread(plan) is { } error) throw new InvalidOperationException(error.Message);
+        if (RevalidateEjectorOrbitOnMainThread(plan) is { } error) throw new StartCheckException("ejector_orbit_binding", "The prepared ejector orbit failed the final native state check.");
         var factory = GameMain.localPlanet!.factory;
         ref var native = ref factory.factorySystem.ejectorPool[factory.entityPool[plan.EntityId].ejectorId];
         var before = native;

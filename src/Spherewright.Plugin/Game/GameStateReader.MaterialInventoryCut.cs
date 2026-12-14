@@ -130,9 +130,9 @@ internal sealed partial class GameStateReader
             && captured.Buffers.All(buffer => buffer.Count >= 0 && buffer.ItemId > 0);
     }
 
-    private static bool TryCaptureMaterialCargoPath(PlanetFactory factory, int entityId,
+    internal static bool TryCaptureMaterialCargoPath(PlanetFactory factory, int entityId,
         MaterialInventoryCutPolicy budget, Dictionary<int, MaterialCargoPathSnapshot> captured,
-        out string? reason)
+        out string? reason, List<string>? pathProofs = null)
     {
         reason = "material_cargo_path_identity_unavailable";
         var traffic = factory.cargoTraffic;
@@ -187,6 +187,15 @@ internal sealed partial class GameStateReader
             if (!BeltCargoObservationPolicy.TrySummarizePath(references, samples, out var items, out reason)) return false;
             if (!budget.TryReserveCargo(references))
             { reason = "material_cargo_duplicate_or_invalid_across_paths"; return false; }
+            if (pathProofs is not null)
+            {
+                // Bind each cargo ID, cell, stack and proliferator count, including the exact path layout.
+                pathProofs.Add(Spherewright.Bridge.Core.Safety.CanonicalStateHash.Combine("splitter-cargo-v1",
+                    decoded.Id, decoded.Length, decoded.Closed, decoded.OutputPathId,
+                    string.Join(",", decoded.InputPathIds), string.Join(",", decoded.BeltIds),
+                    string.Join(",", references.Select(r => r.ObservedPathCell)),
+                    Spherewright.Plugin.Transport.PluginJson.Serialize(samples)));
+            }
             foreach (var item in items) item.Name = GetItemName(item.ItemId);
             captured.Add(decoded.Id, new MaterialCargoPathSnapshot
             {

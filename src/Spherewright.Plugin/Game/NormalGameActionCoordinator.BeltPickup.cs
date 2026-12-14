@@ -190,7 +190,7 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void ExecuteNativeBeltPickup(ActionRecord action)
     {
-        if (RevalidateNativeBeltPickup(action.Plan) is { } error) throw new InvalidOperationException(error.Message);
+        if (RevalidateNativeBeltPickup(action.Plan) is { } error) throw new StartCheckException("belt_pickup_binding", "The prepared belt pickup failed the final native state check.");
         var binding = action.Plan.BeltPickup!;
         var before = ProductionResetPackage(binding.Package);
         var expected = before.ToDictionary(row => row.Key, row => row.Value);

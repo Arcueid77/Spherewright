@@ -10,9 +10,10 @@ public static class TerrainFoundationPolicy
     public static string? ValidateRequest(PrepareConfigureBuildingRequest request)
     {
         if (request.Mode != BuildingConfigurationModes.TerrainFoundation)
-            return request.TerrainFoundationPosition is null ? null : "terrain_foundation_position_requires_terrain_foundation_mode";
+            return request.TerrainFoundationPosition is null && !request.BuryVeins ? null : "terrain_foundation_position_requires_terrain_foundation_mode";
 
-        if (request.EntityId != 0 || request.RecipeId != 0 || request.TechId != 0 || request.FilterItemId != 0
+        if (request.SplitterInputSlot.HasValue || request.SplitterOutputSlot.HasValue
+            || request.EntityId != 0 || request.RecipeId != 0 || request.TechId != 0 || request.FilterItemId != 0
             || request.DysonStructure is not null || request.DysonSwarmOrbit is not null || request.EjectorOrbitId != -1
             || !string.IsNullOrEmpty(request.StorageOperation) || request.StorageBannedGridCount != -1
             || request.StationStorageIndex != -1 || request.StationBeltSlotIndex != -1
@@ -35,13 +36,37 @@ public static class TerrainFoundationPolicy
                 CommitBlockers.Count: 0, ItemBudget.Count: 1, PlannedTerrainFoundation: { } plan }
             && plan.SessionId == sessionId && plan.PlanetId == request.PlanetId
             && !string.IsNullOrWhiteSpace(prepared.PlanToken)
+            && plan.BuryVeins == request.BuryVeins && ValidVeins(plan)
             && plan.FoundationItemId == FoundationItemId && plan.FoundationCount == 1 && plan.TileIndex >= 0
-            && plan.SoilPileBefore >= 0 && plan.SoilPileBefore - plan.SoilPileCost >= 0
+            && plan.BeforeReformType == 0
+            && plan.SoilPileBefore >= 0 && plan.SoilPileBefore >= plan.SoilPileCost
+            && (plan.SoilPileCost >= 0 || plan.SoilPileBefore <= long.MaxValue + plan.SoilPileCost)
             && plan.AffectedRadiusMetres > 0f && plan.AffectedRadiusMetres <= 13f
             && !string.IsNullOrEmpty(plan.BindingHash) && plan.BindingHash == prepared.ExpectedStateHash
-            && IsFinitePosition(plan.SnappedPosition) && SamePosition(plan.RequestedPosition, request.TerrainFoundationPosition!)
+            && IsFinitePosition(plan.SnappedPosition) && IsFinitePosition(plan.RequestedPosition)
+            && SamePosition(plan.RequestedPosition, request.TerrainFoundationPosition!)
             && prepared.ItemBudget[0].ItemId == FoundationItemId
             && prepared.ItemBudget[0].Count == 1 && prepared.ItemBudget[0].Direction == "construction-consumption";
+    }
+
+    public const int MaxVeins = 64;
+
+    public static bool ValidVeins(TerrainFoundationPlan plan)
+    {
+        var rows = plan.AffectedVeins;
+        if (rows is null || rows.Count > MaxVeins) return false;
+        if (!plan.BuryVeins) return rows.Count == 0;
+        var ids = new HashSet<int>();
+        return rows.All(v => v is not null && v.NodeId > 0 && ids.Add(v.NodeId)
+            && v.ProductItemId > 0 && !string.IsNullOrWhiteSpace(v.ResourceType) && v.Amount > 0 && v.GroupIndex > 0
+            && IsFinitePosition(v.Position) && IsFinitePosition(v.ExpectedPosition)) && rows.Any(v => v.WillBury);
+    }
+
+    // DSP's single-tile brush tests the post-reform surface against a strict inner radius.
+    public static bool InsideBurialBrush(float squaredDistance, float radius)
+    {
+        var inner = radius - 0.15f + 1f;
+        return squaredDistance >= 0f && squaredDistance < inner * inner;
     }
 
     public static bool SamePosition(Vector3Snapshot left, Vector3Snapshot right) =>

@@ -3146,6 +3146,7 @@ internal sealed partial class GameStateReader
             Name = veinProto?.name ?? vein.type.ToString(),
             RemainingAmount = vein.amount,
             GroupIndex = vein.groupIndex,
+            Buried = vein.pos.magnitude < factory.planet.realRadius - 45f,
             MinerCount = vein.minerCount,
             Position = CaptureVector(vein.pos),
             DistanceFromPlayer = distance,
