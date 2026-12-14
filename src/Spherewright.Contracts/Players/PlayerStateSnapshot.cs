@@ -215,6 +215,8 @@ public sealed class NativeNavigationTaskSnapshot
     public bool Navigating { get; set; }
     public bool HasTask { get; set; }
     public int TargetAstroId { get; set; }
+    public bool? UsesFlight { get; set; }
+    public string? NavigationStage { get; set; }
     public bool MatchesActiveAction { get; set; }
     public string? Warning { get; set; }
 }

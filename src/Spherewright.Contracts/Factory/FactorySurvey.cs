@@ -25,6 +25,16 @@ public sealed class FactoryItemStock
     public List<string> UnavailableReasons { get; set; } = new();
 }
 
+/// <summary>Read-only capacity estimate from connected devices. Not measured throughput or a UI cache.</summary>
+public sealed class FactoryRateEstimate
+{
+    public int ItemId { get; set; }
+    public long CapturedAtGameTick { get; set; }
+    public double? ProductionPerMinute { get; set; }
+    public double? ConsumptionPerMinute { get; set; }
+    public string? UnavailableReason { get; set; }
+}
+
 public sealed class FactoryProductionRow
 {
     public int ItemId { get; set; }

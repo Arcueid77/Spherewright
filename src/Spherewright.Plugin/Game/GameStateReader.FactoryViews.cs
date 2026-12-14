@@ -50,6 +50,7 @@ internal sealed partial class GameStateReader
                         return GameCallResult<ListFactoryEntitiesResult>.Failed(InvalidRequest(
                             "Unknown production item.", "Use a known local item ID."));
                     result.SelectedItemStock = ObserveItemStock(f, selected, result.CapturedAtGameTick);
+                    result.SelectedItemRateEstimate = EstimateRates(f, selected, result.CapturedAtGameTick);
                 }
                 var pool = GameMain.data?.statistics?.production?.factoryStatPool;
                 if (pool is null || f.index < 0 || f.index >= pool.Length || pool[f.index] is not { } stats

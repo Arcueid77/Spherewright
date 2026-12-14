@@ -21,6 +21,7 @@ internal sealed class NavigationOffer
     private readonly PlanetData _planet;
     private readonly GameData _world;
     private readonly bool _fly, _navigating;
+    private readonly ENaviStage _stage;
 
     internal NavigationOffer(Player p, PlayerStateSnapshot state, long inspection)
     {
@@ -35,12 +36,14 @@ internal sealed class NavigationOffer
         Navigation = p.navigation;
         Target = Navigation.naviTarget;
         _fly = Navigation.useFly;
+        _stage = Navigation.stage;
         _navigating = Navigation.navigating;
     }
 
     internal static bool Eligible(Player p, int planet) => planet > 0 && p.isAlive && p.planetId == planet
         && GameMain.localPlanet?.id == planet && ReferenceEquals(p.factory, GameMain.localPlanet.factory)
-        && p.controller?.actionWalk is not null && p.currentOrder is null && !GameMain.data.guideRunning
+        && p.controller?.actionWalk is not null && p.currentOrder is null && p.orders?.orderCount == 0
+        && p.movementState < EMovementState.Sail && !GameMain.data.guideRunning
         && p.navigation is { hasTask: true, useSail: false, useWarp: false } nav
         && nav.naviAstroId == planet && nav.naviTarget.sqrMagnitude is > 0 and < double.PositiveInfinity;
 
@@ -48,7 +51,11 @@ internal sealed class NavigationOffer
         && ReferenceEquals(p.controller, _controller) && ReferenceEquals(GameMain.data, _world)
         && ReferenceEquals(GameMain.localPlanet, _planet) && ReferenceEquals(p.navigation, Navigation)
         && Eligible(p, Planet) && Navigation.naviTarget.Equals(Target)
-        && Navigation.useFly == _fly && Navigation.navigating == _navigating;
+        && Navigation.useFly == _fly && Navigation.navigating == _navigating && Navigation.stage == _stage;
+
+    internal static bool Released(PlayerNavigation nav) =>
+        !nav.hasTask && !nav.navigating && !nav.useFly && !nav.useSail && !nav.useWarp
+        && nav.stage == ENaviStage.None && nav.naviAstroId == 0 && nav.naviTarget.sqrMagnitude == 0d;
 }
 
 internal sealed partial class GameStateReader
@@ -97,13 +104,28 @@ internal sealed partial class NormalGameActionCoordinator
         return result;
     }
 
+    private sealed partial class ActionRecord
+    {
+        internal NavigationCancellationReadback? NavigationCancellationReadback { get; set; }
+    }
+
     private void CancelNavigation(ActionRecord action, NavigationOffer offer)
     {
         if (!CanCancel(offer)) throw new StartCheckException("navigation_changed", "The native task changed before cancellation.");
-        offer.Navigation.Abort();
-        if (offer.Navigation.navigating || offer.Navigation.hasTask || GameMain.mainPlayer.currentOrder is not null
-            || !ReferenceEquals(GameMain.mainPlayer.navigation, offer.Navigation))
+        var nav = offer.Navigation;
+        var receipt = new NavigationCancellationReadback
+        {
+            CapturedAtGameTick = GameMain.gameTick, TargetAstroId = nav.naviAstroId,
+            Target = Snapshot((Vector3)offer.Target), WasNavigating = nav.navigating,
+            UsedFlight = nav.useFly, PreviousStage = nav.stage.ToString(),
+        };
+        nav.Abort();
+        if (!NavigationOffer.Released(nav) || GameMain.gameTick != receipt.CapturedAtGameTick
+            || GameMain.mainPlayer.currentOrder is not null || GameMain.mainPlayer.orders?.orderCount != 0
+            || !ReferenceEquals(GameMain.mainPlayer.navigation, nav))
             throw new StartCheckException("navigation_release", "DSP did not confirm release of the exact local task.");
+        receipt.NativeTaskCleared = true;
+        action.NavigationCancellationReadback = receipt;
         Complete(action, "Confirmed local navigation is idle. No movement or forced descent was issued.");
     }
 }

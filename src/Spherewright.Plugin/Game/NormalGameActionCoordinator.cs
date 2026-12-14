@@ -752,7 +752,8 @@ internal sealed partial class NormalGameActionCoordinator
                     ? proof.Failure : new UpgradeFailureReadback { Stage = UpgradeFailureStages.Unexpected };
                 action.FailureKind = action.UpgradeFailure.Stage;
                 action.Message = $"Native upgrade outcome could not be proven ({action.FailureKind}). "
-                    + (exception is UpgradeProofException ? "Inspect the original action for details."
+                    + (exception is UpgradeProofException
+                        ? UpgradeCheck.DescribeFailure(action.UpgradeFailure.Stage) + " See upgradeFailure.differences."
                         : ActionStartDiagnostics.Describe(exception, typeof(NormalGameActionCoordinator)));
             }
             else if (exception is StartCheckException check)
@@ -1980,6 +1981,7 @@ internal sealed partial class NormalGameActionCoordinator
             ResearchQueueReadback = action.ResearchQueueReadback,
             HandcraftReadback = action.HandcraftReadback?.Copy(),
             NativeSurfaceNavigationReadback = action.NativeSurfaceNavigationReadback,
+            NavigationCancellationReadback = action.NavigationCancellationReadback,
             DysonStructureReadback = action.DysonStructureReadback,
             DysonSwarmOrbitReadback = action.DysonSwarmOrbitReadback,
             RayReceiverModeReadback = action.RayReceiverModeReadback,

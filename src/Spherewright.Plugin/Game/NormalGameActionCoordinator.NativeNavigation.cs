@@ -215,7 +215,7 @@ internal sealed partial class NormalGameActionCoordinator
                 player.movementState >= EMovementState.Sail))
             {
                 nav.Abort();
-                action.NativeSurfaceNavigationReadback.NativeNavigationReleased = !nav.hasTask && !nav.navigating;
+                action.NativeSurfaceNavigationReadback.NativeNavigationReleased = NavigationOffer.Released(nav);
             }
             throw;
         }

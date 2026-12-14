@@ -9,6 +9,68 @@ namespace Spherewright.Bridge.Core.Tests;
 
 public sealed class FactoryIssueTests
 {
+    [Theory]
+    [InlineData(1, 1, 90, 45)]
+    [InlineData(2, 1, 180, 90)]
+    [InlineData(1, 1.25, 90, 56.25)]
+    public void RecipeRateSeparatesAccelerationFromExtraProduct(double acceleration, double yieldFactor,
+        double consumed, double produced)
+    {
+        var estimate = new FactoryRateCounter(1001, 600);
+        estimate.Recipe(new[] { 1001, 1002 }, new[] { 2, 3 }, new[] { 1001, 1101 }, new[] { 1, 4 },
+            7500, 600000, acceleration, yieldFactor);
+        estimate.Add(1002, 150, true);
+        var result = estimate.Finish();
+        Assert.Equal(consumed, result.ConsumptionPerMinute);
+        Assert.Equal(produced, result.ProductionPerMinute);
+        Assert.Null(result.UnavailableReason);
+        Assert.Equal(600, result.CapturedAtGameTick);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void InvalidDeviceCannotLeaveAPartialRate(double bad)
+    {
+        var estimate = new FactoryRateCounter(1001, 600);
+        estimate.Add(1001, 150, true);
+        estimate.Add(1002, bad, false);
+        var result = estimate.Finish();
+        Assert.NotNull(result.UnavailableReason);
+        Assert.Null(result.ConsumptionPerMinute);
+        Assert.Null(result.ProductionPerMinute);
+    }
+
+    [Fact]
+    public void MissingDeviceDataAndEmptyFactoryAreDifferent()
+    {
+        var counter = new FactoryRateCounter(1001, 100);
+        Assert.Equal(0d, counter.Finish().ProductionPerMinute);
+        Assert.Null(counter.Finish("entity_limit").ProductionPerMinute);
+        counter.Recipe(new[] { 1001 }, Array.Empty<int>(), new[] { 1101 }, new[] { 1 }, 10000, 600000, 1, 1);
+        Assert.Null(counter.Finish().ProductionPerMinute);
+    }
+
+    [Fact]
+    public void CancellationReceiptIdentifiesTheReleasedTaskWithoutReusingTheChallenge()
+    {
+        var receipt = new ActionResultSnapshot
+        {
+            NavigationCancellationReadback = new()
+            {
+                TargetAstroId = 10, Target = new() { Y = 200 }, WasNavigating = true, UsedFlight = true,
+                PreviousStage = "flying", NativeTaskCleared = true, CapturedAtGameTick = 700,
+            },
+        };
+        var json = JsonSerializer.Serialize(receipt);
+        var copy = JsonSerializer.Deserialize<ActionResultSnapshot>(json)!.NavigationCancellationReadback!;
+        Assert.True(copy.NativeTaskCleared);
+        Assert.Equal(10, copy.TargetAstroId);
+        Assert.Equal(200f, copy.Target.Y);
+        Assert.DoesNotContain("CancelChallenge", json);
+    }
+
     [Fact]
     public void StartFailureReportsSiteWithoutExternalMessagesPathsOrStack()
     {
@@ -41,11 +103,14 @@ public sealed class FactoryIssueTests
         var payload = new ListFactoryEntitiesResult
         {
             SelectedItemStock = new() { ItemId = 1001, BeltCargo = 13, StationSlots = null, CapturedAtGameTick = 60 },
+            SelectedItemRateEstimate = new() { ItemId = 1001, ProductionPerMinute = 150, CapturedAtGameTick = 60 },
             Production = new() { new() { ItemId = 1001, NativeUiCache = new() { Belts = 0 } } },
         };
         var copy = JsonSerializer.Deserialize<ListFactoryEntitiesResult>(JsonSerializer.Serialize(payload))!;
         Assert.Equal(13L, copy.SelectedItemStock!.BeltCargo);
         Assert.Null(copy.SelectedItemStock.StationSlots);
+        Assert.Equal(150d, copy.SelectedItemRateEstimate!.ProductionPerMinute);
+        Assert.Equal(0f, copy.Production![0].NativeUiCache!.ReferenceProductionPerMinute);
         Assert.Equal(0L, copy.Production![0].NativeUiCache!.Belts);
     }
 

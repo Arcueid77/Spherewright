@@ -186,6 +186,17 @@ public sealed class FactoryPriorityAndBurialTests
     }
 
     [Fact]
+    public void UpgradeStagesHaveDistinctPublicReasonsIndependentOfPrivateValues()
+    {
+        var stages = typeof(UpgradeFailureStages).GetFields().Where(field => field.IsLiteral)
+            .Select(field => (string)field.GetRawConstantValue()!).ToList();
+        Assert.Equal(stages.Count, stages.Select(UpgradeCheck.DescribeFailure).Distinct().Count());
+        Assert.Contains("rejected", UpgradeCheck.DescribeFailure(UpgradeCheck.CheckNativeReturn(false, 3)!.Stage));
+        Assert.Contains("uniquely", UpgradeCheck.DescribeFailure(UpgradeCheck.CheckTarget(2, false)!.Stage));
+        Assert.DoesNotContain("private", UpgradeCheck.DescribeFailure("private"));
+    }
+
+    [Fact]
     public void ReflectionErrorsPreserveTheActualFailureWithoutRawMessages()
     {
         var error = new System.Reflection.TargetInvocationException("private outer",
