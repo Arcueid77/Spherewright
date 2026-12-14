@@ -21,9 +21,21 @@ public sealed class GetActionResultRequest
     public string ActionId { get; set; } = string.Empty;
 }
 
+public sealed class NavigationCancellationReadback
+{
+    public int TargetAstroId { get; set; }
+    public Spherewright.Contracts.Factory.Vector3Snapshot Target { get; set; } = new();
+    public bool WasNavigating { get; set; }
+    public bool UsedFlight { get; set; }
+    public string PreviousStage { get; set; } = string.Empty;
+    public bool NativeTaskCleared { get; set; }
+    public long CapturedAtGameTick { get; set; }
+}
+
 public sealed class ActionResultSnapshot
 {
     public NativeSurfaceNavigationReadback? NativeSurfaceNavigationReadback { get; set; }
+    public NavigationCancellationReadback? NavigationCancellationReadback { get; set; }
     public Spherewright.Contracts.Celestial.DysonStructureReadback? DysonStructureReadback { get; set; }
     public Spherewright.Contracts.Celestial.DysonSwarmOrbitReadback? DysonSwarmOrbitReadback { get; set; }
     public WindTurbineDismantleReadback? WindTurbineDismantleReadback { get; set; }

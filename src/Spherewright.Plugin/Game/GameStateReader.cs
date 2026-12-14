@@ -312,6 +312,8 @@ internal sealed partial class GameStateReader
                     Navigating = task.navigating,
                     HasTask = task.hasTask,
                     TargetAstroId = task.naviAstroId,
+                    UsesFlight = task.useFly,
+                    NavigationStage = task.stage.ToString(),
                     MatchesActiveAction = matched,
                     Warning = matched ? null : "No matching active Spherewright action. Native navigation can block movement and persist across saves. Do not repeat movement or assume the task belongs to Spherewright.",
                 };

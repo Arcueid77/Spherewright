@@ -14,6 +14,23 @@ public sealed class UpgradeCheck
 
     public UpgradeFailureReadback? Failure => _failure.Differences.Count == 0 ? null : _failure;
 
+    // Keep the quarantine message meaningful even when a client hides the
+    // structured differences. Never interpolate native text or field values.
+    public static string DescribeFailure(string stage) => stage switch
+    {
+        UpgradeFailureStages.BeforeReadback => "The original building could not be inspected before the upgrade.",
+        UpgradeFailureStages.SorterTiming => "DSP did not confirm the expected sorter timing.",
+        UpgradeFailureStages.NativeRejected => "DSP rejected the native upgrade request.",
+        UpgradeFailureStages.ResultIdentity => "The upgraded building could not be identified uniquely.",
+        UpgradeFailureStages.ResultReadback => "The upgraded building could not be inspected.",
+        UpgradeFailureStages.Preservation => "The original building settings or buffers were not preserved.",
+        UpgradeFailureStages.Component => "The upgraded component did not match the expected identity or type.",
+        UpgradeFailureStages.Topology => "A building connection or its reverse link did not match.",
+        UpgradeFailureStages.Runtime => "The expected runtime configuration or progress could not be verified.",
+        UpgradeFailureStages.Inventory => "The package debit and returned items did not match the upgrade budget.",
+        _ => "The native upgrade outcome could not be verified.",
+    };
+
     public void Equal<T>(string field, T expected, T actual)
     {
         if (_failure.Differences.Count == MaximumDifferences
