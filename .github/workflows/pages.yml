@@ -1,0 +1,52 @@
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/site/**'
+      - 'scripts/build-pages.mjs'
+      - '.github/workflows/pages.yml'
+      - 'docs/release-installation.md'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Maintenance releases can come from a branch without the current website.
+          ref: ${{ github.event_name == 'release' && 'main' || github.sha }}
+          persist-credentials: false
+      - name: Prepare static site with stable Windows release metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/build-pages.mjs _site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4

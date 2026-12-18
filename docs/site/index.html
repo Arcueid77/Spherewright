@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-zh="Spherewright｜《戴森球计划》的开源 AI 智能体桥接工具">Spherewright — An open-source AI agent bridge for Dyson Sphere Program</title>
+  <meta name="description" content="Connect your AI agent to Dyson Sphere Program through MCP. Trace factory bottlenecks, plan production and build a Dyson sphere under the rules of the game." data-zh-content="通过 MCP 让你的 AI 智能体接入《戴森球计划》。诊断生产瓶颈、规划工厂，遵循游戏规则建造戴森球。免费下载 Windows 版，默认只读。">
+  <meta name="theme-color" content="#060c15">
+  <meta name="color-scheme" content="dark">
+  <link rel="canonical" href="https://arcueid77.github.io/Spherewright/">
+  <link rel="alternate" hreflang="en" href="https://arcueid77.github.io/Spherewright/?lang=en">
+  <link rel="alternate" hreflang="zh-Hans" href="https://arcueid77.github.io/Spherewright/?lang=zh">
+  <link rel="alternate" hreflang="x-default" href="https://arcueid77.github.io/Spherewright/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://arcueid77.github.io/Spherewright/">
+  <meta property="og:title" content="Spherewright — AI agents for Dyson Sphere Program" data-zh-content="Spherewright｜让 AI 智能体接入《戴森球计划》">
+  <meta property="og:description" content="An open-source MCP bridge for factory diagnostics, production planning and construction." data-zh-content="开源 MCP 桥接工具，支持工厂诊断、产线规划和原生建造。">
+  <meta property="og:image" content="https://arcueid77.github.io/Spherewright/images/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Spherewright — a mechanical shell surrounding a star above an industrial planet" data-zh-content="Spherewright，工业星球上方的戴森球壳环绕着恒星">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://arcueid77.github.io/Spherewright/images/share.jpg">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="preload" as="font" type="font/woff2" href="fonts/space-grotesk.woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
+  <script defer blocking="render" src="site.js"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Spherewright",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows x64",
+    "url": "https://arcueid77.github.io/Spherewright/",
+    "downloadUrl": "https://github.com/Arcueid77/Spherewright/releases/latest",
+    "license": "https://github.com/Arcueid77/Spherewright/blob/main/LICENSE",
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+  }
+  </script>
+</head>
+<body id="top">
+  <a class="skip" href="#content" data-zh="跳到正文">Skip to content</a>
+  <header>
+    <div class="wrap navbar">
+      <a class="brand" href="#top"><img src="mark.svg" alt="" width="38" height="38">Spherewright</a>
+      <nav id="links" aria-label="Main" data-zh-label="主导航">
+        <a href="#features" data-zh="功能预览">Features</a>
+        <a href="#start" data-zh="快速开始">Quick start</a>
+        <a href="https://github.com/Arcueid77/Spherewright/blob/main/docs/README.md" data-doc><span data-zh="使用文档">Docs</span><svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a>
+        <a href="#faq" data-zh="常见问题">FAQ</a>
+      </nav>
+      <div class="utilities">
+        <label class="language js-only">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#globe"/></svg><span id="language-name">EN</span><svg class="icon" aria-hidden="true"><use href="icons.svg#chevron"/></svg>
+          <select id="language" aria-label="Language" data-zh-label="语言">
+            <option value="auto" data-zh="跟随浏览器">Browser default</option>
+            <option value="zh" lang="zh-CN">简体中文</option>
+            <option value="en" lang="en">English</option>
+          </select>
+        </label>
+        <a class="github" href="https://github.com/Arcueid77/Spherewright" aria-label="GitHub"><svg class="icon" aria-hidden="true"><use href="icons.svg#github"/></svg><span>GitHub</span></a>
+        <button class="menu js-only" aria-expanded="false" aria-controls="links" aria-label="Navigation menu" data-zh-label="导航菜单"><svg class="icon" aria-hidden="true"><use href="icons.svg#menu"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main id="content">
+    <section class="hero" aria-labelledby="name">
+      <picture>
+        <source media="(max-width: 520px)" srcset="images/ascension-mobile.webp" width="865" height="836">
+        <img class="sky" src="images/ascension.webp" width="1881" height="836" fetchpriority="high" alt="Concept art of a mech overlooking an industrial planet and a Dyson sphere under construction" data-zh-alt="概念图，机甲正眺望工业星球和建设中的戴森球">
+      </picture>
+      <div class="wrap intro">
+        <a class="release" href="https://github.com/Arcueid77/Spherewright/releases/latest"><svg class="icon" aria-hidden="true"><use href="icons.svg#tag"/></svg><b data-version></b><span data-zh="最新正式版">Latest release</span><svg class="icon" aria-hidden="true"><use href="icons.svg#right"/></svg></a>
+        <h1 id="name">Spherewright</h1>
+        <p><span data-zh="让 AI 智能体接入《戴森球计划》。">Connect your AI agent to Dyson Sphere Program. </span><span data-zh="用开源 MCP 工具排查瓶颈、">Use open-source MCP tools to trace bottlenecks, </span><span data-zh="规划产线，逐步建成戴森球。">plan factories and build a Dyson sphere.</span></p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/Arcueid77/Spherewright/releases/latest" data-download><svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg><span data-zh="下载 Windows 版">Download for Windows</span></a>
+          <a class="button secondary" href="#start"><svg class="icon" aria-hidden="true"><use href="icons.svg#book"/></svg><span data-zh="快速开始">Quick start</span></a>
+        </div>
+        <div class="requirements"><svg class="icon" aria-hidden="true"><use href="icons.svg#windows"/></svg><span>Windows x64</span><span data-dsp>DSP</span><span data-bep>BepInEx 5</span></div>
+      </div>
+    </section>
+    <section class="wrap features" id="features" aria-labelledby="feature-title">
+      <div class="section-head">
+        <h2 id="feature-title" data-zh="功能预览">Explore the tools</h2>
+        <a class="inline-link" href="https://github.com/Arcueid77/Spherewright/blob/main/docs/agent-playbook.md" data-doc><span data-zh="智能体操作手册">Agent playbook</span><svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a>
+      </div>
+      <div class="tabs js-only" role="tablist" aria-labelledby="feature-title">
+        <button id="tab-scan" type="button" role="tab" aria-controls="panel-scan" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true"><use href="icons.svg#scan"/></svg><span data-zh="工厂诊断">Factory diagnostics</span></button>
+        <button id="tab-plan" type="button" role="tab" aria-controls="panel-plan" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="icons.svg#plan"/></svg><span data-zh="产线规划">Production planning</span></button>
+        <button id="tab-layers" type="button" role="tab" aria-controls="panel-layers" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="icons.svg#layers"/></svg><span data-zh="蓝图建造">Blueprint building</span></button>
+        <button id="tab-orbit" type="button" role="tab" aria-controls="panel-orbit" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="icons.svg#orbit"/></svg><span data-zh="戴森球工程">Dyson sphere</span></button>
+      </div>
+      <div class="feature" id="panel-scan">
+        <div class="description">
+          <h3 data-zh="找出产线停工的原因">Find the bottleneck</h3>
+          <p data-zh="在同一游戏时刻查看产量、供电和物流。沿着缺料的产线向上游排查，先找原因，再决定是否改造。">Compare production, power and logistics in the same game tick. Trace a shortage upstream before changing a single machine.</p>
+          <div class="example">
+            <small data-zh="试着问智能体">Ask your agent</small>
+            <div class="snippet"><span data-zh="研究站为什么停工了？帮我检查供电和原料来源，先只读排查。">Why did my matrix labs stop? Check power and trace any missing inputs. Keep it read-only.</span><button type="button" class="copy js-only" aria-label="Copy example prompt" data-zh-label="复制示例提问"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#check"/></svg></button></div>
+          </div>
+        </div>
+        <figure>
+          <a class="preview" href="images/luna.webp">
+            <img src="images/luna.webp" width="1825" height="862" loading="lazy" alt="Luna Max factory in daylight, with belts connecting assemblers and smelters" data-zh-alt="日光下的 Luna Max 工厂，传送带连接着制造台与熔炉">
+            <span class="expand"><svg class="icon" aria-hidden="true"><use href="icons.svg#max"/></svg><span class="sr" data-zh="放大">Enlarge</span></span>
+          </a>
+          <figcaption><span data-zh="游戏实拍 · Luna Max · v0.3.2">In-game capture · Luna Max · v0.3.2</span></figcaption>
+        </figure>
+      </div>
+      <div class="feature" id="panel-plan">
+        <div class="description">
+          <h3 data-zh="从目标产量倒推用料">Work back from a target</h3>
+          <p data-zh="指定产品和每分钟的目标产量，智能体就能按已解锁的配方与设备速度，算出原料、机器数量和用电需求。">Pick a product and a rate. Your agent can use unlocked recipes and machine speeds to estimate materials, machine counts and power demand.</p>
+          <div class="example">
+            <small data-zh="试着问智能体">Ask your agent</small>
+            <div class="snippet"><span data-zh="规划一条每分钟生产 30 个电动机的产线，先列设备和原料清单，不要施工。">Plan a line for 30 motors per minute. List the machines and raw materials before we build.</span><button type="button" class="copy js-only" aria-label="Copy example prompt" data-zh-label="复制示例提问"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#check"/></svg></button></div>
+          </div>
+        </div>
+        <figure>
+          <a class="preview" href="images/plan-en.svg" data-zh-href="images/plan-zh.svg">
+            <img src="images/plan-en.svg" data-zh-src="images/plan-zh.svg" width="1200" height="570" loading="lazy" alt="Example planning fixture for 30 motors per minute with five machines" data-zh-alt="测试方案，每分钟生产 30 个电动机需要 5 台设备">
+            <span class="expand"><svg class="icon" aria-hidden="true"><use href="icons.svg#max"/></svg><span class="sr" data-zh="放大">Enlarge</span></span>
+          </a>
+          <figcaption><span data-zh="规划测试示例 · 使用模拟配方">Planning test data · Illustrative recipes</span></figcaption>
+        </figure>
+      </div>
+      <div class="feature" id="panel-layers">
+        <div class="description">
+          <h3 data-zh="用现有资源施工">Build with real materials</h3>
+          <p data-zh="先为支持的蓝图核对地形、材料和碰撞。开启写入后，由游戏内的无人机施工，智能体可逐个检查建造进度。">Preview terrain, materials and collisions for supported blueprints. With writes enabled, construction drones do the work and your agent can check each object’s progress.</p>
+          <div class="example">
+            <small data-zh="试着问智能体">Ask your agent</small>
+            <div class="snippet"><span data-zh="帮我检查这张蓝图和选址，只列出碰撞点和缺少的材料，先别放置。">Check this blueprint against the site. Show me collisions and missing materials before placing anything.</span><button type="button" class="copy js-only" aria-label="Copy example prompt" data-zh-label="复制示例提问"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#check"/></svg></button></div>
+          </div>
+        </div>
+        <figure>
+          <a class="preview" href="images/sol.webp">
+            <img src="images/sol.webp" width="1825" height="862" loading="lazy" alt="Sol Max production line at night with wind turbines, mining machines and conveyor belts" data-zh-alt="夜间的 Sol Max 产线，风机、采矿机和传送带沿地表展开">
+            <span class="expand"><svg class="icon" aria-hidden="true"><use href="icons.svg#max"/></svg><span class="sr" data-zh="放大">Enlarge</span></span>
+          </a>
+          <figcaption><span data-zh="游戏实拍 · Sol Max · v0.3.2">In-game capture · Sol Max · v0.3.2</span></figcaption>
+        </figure>
+      </div>
+      <div class="feature" id="panel-orbit">
+        <div class="description">
+          <h3 data-zh="跟踪球壳的建造进度">Track the shell as it grows</h3>
+          <p data-zh="预估火箭与太阳帆用量，跟踪交付并查看射线接收站发电量。在一次和平模式 1 倍资源实测中，完工球壳重启后保留了全部 150 个结构点和 224 个壳面单元。">Preview rocket and solar sail costs, follow deliveries and check ray receiver output. In one peaceful 1× run, a completed shell retained all 150 structure points and 224 cells after a cold restart.</p>
+          <div class="example">
+            <small data-zh="试着问智能体">Ask your agent</small>
+            <div class="snippet"><span data-zh="目前交付了多少结构点和壳面单元？再查一下射线接收站的实际发电量。">How many structure points and cells have arrived? Check the ray receivers for actual power output.</span><button type="button" class="copy js-only" aria-label="Copy example prompt" data-zh-label="复制示例提问"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#check"/></svg></button></div>
+          </div>
+        </div>
+        <figure>
+          <a class="preview" href="images/ascension.webp">
+            <img src="images/ascension.webp" width="1881" height="836" loading="lazy" alt="An illustrated Dyson sphere above the planet’s launch facilities" data-zh-alt="行星发射设施上空的戴森球概念插画">
+            <span class="expand"><svg class="icon" aria-hidden="true"><use href="icons.svg#max"/></svg><span class="sr" data-zh="放大">Enlarge</span></span>
+          </a>
+          <figcaption><span data-zh="概念插画 · Ascension">Concept art · Ascension</span><a href="https://github.com/Arcueid77/Spherewright/blob/main/docs/release-notes/v0.6.0.md" data-doc><span data-zh="查看实测">Read the results</span><svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a></figcaption>
+        </figure>
+      </div>
+    </section>
+    <section id="start" aria-labelledby="start-title">
+      <div class="wrap split">
+        <div>
+          <h2 id="start-title" data-zh="快速开始">Quick start</h2>
+          <p data-zh="请先在 Windows x64 上为《戴森球计划》单独安装 BepInEx 5，并准备支持本地 MCP 的 AI 客户端。ZIP 已包含配套的插件和 MCP 服务端，无需 .NET SDK。">Install BepInEx 5 separately for Dyson Sphere Program on Windows x64. Use a client that supports local MCP. The ZIP includes the plugin and matching MCP server. No .NET SDK required.</p>
+          <a class="button primary" href="https://github.com/Arcueid77/Spherewright/releases/latest" data-download><svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg><span data-zh="下载 Windows 版">Download for Windows</span></a>
+          <div class="install-links">
+            <a href="https://github.com/Arcueid77/Spherewright/releases/latest" data-checksums class="inline-link"><span data-zh="SHA-256 校验文件">SHA-256 checksums</span><svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a>
+            <a class="inline-link" href="https://github.com/Arcueid77/Spherewright/blob/main/docs/release-installation.md" data-doc><span data-zh="完整安装指南">Full installation guide</span><svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a>
+          </div>
+        </div>
+        <ol class="steps">
+          <li>
+            <h3 data-zh="校验并安装">Verify and install</h3>
+            <p data-zh="按发行说明核对游戏和 BepInEx 的版本。退出游戏并停止 MCP，校验同版 Windows ZIP 的 SHA-256。完整解压后，在该目录打开 PowerShell 并运行以下命令。">Check the release’s DSP and BepInEx versions. Close the game and stop MCP. Verify the Windows ZIP against its matching SHA-256, extract it and run this in PowerShell from the extracted folder.</p>
+            <div class="snippet code"><pre><code>./install.ps1</code></pre><button type="button" class="copy js-only" aria-label="Copy command" data-zh-label="复制命令"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#check"/></svg></button></div>
+          </li>
+          <li>
+            <h3 data-zh="连接你的智能体">Connect your agent</h3>
+            <p data-zh="复制安装结果中的 mcpExecutable 路径。在客户端注册为无参数的本地 stdio 服务。使用 Codex CLI 时，运行以下命令并按提示粘贴路径。">Copy the mcpExecutable path from the installer. Register it as a local stdio server with no arguments. For Codex CLI, run this and paste the path when prompted.</p>
+            <div class="snippet code shell">
+              <span class="shell-name">PowerShell</span>
+              <pre><code>$mcpExe = Read-Host 'Spherewright.Mcp.exe'
+codex mcp add spherewright -- "$mcpExe"
+codex mcp list</code></pre><button type="button" class="copy js-only" aria-label="Copy command" data-zh-label="复制命令"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#check"/></svg></button></div>
+          </li>
+          <li>
+            <h3 data-zh="先做只读检查">Start with a read-only check</h3>
+            <p data-zh="启动已加载插件的游戏，停在主菜单。请智能体调用下面的工具，对照安装包核对插件和游戏版本。默认无需开启写入。">Launch the modded game and wait at the main menu. Ask your agent to call this tool. Compare the plugin and game versions with the package manifest. Leave writes off for this check.</p>
+            <div class="snippet code"><code>spherewright_get_status</code><button type="button" class="copy js-only" aria-label="Copy tool name" data-zh-label="复制工具名"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#check"/></svg></button></div>
+          </li>
+        </ol>
+      </div>
+    </section>
+    <section class="wrap split faq" id="faq" aria-labelledby="faq-title">
+      <div>
+        <h2 id="faq-title" data-zh="常见问题">FAQ</h2>
+        <a class="inline-link" href="https://github.com/Arcueid77/Spherewright/issues"><span data-zh="反馈问题">Report an issue</span><svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a>
+      </div>
+      <div>
+        <details>
+          <summary><span data-zh="需要自己准备 AI 智能体吗？">Do I need my own AI agent?</span><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg></summary>
+          <p data-zh="需要。请使用支持本地 stdio MCP 的客户端。Spherewright 提供游戏插件和 MCP 服务端，模型和工具调用由你选择的客户端负责。">Yes. Use a client that supports local MCP over stdio. Spherewright provides the game plugin and MCP server. Your client supplies the model and decides which tools to call.</p>
+        </details>
+        <details>
+          <summary><span data-zh="会直接改动我的游戏和存档吗？">Can it change my game or my saves?</span><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg></summary>
+          <p data-zh="插件默认只读。需要执行操作时，设置 Safety.AllowWrites=true 并重启游戏。每次变更都要先生成新计划，再单独提交。导入支持的存档还需开启 Safety.AllowUserSaveImport=true 并确认，之后在独立副本中继续游戏。请保留自己的备份。">The plugin starts read-only. To allow actions, set Safety.AllowWrites=true and restart DSP. Each change requires a fresh plan and a separate commit. Importing a supported save also requires Safety.AllowUserSaveImport=true and confirmation. Play continues in a separate copy. Keep your own backups.</p>
+        </details>
+        <details>
+          <summary><span data-zh="游戏版本比正式支持的版本新怎么办？">What if my DSP version is newer?</span><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg></summary>
+          <p data-zh="智能体可以请求你批准某个具体新版的试跑。试跑可能崩溃或损坏存档，请隔离游戏和存档目录，只用新档或副本。可随时在对话中撤销批准。试跑授权不包含跨版本迁移。">Your agent can request approval to try one specific newer build. A trial may crash or damage saves. Use separate game and save folders with a new world or copies only. You can revoke approval in chat. Trial approval does not enable migration.</p>
+        </details>
+        <details>
+          <summary><span data-zh="支持哪些游戏模式？">Which game modes are supported?</span><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg></summary>
+          <p data-zh="建议从和平单人模式、1 倍资源、非沙盒世界开始。黑雾战斗、多人联机和其他模组的兼容性尚未经过全面验证。">Start with peaceful single-player, standard 1× resources and sandbox mode off. Dark Fog combat, multiplayer and compatibility with other mods have not been validated broadly.</p>
+        </details>
+        <details>
+          <summary><span data-zh="哪些数据在本地处理？">What stays on my computer?</span><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg></summary>
+          <p data-zh="游戏插件和 MCP 服务端通过本机经过认证的命名管道通信。AI 客户端可能把工具结果传给模型提供商，连接前请核对客户端的隐私设置。不要把令牌或私人存档信息粘贴到对话中。">The plugin and MCP server communicate locally through an authenticated named pipe. Your AI client may send tool results to its model provider. Check the client’s privacy settings before connecting. Never paste tokens or private save details into a prompt.</p>
+        </details>
+        <details>
+          <summary><span data-zh="如何升级或卸载？">How do I update or uninstall?</span><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg></summary>
+          <p data-zh="先退出游戏并停止 MCP，备份存档、票据、Journal 和 runtime-handoff。升级时用新版安装包成套更新，重新注册路径。手动卸载时将安装结果中的两个 Spherewright 目录移到备份位置，并移除 MCP 注册。通过模组管理器安装的用户，请在原配置中操作。">Exit DSP and stop MCP first. Back up saves, tickets, the Journal and runtime-handoff. For updates, install the matching pair from the new ZIP and register the new path. To uninstall manually, move both installed Spherewright directories out of the installation and remove the MCP registration. For managed installs, use the same profile in your mod manager.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap foot">
+      <a class="brand" href="#top"><img src="mark.svg" alt="" width="38" height="38">Spherewright</a>
+      <nav aria-label="Footer" data-zh-label="页脚">
+        <a href="https://github.com/Arcueid77/Spherewright">GitHub</a>
+        <a href="https://github.com/Arcueid77/Spherewright/blob/main/docs/README.md" data-doc><span data-zh="文档">Docs</span><svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a>
+        <a href="https://github.com/Arcueid77/Spherewright/releases" data-zh="更新记录">Releases</a>
+        <a href="https://github.com/Arcueid77/Spherewright/blob/main/LICENSE" data-zh="MIT 许可">MIT License</a>
+      </nav>
+      <a class="back" href="#top"><span data-zh="返回顶部">Back to top</span><svg class="icon" aria-hidden="true"><use href="icons.svg#up"/></svg></a>
+    </div>
+  </footer>
+  <dialog aria-labelledby="viewer-title">
+    <div class="toolbar">
+      <span id="viewer-title"></span>
+      <button id="out" aria-label="Zoom out" data-zh-label="缩小"><svg class="icon" aria-hidden="true"><use href="icons.svg#minus"/></svg></button>
+      <button id="in" aria-label="Zoom in" data-zh-label="放大"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg></button>
+      <button id="close" aria-label="Close preview" data-zh-label="关闭预览" autofocus><svg class="icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button>
+    </div>
+    <div id="viewport" tabindex="0"><img id="full" alt=""></div>
+  </dialog>
+  <div id="feedback" role="status"></div>
+</body>
+</html>

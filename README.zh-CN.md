@@ -1,6 +1,6 @@
 # Spherewright
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [项目官网](https://arcueid77.github.io/Spherewright/?lang=zh)
 
 Spherewright 通过配套 MCP 服务和 BepInEx Plugin，把外部 Agent 接入《戴森球计划》。结构化观察、确定性规划 helper 和有界原生动作保留正常材料、科研、供电、施工无人机及游戏时间约束。产品不内置 LLM 或自主扩产循环。
 

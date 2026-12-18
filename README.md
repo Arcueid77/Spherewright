@@ -1,6 +1,6 @@
 # Spherewright
 
-[English](README.md) · [简体中文](README.zh-CN.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Website](https://arcueid77.github.io/Spherewright/?lang=en)
 
 Spherewright connects an external Agent to **Dyson Sphere Program** through a matching MCP server and BepInEx Plugin. Structured observation, deterministic planning helpers and bounded native actions preserve ordinary materials, research, power, construction drones and game time. The product embeds no LLM or autonomous expansion loop.
 
