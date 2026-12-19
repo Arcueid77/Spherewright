@@ -91,7 +91,7 @@ This feature requires a build with the `ApprovedTrialGameVersion` setting. Use m
 
 Compatibility remains unverified. `AllowWrites` and `AllowUserSaveImport` keep their existing values.
 
-Trial approval grants no migration. An incompatible dependency or unrecognized save layout can still prevent operation. A trial Save uses a fresh native file. Replacing a verified owned primary or returning to the menu with a verified LastExit retains the previous file as a unique `.trial-*.bak` sibling. Rejected staged files may remain as `.unverified`. Keep enough space for these copies. DSP's own automatic saves and manual exits remain under game control.
+Trial approval grants no general migration. The only researched trial migration is the exact expired-primary `0.10.35.29151→0.10.35.29659` path; it needs a separate fresh `reauthorize_expired_primary` prepare and a later explicit confirmation for its disclosed digest. Do not infer this confirmation from the Native trial prompt. An incompatible dependency or unrecognized save layout can still prevent operation. A trial Save uses a fresh native file. Replacing a verified owned primary or returning to the menu with a verified LastExit retains the previous file as a unique `.trial-*.bak` sibling. Rejected staged files may remain as `.unverified`. Keep enough space for these copies. DSP's own automatic saves and manual exits remain under game control. See the [exact-pair research](research/game-api-version-0.10.35.29659.md).
 
 ## Begin a session
 

@@ -9,12 +9,15 @@ namespace Spherewright.Plugin.Game;
 internal static class TrialSave
 {
     internal static bool Save(GameVersionAdmission admission, string destination, string ownedIdentity,
-        bool replaceOwnedPrimary, out bool nativeSaved)
+        bool replaceOwnedPrimary, out bool nativeSaved, TrialSaveMigrationBinding? migrationBinding = null)
     {
         nativeSaved = false;
         if (!admission.IsTrial || GameMain.gameName != ownedIdentity
             || (replaceOwnedPrimary && destination != ownedIdentity))
             throw new TrialSaveException("The trial and owned save identity could not be confirmed.");
+        if (migrationBinding is not null
+            && (!replaceOwnedPrimary || !migrationBinding.MatchesTarget(admission.GameVersion, ownedIdentity)))
+            throw new TrialSaveException("The exact authorized migration source is unavailable for this trial save.");
 
         var tick = GameMain.gameTick;
         var path = GameSave.SavePath(destination);
@@ -29,22 +32,32 @@ internal static class TrialSave
         var exists = Exists(path);
         if (exists && !replaceOwnedPrimary)
             throw new TrialSaveException("The new trial save destination is already in use.");
+        if (migrationBinding is not null && !exists)
+            throw new TrialSaveException("The exact pre-migration primary is missing; a trial migration cannot create a replacement world.");
 
         try
         {
             // Hold the previous file read-only across the native save and check the
             // complete staged file before releasing either handle for promotion.
-            using (var previous = exists ? OwnedSaveRecoveryLease.Open(path, ownedIdentity, admission) : null)
+            using (var previous = exists ? OwnedSaveRecoveryLease.Open(path, ownedIdentity, admission,
+                allowTrialMigrationSource: migrationBinding is not null && !migrationBinding.PrimaryReplaced) : null)
             {
                 if (previous is not null && (!previous.Prefix.Peaceful || previous.Prefix.GameTick > tick))
                     throw new TrialSaveException("The existing primary is newer or its peaceful state is unproved.");
+                if (previous is not null && migrationBinding is not null
+                    && !ValidateBoundMigrationPrimary(previous, ownedIdentity, admission, migrationBinding))
+                    throw new TrialSaveException("The existing primary no longer matches the exact authorized migration source and world.");
                 nativeSaved = GameSave.SaveCurrentGame(temporaryName);
                 if (!nativeSaved) return false;
 
                 using var staged = OwnedSaveRecoveryLease.Open(temporary, ownedIdentity, admission);
+                var sameWorld = previous is null ? staged.HasNativeWorldIdentity()
+                    : migrationBinding is not null && !migrationBinding.PrimaryReplaced
+                        ? staged.HasSameNativeWorldIdentityForTrialMigration(previous)
+                        : staged.HasSameNativeWorldIdentity(previous);
                 if (staged.Prefix.GameTick != tick || !staged.Prefix.Peaceful
                     || GameMain.gameTick != tick || GameMain.gameName != ownedIdentity
-                    || !(previous is null ? staged.HasNativeWorldIdentity() : staged.HasSameNativeWorldIdentity(previous)))
+                    || !sameWorld)
                     throw new TrialSaveException("The staged trial save did not prove the same world, peace and exact tick.");
                 GameSave.ReadHeader(temporaryName, false, out var header);
                 if (header is null || header.gameTick != tick)
@@ -53,8 +66,11 @@ internal static class TrialSave
 
             // No overwrite fallback. File.Move refuses a concurrent creation, and
             // File.Replace keeps the original under a unique non-loadable name.
-            if (exists) File.Replace(temporary, path, BackupPath(path));
+            var originalBackupPath = exists ? BackupPath(path) : null;
+            if (exists) File.Replace(temporary, path, originalBackupPath);
             else File.Move(temporary, path);
+            if (migrationBinding is not null && !migrationBinding.PrimaryReplaced)
+                migrationBinding.RecordPrimaryPromotion(originalBackupPath!);
             return true;
         }
         finally
@@ -68,7 +84,8 @@ internal static class TrialSave
     // EndGame can independently write LastExit. Refuse a foreign, unknown or
     // newer fixed slot before the owned Save. Recheck and retain a copy only
     // after the current primary itself has been confirmed.
-    internal static string? CheckLastExit(GameVersionAdmission admission, string? identity, bool preserve)
+    internal static string? CheckLastExit(GameVersionAdmission admission, string? identity, bool preserve,
+        TrialSaveMigrationBinding? migrationBinding = null)
     {
         if (!admission.IsTrial) return null;
         if (GameMain.errored || string.IsNullOrWhiteSpace(identity))
@@ -77,10 +94,19 @@ internal static class TrialSave
         {
             var path = GameSave.SavePath(GameSave.LastExit);
             if (!Exists(path)) return null;
-            using var last = OwnedSaveRecoveryLease.Open(path, identity!, admission);
-            using var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(identity!), identity!, admission);
-            if (!last.Prefix.Peaceful || last.Prefix.GameTick > GameMain.gameTick
-                || !primary.Prefix.Peaceful || !last.HasSameNativeWorldIdentity(primary))
+            if (migrationBinding is not null && !migrationBinding.MatchesTarget(admission.GameVersion, identity!))
+                return "Trial menu return has no matching exact migration authority for the owned world.";
+            using var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(identity!), identity!, admission,
+                allowTrialMigrationSource: migrationBinding is not null && !migrationBinding.PrimaryReplaced);
+            if (!primary.Prefix.Peaceful || migrationBinding is not null
+                && !ValidateBoundMigrationPrimary(primary, identity!, admission, migrationBinding))
+                return "Trial menu return cannot verify the exact owned primary and migration source.";
+            using var last = OwnedSaveRecoveryLease.Open(path, identity!, admission,
+                allowTrialMigrationSource: migrationBinding is not null);
+            var sameWorld = last.Prefix.GameVersion == primary.Prefix.GameVersion
+                ? last.HasSameNativeWorldIdentity(primary)
+                : last.HasSameNativeWorldIdentityForTrialMigration(primary);
+            if (!last.Prefix.Peaceful || last.Prefix.GameTick > GameMain.gameTick || !sameWorld)
                 return "Trial menu return cannot prove a safe same-world LastExit write.";
             if (preserve) File.Copy(path, BackupPath(path));
             return null;
@@ -92,6 +118,24 @@ internal static class TrialSave
     }
 
     private static string BackupPath(string path) => path + ".trial-" + Guid.NewGuid().ToString("N") + ".bak";
+
+    private static bool ValidateBoundMigrationPrimary(OwnedSaveRecoveryLease primary, string identity,
+        GameVersionAdmission admission, TrialSaveMigrationBinding binding)
+    {
+        if (!binding.MatchesTarget(admission.GameVersion, identity)) return false;
+        if (!binding.PrimaryReplaced)
+            return binding.MatchesSource(primary, identity);
+        var originalSourceBackupPath = binding.OriginalSourceBackupPath;
+        if (originalSourceBackupPath is null || originalSourceBackupPath.Length == 0
+            || !File.Exists(originalSourceBackupPath)) return false;
+        using var source = OwnedSaveRecoveryLease.Open(originalSourceBackupPath, identity, admission,
+            allowTrialMigrationSource: true);
+        return binding.MatchesSource(source, identity)
+            && primary.Prefix.GameVersion == binding.TargetVersion
+            && primary.Prefix.Peaceful
+            && primary.Prefix.GameTick >= source.Prefix.GameTick
+            && primary.HasSameNativeWorldIdentityForTrialMigration(source);
+    }
 
     private static bool Exists(string path)
     {
@@ -105,5 +149,57 @@ internal static class TrialSave
     private sealed class TrialSaveException : IOException
     {
         internal TrialSaveException(string reason) : base(reason) { }
+    }
+}
+
+internal sealed class TrialSaveMigrationBinding
+{
+    private readonly string _ownedIdentityHash;
+
+    internal TrialSaveMigrationBinding(string sourceVersion, string targetVersion, string sourceFingerprint,
+        long sourceGameTick, string ownedIdentity, string sessionId)
+    {
+        if (!OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(sourceVersion, targetVersion)
+            || string.IsNullOrWhiteSpace(sourceFingerprint) || sourceGameTick < 0
+            || string.IsNullOrWhiteSpace(ownedIdentity) || string.IsNullOrWhiteSpace(sessionId))
+            throw new ArgumentException("The trial migration binding is incomplete or outside its exact version pair.");
+        SourceVersion = sourceVersion;
+        TargetVersion = targetVersion;
+        SourceFingerprint = sourceFingerprint;
+        SourceGameTick = sourceGameTick;
+        _ownedIdentityHash = GameplayJournalIdentity.HashOwnedSaveIdentity(ownedIdentity);
+        SessionId = sessionId;
+    }
+
+    internal string SourceVersion { get; }
+    internal string TargetVersion { get; }
+    internal string SourceFingerprint { get; }
+    internal long SourceGameTick { get; }
+    internal string SessionId { get; }
+    internal bool PrimaryReplaced { get; private set; }
+    internal string? OriginalSourceBackupPath { get; private set; }
+
+    internal bool MatchesTarget(string targetVersion, string ownedIdentity) =>
+        OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(SourceVersion, TargetVersion)
+        && targetVersion == TargetVersion
+        && _ownedIdentityHash == GameplayJournalIdentity.HashOwnedSaveIdentity(ownedIdentity);
+
+    internal bool MatchesSession(string? sessionId, string targetVersion, string? ownedIdentity) =>
+        !string.IsNullOrWhiteSpace(sessionId) && sessionId == SessionId && ownedIdentity is not null
+        && MatchesTarget(targetVersion, ownedIdentity);
+
+    internal bool MatchesSource(OwnedSaveRecoveryLease source, string ownedIdentity) =>
+        MatchesTarget(TargetVersion, ownedIdentity)
+        && source.Prefix.GameVersion == SourceVersion
+        && source.Prefix.GameTick == SourceGameTick
+        && source.Prefix.Peaceful && source.Prefix.MatchesExpectedIdentity
+        && source.Fingerprint == SourceFingerprint;
+
+    internal void RecordPrimaryPromotion(string backupPath)
+    {
+        if (PrimaryReplaced || string.IsNullOrWhiteSpace(backupPath))
+            throw new InvalidOperationException("The original trial migration primary backup is not unique.");
+        OriginalSourceBackupPath = backupPath;
+        PrimaryReplaced = true;
     }
 }

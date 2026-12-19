@@ -5,7 +5,7 @@ namespace Spherewright.Bridge.Core.Safety;
 /// <summary>Researched, directional native migration; never a wildcard version bypass.</summary>
 public static class OwnedWorldVersionCompatibilityPolicy
 {
-    public const int MaximumDurableTransitions = 5;
+    public const int MaximumDurableTransitions = 6;
     public const string SourceVersion = "0.10.34.28529";
     public const string TargetVersion = "0.10.35.29057";
     public const string TargetPatchVersion = "0.10.35.29088";
@@ -13,6 +13,9 @@ public static class OwnedWorldVersionCompatibilityPolicy
     public const string LatestPatchVersion = "0.10.35.29131";
     public const string NextPatchVersion = "0.10.35.29145";
     public const string CurrentNativeVersion = "0.10.35.29151";
+    // This build is deliberately not a researched target. It remains behind
+    // the existing exact-build Native trial approval gate.
+    public const string TrialTargetVersion = "0.10.35.29659";
 
     public static bool IsResearchedTarget(string version) =>
         version == TargetVersion || version == TargetPatchVersion || version == CurrentPatchVersion
@@ -24,9 +27,13 @@ public static class OwnedWorldVersionCompatibilityPolicy
         || (source == CurrentPatchVersion && target == LatestPatchVersion)
         || (source == LatestPatchVersion && target == NextPatchVersion)
         || (source == NextPatchVersion && target == CurrentNativeVersion)
+        || (source == CurrentNativeVersion && target == TrialTargetVersion)
         // A direct native adoption records one real transition, not synthetic
         // adoptions of the releases that this owned world never loaded.
         || (source == TargetPatchVersion && target == CurrentNativeVersion);
+
+    public static bool IsTrialPrimaryMigration(string source, string target) =>
+        source == CurrentNativeVersion && target == TrialTargetVersion;
 
     public static bool AllowsReauthorization(string source, string target) =>
         !string.IsNullOrWhiteSpace(source) && (source == target || IsSupportedMigration(source, target));

@@ -30,6 +30,7 @@ internal sealed partial class GameSessionTracker
         var failedPredicate = "native_save_returned_true";
         var saveEvidence = preservation is null ? null
             : new NativeResumeDecisionEvidence("paused_owned_native_save", null, null, true);
+        var migrationBinding = TrialPrimaryMigrationBinding;
         saveEvidence?.NotReached("existing_primary_not_newer", "native_save_returned_true", "native_save_complete_prefix", "native_save_owned_identity",
             "native_save_version", "native_save_peaceful", "native_save_current_tick", "native_save_complete_file_hash",
             "native_save_bound_progress_and_quarantine","return_only_preservation_receipt");
@@ -55,7 +56,8 @@ internal sealed partial class GameSessionTracker
                 var path = GameSave.SavePath(_ownedSaveName);
                 if (File.Exists(path))
                 {
-                    using var existing = OwnedSaveRecoveryLease.Open(path, _ownedSaveName!, _flightCheckpoints.Admission);
+                    using var existing = OwnedSaveRecoveryLease.Open(path, _ownedSaveName!, _flightCheckpoints.Admission,
+                        allowTrialMigrationSource: migrationBinding is not null && !migrationBinding.PrimaryReplaced);
                     if (existing.Prefix.GameTick > preservation.GameTick)
                     {
                         saveEvidence?.Require(failedPredicate, false);
@@ -67,7 +69,8 @@ internal sealed partial class GameSessionTracker
             failedPredicate = "native_save_returned_true";
             GameMain.gameName = _ownedSaveName;
             nativeReturned = _flightCheckpoints.Admission.IsTrial
-                ? TrialSave.Save(_flightCheckpoints.Admission, _ownedSaveName!, _ownedSaveName!, replaceOwnedPrimary: true, out _)
+                ? TrialSave.Save(_flightCheckpoints.Admission, _ownedSaveName!, _ownedSaveName!, replaceOwnedPrimary: true, out _,
+                    migrationBinding is { PrimaryReplaced: false } ? migrationBinding : null)
                 : GameSave.SaveCurrentGame(_ownedSaveName);
             saveEvidence?.Require("native_save_returned_true", nativeReturned);
             if (nativeReturned != true)

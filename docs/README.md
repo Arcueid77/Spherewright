@@ -46,10 +46,11 @@ The latest formal release is [v0.6.2](https://github.com/Arcueid77/Spherewright/
 | Planetary navigation and shore arrival | [Research](research/game-api-native-surface-navigation.md) | [中文](research/game-api-native-surface-navigation.zh-CN.md) |
 | Research pause and resume | [Research](research/game-api-research-pause.md) | [中文](research/game-api-research-pause.zh-CN.md) |
 | Surface recovery lifecycle | [Research](research/native-surface-recovery-lifecycle.md) | [中文](research/native-surface-recovery-lifecycle.zh-CN.md) |
+| DSP 29151 → 29659 expired-primary migration | [Research](research/game-api-version-0.10.35.29659.md) | [中文](research/game-api-version-0.10.35.29659.zh-CN.md) |
 
 - [29151 compatibility preflight](validation/native-29151-preflight.md) / [中文](validation/native-29151-preflight.zh-CN.md): exact expired-primary direction, completed-history retention, offline evidence and pending live checks.
 
-[Environment](research/environment.md), [M0 historical baseline](research/game-api-m0.md), [Overseer](research/game-api-overseer.md), [Foundry](research/game-api-foundry.md), [29057/29088 history](research/game-api-version-0.10.35.md), [29104 history](research/game-api-version-0.10.35.29104.md), [29145 compatibility](research/game-api-version-0.10.35.29145.md) and [installation startup guard](research/installation-startup-guard.md) each have a complete Chinese companion. Research states its applicable version and direct symbols; historical findings do not certify the current runtime.
+[Environment](research/environment.md), [M0 historical baseline](research/game-api-m0.md), [Overseer](research/game-api-overseer.md), [Foundry](research/game-api-foundry.md), [29057/29088 history](research/game-api-version-0.10.35.md), [29104 history](research/game-api-version-0.10.35.29104.md), [29145 compatibility](research/game-api-version-0.10.35.29145.md), [29151→29659 migration](research/game-api-version-0.10.35.29659.md) and [installation startup guard](research/installation-startup-guard.md) each have a complete Chinese companion. Research states its applicable version and direct symbols; historical findings do not certify the current runtime.
 
 ## Compatibility paths
 

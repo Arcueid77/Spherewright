@@ -969,12 +969,19 @@ internal sealed partial class OwnedWorldResumeCoordinator
             if (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeExpiredPrimary
                 || request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeVersionChangedPrimary)
             {
-                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
+                var expiredPrimary = request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeExpiredPrimary;
+                var allowTrialMigrationSource = expiredPrimary && _tickets.Admission.IsTrial
+                    && OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(ticket.GameVersion, _tickets.CurrentGameVersion);
+                lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName,
+                    _tickets.Admission, allowTrialMigrationSource);
                 rejection = (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeVersionChangedPrimary
                     ? OwnedWorldPrimaryMigrationPolicy.ValidateCandidate(ticket.MinimumGameTick,
                         ticket.GameVersion, _tickets.CurrentGameVersion, lease.Prefix)
                     : OwnedWorldReauthorizationPolicy.ValidateCandidate(ticket.MinimumGameTick, ticket.GameVersion, lease.Prefix))
                     ?? string.Empty;
+                if (rejection.Length == 0 && expiredPrimary && ticket.GameVersion != _tickets.CurrentGameVersion
+                    && !_tickets.CanAppendExpiredPrimaryJournalTransition(ticket, provenance, lease.Prefix.GameTick))
+                    rejection = "The exact expired-primary Journal cannot record its next supported version transition within the durable checkpoint and bounded size limit.";
                 if (rejection.Length == 0)
                 {
                     payload = new OwnedWorldResumePlanPayload(ticket, OwnedWorldResumeSourceKind.OwnedPrimary,

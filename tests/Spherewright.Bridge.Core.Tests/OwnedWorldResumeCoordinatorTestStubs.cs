@@ -49,6 +49,7 @@ internal sealed partial class GameSessionTracker : IDisposable
 {
     internal bool IsCurrentSessionOwned { get; set; }
     internal string? OwnedSaveName { get; set; }
+    internal TrialSaveMigrationBinding? TrialPrimaryMigrationBinding { get; set; }
     internal string? SessionId { get; set; }
     internal long Revision { get; set; }
     internal string? ResumeAdoptionError { get; set; }

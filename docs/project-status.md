@@ -6,6 +6,10 @@
 
 **[Spherewright 0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)** was released on 2026-12-14 from `f342fb87` for Windows x64, DSP `0.10.35.29151` and BepInEx `5.4.17.0`. Both archives exposed 77 MCP tools and one playbook. All six downloads matched their local hashes. DSP `0.10.35.29659` remains an opt-in trial. [Installation](release-installation.md) · [Validation scope](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md)
 
+## 0.7 compatibility maintenance (2026-12-18)
+
+The development candidate adds only the exact expired-primary `0.10.35.29151→0.10.35.29659` migration. Native trial admission and a separate fresh, digest-bound reauthorization confirmation are both required. Default resume remains same-version; active-primary migration remains limited to its previously qualified pairs. DSP 29659 remains an opt-in trial, not a generally supported runtime. Exact-format inspection, the complete Release-configuration solution build, 7,680 tests and the source MCP/playbook check pass offline. Actual Native loading, the sixth durable Journal transition, first ordinary save/menu return and same-version cold recovery are still live acceptance gates. See [exact-pair research](research/game-api-version-0.10.35.29659.md) and [compatibility validation](validation/native-29151-preflight.md).
+
 ## 0.6.0 Ascension
 
 **Spherewright 0.6.0 (Ascension)** was released on 2026-11-21 for Windows x64, DSP `0.10.35.29151` and BepInEx `5.4.17`. Direct installation and mod-manager installation are both available. [Install](release-installation.md) · [GitHub](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.0) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)

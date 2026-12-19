@@ -1,5 +1,6 @@
 using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Journals;
+using Spherewright.Plugin.Transport;
 using Xunit;
 
 namespace Spherewright.Bridge.Core.Tests;
@@ -20,6 +21,11 @@ public sealed class OwnedWorldVersionCompatibilityPolicyTests
         Assert.True(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(LatestPatch, NextPatch));
         Assert.True(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(NextPatch, CurrentNative));
         Assert.True(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(TargetPatch, CurrentNative));
+        Assert.True(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(CurrentNative, TrialTarget));
+        Assert.False(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(CurrentNative, NextPatch));
+        Assert.False(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(NextPatch, TrialTarget));
+        Assert.False(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(TrialTarget, CurrentNative));
+        Assert.False(OwnedWorldVersionCompatibilityPolicy.IsResearchedTarget(TrialTarget));
         Assert.False(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(LatestPatch, CurrentNative));
         Assert.False(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(CurrentNative, NextPatch));
         Assert.False(OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(NextPatch, "0.10.35.29152"));
@@ -52,6 +58,10 @@ public sealed class OwnedWorldVersionCompatibilityPolicyTests
     [InlineData("0.10.35.29145", "0.10.35.29145", true)]
     [InlineData("0.10.35.29145", "0.10.35.29151", true)]
     [InlineData("0.10.35.29151", "0.10.35.29151", true)]
+    [InlineData("0.10.35.29151", "0.10.35.29659", true)]
+    [InlineData("0.10.35.29659", "0.10.35.29659", true)]
+    [InlineData("0.10.35.29145", "0.10.35.29659", false)]
+    [InlineData("0.10.35.29659", "0.10.35.29151", false)]
     [InlineData("0.10.35.29131", "0.10.35.29151", false)]
     [InlineData("0.10.35.29151", "0.10.35.29145", false)]
     [InlineData("0.10.35.29104", "0.10.35.29145", false)]
@@ -183,6 +193,36 @@ public sealed class OwnedWorldVersionCompatibilityPolicyTests
             Source, proposed, EntryCount, NextPatch, CurrentNative, fifth));
         Assert.False(OwnedWorldVersionCompatibilityPolicy.JournalMatches(
             Source, proposed.Append(fifth).ToArray(), EntryCount, CurrentNative));
+    }
+
+    [Fact]
+    public void SixthTransitionExtendsTheLongestRealJournalPathAndFitsTheBoundedSerialization()
+    {
+        var original = new[]
+        {
+            ValidTransition(to: TargetPatch),
+            ValidTransition(from: TargetPatch, to: CurrentPatch, adoptedAt: AdoptedTick + 1),
+            ValidTransition(from: CurrentPatch, to: LatestPatch, adoptedAt: AdoptedTick + 2),
+            ValidTransition(from: LatestPatch, to: NextPatch, adoptedAt: AdoptedTick + 3),
+            ValidTransition(from: NextPatch, to: CurrentNative, adoptedAt: AdoptedTick + 4),
+        };
+        var sixth = ValidTransition(from: CurrentNative, to: TrialTarget, adoptedAt: AdoptedTick + 5);
+        var proposed = original.Append(sixth).ToArray();
+
+        Assert.Equal(6, OwnedWorldVersionCompatibilityPolicy.MaximumDurableTransitions);
+        Assert.True(OwnedWorldVersionCompatibilityPolicy.CanAppendTransition(
+            Source, original, EntryCount, CurrentNative, TrialTarget, sixth));
+        Assert.True(OwnedWorldVersionCompatibilityPolicy.JournalMatches(
+            Source, proposed, EntryCount, TrialTarget));
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(PluginJson.Serialize(proposed))
+            < 16 * 1024 * 1024);
+
+        var unsupportedSeventh = ValidTransition(from: TrialTarget, to: "0.10.35.29660",
+            adoptedAt: AdoptedTick + 6);
+        Assert.False(OwnedWorldVersionCompatibilityPolicy.JournalMatches(
+            Source, proposed.Append(unsupportedSeventh).ToArray(), EntryCount, "0.10.35.29660"));
+        Assert.False(OwnedWorldVersionCompatibilityPolicy.CanAppendTransition(
+            Source, proposed, EntryCount, TrialTarget, CurrentNative, unsupportedSeventh));
     }
 
     [Fact]
@@ -335,6 +375,7 @@ public sealed class OwnedWorldVersionCompatibilityPolicyTests
     private const string LatestPatch = OwnedWorldVersionCompatibilityPolicy.LatestPatchVersion;
     private const string NextPatch = OwnedWorldVersionCompatibilityPolicy.NextPatchVersion;
     private const string CurrentNative = OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion;
+    private const string TrialTarget = OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion;
 
     private static GameplayJournalVersionTransition ValidTransition(
         string from = Source,

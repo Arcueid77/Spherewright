@@ -19,6 +19,7 @@ public sealed class OwnedWorldResumeTicketStoreIntegrationTests
     private const string LatestPatchGameVersion = "0.10.35.29131";
     private const string NextPatchGameVersion = "0.10.35.29145";
     private const string CurrentNativeGameVersion = "0.10.35.29151";
+    private const string TrialTargetGameVersion = "0.10.35.29659";
     private const string OwnedSaveName = "synthetic-protected-world-identity";
     private const string SessionId = "synthetic-session";
     private const int PlanetId = 104;
@@ -221,6 +222,35 @@ public sealed class OwnedWorldResumeTicketStoreIntegrationTests
         Assert.True(complete.Store.TryGetActiveTicket(complete.Token, out _, out _));
         using var missingFifth = VersionTransitionScenario.CreateActive(CurrentNativeGameVersion, GameVersion, OriginalFourTransitions());
         Assert.False(missingFifth.Store.TryGetActiveTicket(missingFifth.Token, out _, out _));
+    }
+
+    [Fact]
+    public void NormalTrialTargetColdResumeNeedsTheDurableSixthTransition()
+    {
+        var fifth = OriginalFourTransitions().Append(new GameplayJournalVersionTransition
+        {
+            FromGameVersion = NextPatchGameVersion, ToGameVersion = CurrentNativeGameVersion,
+            AdoptedAtGameTick = MinimumTick, DurableThroughSequence = 2, RecordedAtUtc = "2026-10-17T00:00:00Z",
+        }).ToArray();
+        var sixth = new GameplayJournalVersionTransition
+        {
+            FromGameVersion = CurrentNativeGameVersion, ToGameVersion = TrialTargetGameVersion,
+            AdoptedAtGameTick = MinimumTick + 1, DurableThroughSequence = 2,
+            RecordedAtUtc = "2026-12-18T00:00:00Z",
+        };
+        using var complete = VersionTransitionScenario.CreateActive(
+            TrialTargetGameVersion, GameVersion, fifth.Append(sixth).ToArray());
+        complete.MutateBoth(ticket => ticket.MinimumGameTick = MinimumTick + 1);
+        var admission = GameVersionAdmission.Evaluate(TrialTargetGameVersion, TrialTargetGameVersion);
+        Assert.True(admission.IsTrial);
+        var completeStore = complete.OpenStore(TrialTargetGameVersion, admission);
+        Assert.True(completeStore.TryGetActiveTicket(complete.Token, out var ticket, out _));
+        Assert.Equal(TrialTargetGameVersion, ticket!.GameVersion);
+
+        using var missingSixth = VersionTransitionScenario.CreateActive(
+            TrialTargetGameVersion, GameVersion, fifth);
+        var missingStore = missingSixth.OpenStore(TrialTargetGameVersion, admission);
+        Assert.False(missingStore.TryGetActiveTicket(missingSixth.Token, out _, out _));
     }
 
     private static GameplayJournalVersionTransition[] OriginalFourTransitions()
@@ -773,7 +803,8 @@ public sealed class OwnedWorldResumeTicketStoreIntegrationTests
             return scenario;
         }
 
-        public OwnedWorldResumeTicketStore OpenStore(string runtimeGameVersion) => NewStore(runtimeGameVersion);
+        public OwnedWorldResumeTicketStore OpenStore(string runtimeGameVersion, GameVersionAdmission? admission = null) =>
+            NewStore(runtimeGameVersion, admission);
 
         public void Dispose()
         {
@@ -822,10 +853,10 @@ public sealed class OwnedWorldResumeTicketStoreIntegrationTests
 
         public void Reopen(string runtimeGameVersion) => Store = NewStore(runtimeGameVersion);
 
-        private OwnedWorldResumeTicketStore NewStore(string gameVersion) => new(
-            _runtimeDirectory, _handoffDirectory, "version-transition-test-bridge", gameVersion, new ManualLogSource());
+        private OwnedWorldResumeTicketStore NewStore(string gameVersion, GameVersionAdmission? admission = null) => new(
+            _runtimeDirectory, _handoffDirectory, "version-transition-test-bridge", gameVersion, new ManualLogSource(), admission);
 
-        private void MutateBoth(Action<OwnedWorldResumeTicket> mutate)
+        public void MutateBoth(Action<OwnedWorldResumeTicket> mutate)
         {
             Mutate(RuntimeTicketPath, mutate);
             Mutate(HandoffTicketPath, mutate);

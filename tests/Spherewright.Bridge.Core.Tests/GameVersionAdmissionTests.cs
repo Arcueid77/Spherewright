@@ -192,6 +192,53 @@ namespace Spherewright.Bridge.Core.Tests
             Assert.False(OwnedSavePrefixReader.Read(bytes, "trial", trial).Peaceful);
         }
 
+        [Fact]
+        public void TrialApprovalAnd29151SourceReadRemainSeparateExactGates()
+        {
+            const string target = OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion;
+            Assert.False(OwnedWorldVersionCompatibilityPolicy.IsResearchedTarget(target));
+            Assert.True(GameVersionAdmission.IsTrialCandidate(target));
+            Assert.False(GameVersionAdmission.Evaluate(target, null).Allowed);
+            var trial = GameVersionAdmission.Evaluate(target, target);
+            Assert.True(trial.IsTrial);
+            Assert.True(trial.Allowed);
+            var status = new BridgeStatusSnapshotProvider("test", "plugin",
+                GameVersionAdmission.Evaluate(target, null), false).Capture();
+            Assert.Contains(target, status.TrialPrompt);
+            Assert.Contains("new or copied saves", status.TrialPrompt);
+
+            using var source = OwnedSavePrefixReaderTests.Fixture(identity: "synthetic-owned-primary",
+                versionPatch: 35, versionBuild: 29151, patch: 23, gameDescVersion: 10, header: 7);
+            Assert.Throws<InvalidDataException>(() => OwnedSavePrefixReader.Read(source,
+                "synthetic-owned-primary", trial));
+            source.Position = 0;
+            var sourcePrefix = OwnedSavePrefixReader.Read(source, "synthetic-owned-primary", trial,
+                allowTrialMigrationSource: true);
+            Assert.Equal(OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion, sourcePrefix.GameVersion);
+            Assert.True(sourcePrefix.MatchesExpectedIdentity);
+
+            using var skippedSource = OwnedSavePrefixReaderTests.Fixture(identity: "synthetic-owned-primary",
+                versionPatch: 35, versionBuild: 29145, patch: 23, gameDescVersion: 10, header: 7);
+            Assert.Throws<InvalidDataException>(() => OwnedSavePrefixReader.Read(skippedSource,
+                "synthetic-owned-primary", trial, allowTrialMigrationSource: true));
+
+            using var mixedSource = OwnedSavePrefixReaderTests.Fixture(identity: "synthetic-owned-primary",
+                versionPatch: 35, versionBuild: 29151, patch: 23, gameDescVersion: 11, header: 8);
+            Assert.Throws<InvalidDataException>(() => OwnedSavePrefixReader.Read(mixedSource,
+                "synthetic-owned-primary", trial, allowTrialMigrationSource: true));
+
+            using var wrongTargetLayout = OwnedSavePrefixReaderTests.Fixture(identity: "synthetic-owned-primary",
+                versionPatch: 35, versionBuild: 29659, patch: 23, gameDescVersion: 10, header: 7);
+            Assert.Throws<InvalidDataException>(() => OwnedSavePrefixReader.Read(wrongTargetLayout,
+                "synthetic-owned-primary", trial));
+
+            using var targetSave = OwnedSavePrefixReaderTests.Fixture(identity: "synthetic-owned-primary",
+                versionPatch: 35, versionBuild: 29659, patch: 23, gameDescVersion: 11, header: 8);
+            var targetPrefix = OwnedSavePrefixReader.Read(targetSave, "synthetic-owned-primary", trial);
+            Assert.Equal(target, targetPrefix.GameVersion);
+            Assert.True(targetPrefix.MatchesExpectedIdentity);
+        }
+
         [Theory]
         [InlineData(32001, 7, 13, 23, 10, true)]
         [InlineData(32002, 7, 13, 23, 10, true)]

@@ -3,7 +3,7 @@
 
 [English](protocol.md) | [简体中文](protocol.zh-CN.md)
 
-支持试跑的开发构建通过已认证的 `spherewright_get_status` 返回 `gameVersionStatus`（`supported`、`blocked` 或 `trial`）和可选的 `compatibilityNotice`。旧版插件可能不含这两个字段。未批准时游戏请求在分派前返回 `UNSUPPORTED_GAME_VERSION`，缺少必要接口可返回 `BRIDGE_NOT_READY`。状态查询只读。符合试跑条件时，`trialPrompt` 要求 Agent 主动询问并等待用户明确同意。`spherewright_decide_game_version_trial` 使用 `gameVersion`、`decision`（`approve` 或 `revoke`）、`trialDecisionToken`、`userConfirmedInConversation=true`。[批准和撤销](release-installation.zh-CN.md#手动批准新版-dsp-试跑)即时生效。一次性令牌绑定当前插件进程、精确版本和决定方向，十分钟后失效（`trialDecisionExpiresAtUtc`）。用户拒绝或未回答就停止。
+支持试跑的开发构建通过已认证的 `spherewright_get_status` 返回 `gameVersionStatus`（`supported`、`blocked` 或 `trial`）和可选的 `compatibilityNotice`。旧版插件可能不含这两个字段。未批准时游戏请求在分派前返回 `UNSUPPORTED_GAME_VERSION`，缺少必要接口可返回 `BRIDGE_NOT_READY`。状态查询只读。符合试跑条件时，`trialPrompt` 要求 Agent 主动询问并等待用户明确同意。`spherewright_decide_game_version_trial` 使用 `gameVersion`、`decision`（`approve` 或 `revoke`）、`trialDecisionToken`、`userConfirmedInConversation=true`。[批准和撤销](release-installation.zh-CN.md#手动批准新版-dsp-试跑)即时生效。一次性令牌绑定当前插件进程、精确版本和决定方向，十分钟后失效（`trialDecisionExpiresAtUtc`）。用户拒绝或未回答就停止。试跑批准不代表重新授权同意；精确过期主档 `29151→29659` 还需 fresh prepare 和之后针对 digest 的明确确认。
 
 在受支持的 `0.10.35.29151` 或已批准且具备所需接口的精确试跑版本中，进入自有世界后，`get_session_state.performance` 于主线程复制游戏平滑后的当前和平均帧率、更新率、配置的 FPS 目标及垂直同步设置。接口不可用时可返回 `performanceWarning` 并停发可用于写入的配置哈希。其他版本、非自有世界、菜单会话或尚无正有限速率时返回 `null`；其他不可用速率也为 `null`。启用垂直同步时，配置的 FPS 目标不一定实际生效。这些计数在暂停时可能滞后，不代表完整选址帧耗或实际产量，也不会改变游戏设置或时间；游戏 tick 和墙钟应另行比较。
 
@@ -537,7 +537,7 @@ Native Import 可将 double 宇宙坐标逆投影为 float 本地位置；普通
 
 原生加载前绑定固定源与当前主档的完整文件证据、精确同版本 owned/和平身份、原 Journal 及已成功 checkpoint/journey 来源；任何不可变恢复窗口授权须先持久化，再持久消费受保护凭据。成功 checkpoint 只作证据，绝不是加载源，也不伪造旧 `ActionRecord`。精确新 Native GameLoader 在 frame10 已完成且禁用的 `onLoadComplete` 同步回调，须在 Begin/InitLogic 后、首个 player(601) tick 前绑定新 Native logic，证明 owned 身份、原 Journal 与闭合 bootstrap 包络。在实时证明的运行前提下，bootstrap 要求核心至少2P、loaded 能量至少为受保护返程底线加2P；队列及可能无人机派发须闭合，独立护盾/激光扣费须被排除或由同一已证明的 P 覆盖。充能只使用新加载世界中自然运行的 Native GenerateEnergy，绝不 Resume 原隔离世界。该预检不伪称 Native tick 可用，也不发布 idle owner；证明未决禁止自动主档重存及本地/结构化写入。真实 Native pre-player(501) 须逐 tick 守护 bootstrap，只有某次证明原完整 strict13（核心至少13P、loaded 至少为原受保护返程底线加13P，以及原 tick/墙钟/翘曲器门）后，才可准入 idle owner、释放租约并允许重存，紧邻重存前仍须再核严格条件。原返航核心最低值仍是独立 fresh 返航起飞门，不追加为恢复接管条件。可行性须依 P/g 及 fresh 预算判定，不保证自然充能、后续 Move、任务或返程完成，也不降门或续预算。事后 Update 或轮询不能补首 tick 证明。充能在声明的 tick/墙钟任一上限先到时停止，且仍受原五分钟总接管上限约束；进入充能或更换 Host 均不重开。失败只暂停精确 owned 世界并隔离，不证明物理空闲，也不授予自动 Resume、Load 或重放。保留原 UTC 原件、最大/已花/返程预留 tick 及核心/loaded/翘曲器底线；原剩余储备不足则拒绝。
 
-恢复模式、证据 1–6、精确候选、下限、确认、租约、消耗、迁移见[安全模型](safety-model.zh-CN.md#protected-recovery-and-version-changes)。有效迁移只允许 `29104→29131`/5 或 `29131→29145`/6，过期主模式只允许已研究有向链，包括 `29145→29151` 和经过证明的直达 `29088→29151`。Journal 最多五次持久转换，只记录真实接管并保留全部旧链，默认仍限同版本。不增加选择器、回退、ticket 编辑或消耗后自动重放。
+恢复模式、证据 1–6、精确候选、下限、确认、租约、消耗、迁移见[安全模型](safety-model.zh-CN.md#protected-recovery-and-version-changes)。有效迁移只允许 `29104→29131`/5 或 `29131→29145`/6，过期主模式只允许已研究有向链，包括 `29145→29151`、经过证明的直达 `29088→29151` 及精确试跑 `29151→29659`。Journal 最多六次持久转换；第六次仅属于精确过期主档试跑对。它只记录真实接管并保留全部旧链，默认仍限同版本。不增加选择器、回退、ticket 编辑或消耗后自动重放。
 
 飞行 commit 先验证独立内部检查点。只恢复匹配失败或中断飞行，稳定到达或覆盖主进度会使能力退役。过渡时 `NO_LOCAL_PLANET` 不允许再飞行或加载。
 

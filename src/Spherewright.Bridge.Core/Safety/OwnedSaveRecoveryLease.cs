@@ -60,6 +60,28 @@ public sealed class OwnedSaveRecoveryLease : IDisposable
         return left is not null && right is not null && left.SequenceEqual(right);
     }
 
+    // GameDesc 10 and 11 share the audited fixed world-identity prefix, but a
+    // cross-version comparison is allowed only for the one explicitly bound
+    // 29151→29659 trial migration. Same-version callers keep the stricter method above.
+    public bool HasSameNativeWorldIdentityForTrialMigration(OwnedSaveRecoveryLease other)
+    {
+        if (other is null) return false;
+        var target = Prefix.GameVersion == OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion ? this
+            : other.Prefix.GameVersion == OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion ? other : null;
+        var source = ReferenceEquals(target, this) ? other : ReferenceEquals(target, other) ? this : null;
+        if (target is null || source is null
+            || !OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(source.Prefix.GameVersion, target.Prefix.GameVersion)
+            || source.Prefix.DescriptorVersion != 10 || target.Prefix.DescriptorVersion != 11
+            || !target.Prefix.Trial
+            || !source.Prefix.MatchesExpectedIdentity || !target.Prefix.MatchesExpectedIdentity)
+            return false;
+
+        var sourceIdentity = source.ReadNativeWorldIdentity();
+        var targetIdentity = target.ReadNativeWorldIdentity();
+        return sourceIdentity is not null && targetIdentity is not null
+            && sourceIdentity.SequenceEqual(targetIdentity);
+    }
+
     private byte[]? ReadNativeWorldIdentity()
     {
         // GameDesc.Export v10 and v11 have the same fixed prefix from
@@ -80,8 +102,9 @@ public sealed class OwnedSaveRecoveryLease : IDisposable
         finally { _stream.Position = position; }
     }
 
-    public static OwnedSaveRecoveryLease Open(string fixedSlotPath, string protectedIdentity, GameVersionAdmission? admission = null) =>
-        OpenCore(fixedSlotPath, protectedIdentity, allowRenamedIdentity: false, admission);
+    public static OwnedSaveRecoveryLease Open(string fixedSlotPath, string protectedIdentity,
+        GameVersionAdmission? admission = null, bool allowTrialMigrationSource = false) =>
+        OpenCore(fixedSlotPath, protectedIdentity, allowRenamedIdentity: false, admission, allowTrialMigrationSource);
 
     // This is only a file reader, not a source selector or authorization.
     // The caller must independently bind a fixed LastExit, original world
@@ -90,10 +113,11 @@ public sealed class OwnedSaveRecoveryLease : IDisposable
     {
         if ((File.GetAttributes(fixedSlotPath) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("The fixed LastExit must be a regular file.");
-        return OpenCore(fixedSlotPath, protectedIdentity, allowRenamedIdentity: true, admission);
+        return OpenCore(fixedSlotPath, protectedIdentity, allowRenamedIdentity: true, admission, allowTrialMigrationSource: false);
     }
 
-    private static OwnedSaveRecoveryLease OpenCore(string fixedSlotPath, string protectedIdentity, bool allowRenamedIdentity, GameVersionAdmission? admission)
+    private static OwnedSaveRecoveryLease OpenCore(string fixedSlotPath, string protectedIdentity, bool allowRenamedIdentity,
+        GameVersionAdmission? admission, bool allowTrialMigrationSource)
     {
         if (admission?.IsTrial == true && (File.GetAttributes(fixedSlotPath) & FileAttributes.ReparsePoint) != 0)
             throw OwnedSavePrefixReader.Unsupported("A trial requires a regular save file.");
@@ -104,7 +128,7 @@ public sealed class OwnedSaveRecoveryLease : IDisposable
                 throw OwnedSavePrefixReader.Unsupported($"Save exceeds the {MaximumFileBytes / MiB} MiB verification limit. Use a supported smaller copy.");
             var budget = VerificationBudget(stream.Length);
             var timer = Stopwatch.StartNew();
-            var prefix = OwnedSavePrefixReader.Read(stream, protectedIdentity, admission);
+            var prefix = OwnedSavePrefixReader.Read(stream, protectedIdentity, admission, allowTrialMigrationSource);
             if (!prefix.EmbeddedIdentityPresent || !prefix.MatchesExpectedIdentity && !allowRenamedIdentity)
                 throw OwnedSavePrefixReader.Unsupported("The fixed slot does not match the exact protected identity.");
             var writtenAt = new DateTimeOffset(File.GetLastWriteTimeUtc(fixedSlotPath), TimeSpan.Zero);
