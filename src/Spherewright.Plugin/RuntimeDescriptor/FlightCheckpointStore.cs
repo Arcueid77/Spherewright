@@ -155,6 +155,9 @@ internal sealed partial class FlightCheckpointStore
             throw new InvalidOperationException("A completed flight checkpoint and game tick are required.");
         }
 
+        if (HasReadOnlyPriorVersionVoyagerHistory)
+            throw new InvalidOperationException("The completed prior-version Voyager history and its retired checkpoint witness must be archived before a new checkpoint can replace them.");
+
         ticket.SavedGameTick = savedGameTick;
         using (var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.CheckpointSaveName), ticket.OwnedSaveName, Admission))
         {
@@ -383,10 +386,12 @@ internal sealed partial class FlightCheckpointStore
         return lease;
     }
 
-    private bool IsStructurallyValid(FlightCheckpointTicket? ticket) =>
+    private bool IsStructurallyValid(FlightCheckpointTicket? ticket) => IsStructurallyValid(ticket, _gameVersion);
+
+    private static bool IsStructurallyValid(FlightCheckpointTicket? ticket, string expectedGameVersion) =>
         ticket is not null
         && ticket.Version == TicketVersion
-        && string.Equals(ticket.GameVersion, _gameVersion, StringComparison.Ordinal)
+        && string.Equals(ticket.GameVersion, expectedGameVersion, StringComparison.Ordinal)
         && !string.IsNullOrWhiteSpace(ticket.CheckpointId)
         && !string.IsNullOrWhiteSpace(ticket.ReloadToken)
         && !string.IsNullOrWhiteSpace(ticket.CheckpointSaveName)

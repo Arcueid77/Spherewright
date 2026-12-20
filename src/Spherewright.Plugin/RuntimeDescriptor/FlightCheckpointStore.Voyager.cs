@@ -12,6 +12,8 @@ internal sealed partial class FlightCheckpointStore
 {
     private VoyagerJourneyRecord? _voyagerJourney;
     private bool _voyagerJourneyHardReadError;
+    private bool _voyagerJourneyHistoricalReadOnly;
+    internal bool HasReadOnlyPriorVersionVoyagerHistory => _voyagerJourneyHistoricalReadOnly;
     public string? VoyagerJourneyLoadError { get; private set; }
     public VoyagerJourneyRecord? VoyagerJourney => _voyagerJourney is null ? null
         : PluginJson.Deserialize<VoyagerJourneyRecord>(PluginJson.Serialize(_voyagerJourney));
@@ -26,6 +28,11 @@ internal sealed partial class FlightCheckpointStore
         bool failedLandingAdmissionProof = false)
     {
         rejection = string.Empty;
+        if (_voyagerJourneyHistoricalReadOnly)
+        {
+            rejection = "The completed prior-version Voyager history is read-only and cannot be replaced or extended.";
+            return false;
+        }
         if (_voyagerJourneyHardReadError)
         {
             rejection = "Preserve the unreadable original journey; a fresh record cannot overwrite its unknown reserve.";
@@ -226,8 +233,66 @@ internal sealed partial class FlightCheckpointStore
         if (stream.Length > 65536) throw new InvalidDataException("Journey record exceeds its finite bound.");
         using var reader = new StreamReader(stream, Encoding.UTF8, true);
         var record = PluginJson.Deserialize<VoyagerJourneyRecord>(reader.ReadToEnd());
-        if (!ValidVoyagerJourney(record)) throw new InvalidDataException("Journey identity is invalid.");
-        return record!;
+        if (ValidVoyagerJourney(record)) return record!;
+        if (IsReadOnlyCompletedTrialHistory(record))
+        {
+            _voyagerJourneyHistoricalReadOnly = true;
+            return record!;
+        }
+        throw new InvalidDataException("Journey identity is invalid.");
+    }
+
+    private bool IsReadOnlyCompletedTrialHistory(VoyagerJourneyRecord? record)
+    {
+        if (!ValidVoyagerJourneyStructure(record)
+            || record is null
+            || record.Phase != "completed"
+            || !record.ReturnLeg
+            || !record.RemotePlanetId.HasValue
+            || record.GameVersion != OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion
+            || _gameVersion != OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion
+            || !Admission.IsTrial
+            || !OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(record.GameVersion, _gameVersion)
+            || _currentTicket is not null)
+        {
+            return false;
+        }
+
+        var ticket = ReadRetiredHistoricalTicket(record.GameVersion);
+        if (ticket is null) return false;
+
+        return ticket.LifecycleState == FlightCheckpointLifecycleStates.Retired
+            && ticket.NativeLaunchArmed
+            && !ticket.ReloadPending
+            && !ticket.RecoveryRequiredAtGameTick.HasValue
+            && Guid.TryParse(record.ActiveCheckpointId, out _)
+            && Guid.TryParse(record.ActiveActionId, out _)
+            && Guid.TryParse(record.LastAccountedFlightActionId, out _)
+            && Guid.TryParse(ticket.CheckpointId, out _)
+            && Guid.TryParse(ticket.LastAttemptActionId, out _)
+            && ticket.VoyagerJourneyId == record.JourneyId
+            && ticket.CheckpointId == record.ActiveCheckpointId
+            && ticket.LastAttemptActionId == record.ActiveActionId
+            && record.LastAccountedFlightActionId == record.ActiveActionId
+            && ticket.SavedGameTick <= ticket.SuccessfulFlightAtGameTick
+            && ticket.SuccessfulFlightAtGameTick == record.LastLandedGameTick
+            && ticket.RetiredAtGameTick == record.CompletedSaveGameTick
+            && ticket.OwnedSaveName == record.OwnedSaveName
+            && ticket.OriginPlanetId == record.RemotePlanetId.Value
+            && ticket.DestinationPlanetId == record.HomePlanetId
+            && ticket.OriginStarId == record.DestinationStarId
+            && ticket.DestinationStarId == record.HomeStarId;
+    }
+
+    private FlightCheckpointTicket? ReadRetiredHistoricalTicket(string expectedGameVersion)
+    {
+        if (!File.Exists(_ticketPath) || Directory.Exists(_ticketPath)) return null;
+
+        using var stream = new FileStream(_ticketPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length > 65536) throw new InvalidDataException("Checkpoint record exceeds its finite bound.");
+        using var reader = new StreamReader(stream, Encoding.UTF8, true);
+        var ticket = PluginJson.Deserialize<FlightCheckpointTicket>(reader.ReadToEnd());
+        return IsStructurallyValid(ticket, expectedGameVersion) ? ticket : null;
     }
 
     private static bool ValidVoyagerTransition(VoyagerJourneyRecord? old, VoyagerJourneyRecord next, bool exactRecovery,
@@ -271,9 +336,12 @@ internal sealed partial class FlightCheckpointStore
             && ((old.Phase != "completed" && old.Phase != "recovered_closed") || next.Phase == old.Phase);
     }
 
-    private bool ValidVoyagerJourney(VoyagerJourneyRecord? r) => r is not null && r.Version == 1
+    private bool ValidVoyagerJourney(VoyagerJourneyRecord? r) => ValidVoyagerJourneyStructure(r)
+        && r!.GameVersion == _gameVersion;
+
+    private static bool ValidVoyagerJourneyStructure(VoyagerJourneyRecord? r) => r is not null && r.Version == 1
         && Guid.TryParse(r.JourneyId, out _) && !string.IsNullOrWhiteSpace(r.OwnedSaveName)
-        && r.GameVersion == _gameVersion && r.HomePlanetId > 0 && r.HomeStarId > 0 && r.DestinationStarId > 0
+        && !string.IsNullOrWhiteSpace(r.GameVersion) && r.HomePlanetId > 0 && r.HomeStarId > 0 && r.DestinationStarId > 0
         && r.HomeStarId != r.DestinationStarId
         && r.PlannedSurfaceWorkGameTicks >= 0
         && r.PlannedSurfaceWorkGameTicks <= VoyagerRecoveryWindowPolicy.MaximumAdditionalVoyagerGameTicks
