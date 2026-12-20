@@ -473,11 +473,42 @@ internal sealed partial class GameStateReader
             return OverseerScopeExceeded();
         }
 
+        var inserterScanCount = factorySystem.inserterCursor - 1L;
+        if (!TryConsumeBudget(
+                ref componentScanCount,
+                inserterScanCount,
+                MaximumOverseerDirectDiagnosticComponentScanCount))
+        {
+            capture = null;
+            return OverseerScopeExceeded();
+        }
+
+        var inputSorterBindings = new List<OverseerDiagnosticInputSorterBinding>();
+        for (var inserterId = 1; inserterId < factorySystem.inserterCursor; inserterId++)
+        {
+            ref var inserter = ref factorySystem.inserterPool[inserterId];
+            if (inserter.id == 0 || inserter.insertTarget <= 0) continue;
+            inputSorterBindings.Add(new OverseerDiagnosticInputSorterBinding(
+                inserterId, inserter.id, inserter.insertTarget));
+        }
+
+        if (!OverseerDiagnosticInputSorterIndex.TryCreate(
+                inputSorterBindings,
+                checked((int)inserterScanCount),
+                MaximumOverseerDirectDiagnosticComponentScanCount,
+                out var inputSorterIndex)
+            || inputSorterIndex is null)
+        {
+            capture = null;
+            return OverseerScopeExceeded();
+        }
+
         try
         {
             var error = TryCaptureAssemblerDirectDiagnostics(
                 factory,
                 logistics,
+                inputSorterIndex,
                 capture,
                 ref componentScanCount,
                 ref sourceReferenceScanCount);
@@ -486,6 +517,7 @@ internal sealed partial class GameStateReader
             error = TryCaptureLabDirectDiagnostics(
                 factory,
                 logistics,
+                inputSorterIndex,
                 capture,
                 ref componentScanCount,
                 ref sourceReferenceScanCount);
@@ -514,6 +546,7 @@ internal sealed partial class GameStateReader
     private static BridgeError? TryCaptureAssemblerDirectDiagnostics(
         PlanetFactory factory,
         OverseerDiagnosticLogisticsIndex logistics,
+        OverseerDiagnosticInputSorterIndex inputSorterIndex,
         OverseerDirectDiagnosticCapture capture,
         ref long topologyScanCount,
         ref long sourceReferenceScanCount)
@@ -553,6 +586,7 @@ internal sealed partial class GameStateReader
                 assembler.entityId,
                 assembler.recipeExecuteData.requires,
                 logistics,
+                inputSorterIndex,
                 ref topologyScanCount,
                 out var demandBindings,
                 out var upstreamCandidates);
@@ -611,6 +645,7 @@ internal sealed partial class GameStateReader
     private static BridgeError? TryCaptureLabDirectDiagnostics(
         PlanetFactory factory,
         OverseerDiagnosticLogisticsIndex logistics,
+        OverseerDiagnosticInputSorterIndex inputSorterIndex,
         OverseerDirectDiagnosticCapture capture,
         ref long topologyScanCount,
         ref long sourceReferenceScanCount)
@@ -653,6 +688,7 @@ internal sealed partial class GameStateReader
                 lab.entityId,
                 lab.recipeExecuteData.requires,
                 logistics,
+                inputSorterIndex,
                 ref topologyScanCount,
                 out var demandBindings,
                 out var upstreamCandidates);
@@ -1002,6 +1038,7 @@ internal sealed partial class GameStateReader
         int productionEntityId,
         IReadOnlyList<int> inputItemIds,
         OverseerDiagnosticLogisticsIndex logistics,
+        OverseerDiagnosticInputSorterIndex inputSorterIndex,
         ref long topologyScanCount,
         out Dictionary<int, OverseerDiagnosticLogisticsEndpoint>? demandBindings,
         out Dictionary<int, HashSet<int>>? upstreamCandidates)
@@ -1010,21 +1047,21 @@ internal sealed partial class GameStateReader
         upstreamCandidates = new Dictionary<int, HashSet<int>>();
         var inputItems = new HashSet<int>(inputItemIds);
         var inserterPool = factory.factorySystem.inserterPool;
-        if (!TryConsumeBudget(
-                ref topologyScanCount,
-                factory.factorySystem.inserterCursor - 1L,
-                MaximumOverseerDirectDiagnosticComponentScanCount))
+        var targetingSorters = inputSorterIndex.ForProductionEntity(productionEntityId);
+        foreach (var binding in targetingSorters)
         {
-            demandBindings = null;
-            upstreamCandidates = null;
-            return OverseerScopeExceeded();
-        }
+            var inserterId = binding.PoolIndex;
+            if (inserterId <= 0 || inserterId >= factory.factorySystem.inserterCursor
+                || inserterId >= inserterPool.Length)
+            {
+                demandBindings = null;
+                upstreamCandidates = null;
+                return NotReady("A production unit's input sorter index is outside the Native inserter pool.");
+            }
 
-        for (var inserterId = 1; inserterId < factory.factorySystem.inserterCursor; inserterId++)
-        {
             ref var inserter = ref inserterPool[inserterId];
             if (inserter.id == 0 || inserter.insertTarget != productionEntityId) continue;
-            if (inserter.id != inserterId
+            if (inserter.id != inserterId || inserter.id != binding.ComponentId
                 || inserter.entityId <= 0
                 || inserter.entityId >= factory.entityCursor
                 || inserter.entityId >= factory.entityPool.Length)
