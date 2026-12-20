@@ -28,14 +28,16 @@ internal sealed partial class FlightCheckpointStore
         bool failedLandingAdmissionProof = false)
     {
         rejection = string.Empty;
-        if (_voyagerJourneyHistoricalReadOnly)
-        {
-            rejection = "The completed prior-version Voyager history is read-only and cannot be replaced or extended.";
-            return false;
-        }
+        var replacingArchivedHistory = _voyagerJourneyHistoricalReadOnly;
         if (_voyagerJourneyHardReadError)
         {
             rejection = "Preserve the unreadable original journey; a fresh record cannot overwrite its unknown reserve.";
+            return false;
+        }
+        if (replacingArchivedHistory && _voyagerJourney is not null
+            && record.JourneyId == _voyagerJourney.JourneyId)
+        {
+            rejection = "The completed prior-version Voyager history is read-only and cannot be replaced or extended.";
             return false;
         }
         if (!ValidVoyagerJourney(record))
@@ -43,6 +45,7 @@ internal sealed partial class FlightCheckpointStore
             rejection = "The exact finite Voyager journey/reserve identity is incomplete.";
             return false;
         }
+        if (replacingArchivedHistory && !CanReplaceArchivedTrialHistory(record, out rejection)) return false;
         var temporary = Path.Combine(Path.GetDirectoryName(_ticketPath)!, ".voyager-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
@@ -66,6 +69,7 @@ internal sealed partial class FlightCheckpointStore
             if (File.Exists(VoyagerJourneyPath)) File.Replace(temporary, VoyagerJourneyPath, null, true);
             else File.Move(temporary, VoyagerJourneyPath);
             _voyagerJourney = PluginJson.Deserialize<VoyagerJourneyRecord>(PluginJson.Serialize(record));
+            _voyagerJourneyHistoricalReadOnly = false;
             VoyagerJourneyLoadError = null;
             return true;
         }
@@ -229,70 +233,15 @@ internal sealed partial class FlightCheckpointStore
 
     private VoyagerJourneyRecord ReadVoyagerRecord()
     {
-        using var stream = new FileStream(VoyagerJourneyPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > 65536) throw new InvalidDataException("Journey record exceeds its finite bound.");
-        using var reader = new StreamReader(stream, Encoding.UTF8, true);
-        var record = PluginJson.Deserialize<VoyagerJourneyRecord>(reader.ReadToEnd());
+        var bytes = ReadBoundedVoyagerEvidenceFile(VoyagerJourneyPath, 65536, "Journey record");
+        var record = DeserializeVoyagerEvidence<VoyagerJourneyRecord>(bytes);
         if (ValidVoyagerJourney(record)) return record!;
-        if (IsReadOnlyCompletedTrialHistory(record))
+        if (IsReadOnlyCompletedTrialHistory(record, bytes))
         {
             _voyagerJourneyHistoricalReadOnly = true;
             return record!;
         }
         throw new InvalidDataException("Journey identity is invalid.");
-    }
-
-    private bool IsReadOnlyCompletedTrialHistory(VoyagerJourneyRecord? record)
-    {
-        if (!ValidVoyagerJourneyStructure(record)
-            || record is null
-            || record.Phase != "completed"
-            || !record.ReturnLeg
-            || !record.RemotePlanetId.HasValue
-            || record.GameVersion != OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion
-            || _gameVersion != OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion
-            || !Admission.IsTrial
-            || !OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(record.GameVersion, _gameVersion)
-            || _currentTicket is not null)
-        {
-            return false;
-        }
-
-        var ticket = ReadRetiredHistoricalTicket(record.GameVersion);
-        if (ticket is null) return false;
-
-        return ticket.LifecycleState == FlightCheckpointLifecycleStates.Retired
-            && ticket.NativeLaunchArmed
-            && !ticket.ReloadPending
-            && !ticket.RecoveryRequiredAtGameTick.HasValue
-            && Guid.TryParse(record.ActiveCheckpointId, out _)
-            && Guid.TryParse(record.ActiveActionId, out _)
-            && Guid.TryParse(record.LastAccountedFlightActionId, out _)
-            && Guid.TryParse(ticket.CheckpointId, out _)
-            && Guid.TryParse(ticket.LastAttemptActionId, out _)
-            && ticket.VoyagerJourneyId == record.JourneyId
-            && ticket.CheckpointId == record.ActiveCheckpointId
-            && ticket.LastAttemptActionId == record.ActiveActionId
-            && record.LastAccountedFlightActionId == record.ActiveActionId
-            && ticket.SavedGameTick <= ticket.SuccessfulFlightAtGameTick
-            && ticket.SuccessfulFlightAtGameTick == record.LastLandedGameTick
-            && ticket.RetiredAtGameTick == record.CompletedSaveGameTick
-            && ticket.OwnedSaveName == record.OwnedSaveName
-            && ticket.OriginPlanetId == record.RemotePlanetId.Value
-            && ticket.DestinationPlanetId == record.HomePlanetId
-            && ticket.OriginStarId == record.DestinationStarId
-            && ticket.DestinationStarId == record.HomeStarId;
-    }
-
-    private FlightCheckpointTicket? ReadRetiredHistoricalTicket(string expectedGameVersion)
-    {
-        if (!File.Exists(_ticketPath) || Directory.Exists(_ticketPath)) return null;
-
-        using var stream = new FileStream(_ticketPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > 65536) throw new InvalidDataException("Checkpoint record exceeds its finite bound.");
-        using var reader = new StreamReader(stream, Encoding.UTF8, true);
-        var ticket = PluginJson.Deserialize<FlightCheckpointTicket>(reader.ReadToEnd());
-        return IsStructurallyValid(ticket, expectedGameVersion) ? ticket : null;
     }
 
     private static bool ValidVoyagerTransition(VoyagerJourneyRecord? old, VoyagerJourneyRecord next, bool exactRecovery,

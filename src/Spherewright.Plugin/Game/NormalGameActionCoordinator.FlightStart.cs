@@ -150,12 +150,6 @@ internal sealed partial class NormalGameActionCoordinator
             return true;
         }
 
-        if (_flightCheckpoints.HasReadOnlyPriorVersionVoyagerHistory)
-        {
-            Fail(action, "Native launch was not started because the completed prior-version Voyager record and its retired checkpoint must be archived before a new flight can replace that evidence.");
-            return false;
-        }
-
         var session = _sessions.CaptureOnMainThread();
         if (!session.OwnedBySpherewright
             || string.IsNullOrWhiteSpace(session.SessionId)
@@ -163,6 +157,13 @@ internal sealed partial class NormalGameActionCoordinator
             || session.LocalPlanetId != action.PlanetId)
         {
             Fail(action, "Native launch was not started because the exact primary owned-save identity was unavailable for a pre-flight checkpoint.");
+            return false;
+        }
+
+        if (_flightCheckpoints.HasReadOnlyPriorVersionVoyagerHistory
+            && !_flightCheckpoints.TryArchivePriorVersionVoyagerHistoryForNewFlight(out var archiveRejection))
+        {
+            Fail(action, "Native launch was not started because the completed prior-version Voyager history could not be safely preserved: " + archiveRejection);
             return false;
         }
 

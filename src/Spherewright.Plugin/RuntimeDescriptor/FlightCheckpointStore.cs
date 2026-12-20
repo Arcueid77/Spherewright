@@ -155,8 +155,9 @@ internal sealed partial class FlightCheckpointStore
             throw new InvalidOperationException("A completed flight checkpoint and game tick are required.");
         }
 
-        if (HasReadOnlyPriorVersionVoyagerHistory)
-            throw new InvalidOperationException("The completed prior-version Voyager history and its retired checkpoint witness must be archived before a new checkpoint can replace them.");
+        if (HasReadOnlyPriorVersionVoyagerHistory
+            && !CanReplaceArchivedTrialHistoryCheckpoint(ticket, out var archiveRejection))
+            throw new InvalidOperationException(archiveRejection);
 
         ticket.SavedGameTick = savedGameTick;
         using (var lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.CheckpointSaveName), ticket.OwnedSaveName, Admission))
