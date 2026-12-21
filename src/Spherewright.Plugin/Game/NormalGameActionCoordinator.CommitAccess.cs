@@ -41,6 +41,7 @@ internal sealed partial class NormalGameActionCoordinator
             ? plan.SavePreservation.RemainingBlockers(session.WriteBlockers) : session.WriteBlockers;
         if(pausedSpaceInventory)commitBlockers=plan.PausedSpaceInventoryPermit!.RemainingBlockers(session);
         if(pausedSpaceReturn)commitBlockers=plan.StoppedSpaceHomeReturn!.Permit.RemainingBlockers(session);
+        commitBlockers = CompletedHomeSaveCommitBlockers(session, plan, commitBlockers);
         commitBlockers = VoyagerReturnOnlyRecoveryPolicy.ActionBlockers(commitBlockers, plan.ActionKind,
             plan.VoyagerReturnLeg && plan.VoyagerBudget is not null);
         if (commitBlockers.Count > 0)
@@ -54,5 +55,30 @@ internal sealed partial class NormalGameActionCoordinator
         }
 
         return null;
+    }
+
+    private static IReadOnlyList<WriteBlocker> CompletedHomeSaveCommitBlockers(SessionState session,
+        NormalActionPlanPayload plan, IReadOnlyList<WriteBlocker> blockers)
+    {
+        if (!NormalActionKinds.IsSaveLifecycle(plan.ActionKind)
+            || string.IsNullOrWhiteSpace(plan.CompletedHomeSaveOpenActionId)
+            || string.IsNullOrWhiteSpace(plan.CompletedHomeSaveProofFingerprint)
+            || session.WriteQuarantineActionId != plan.CompletedHomeSaveOpenActionId)
+            return blockers;
+
+        var exactCode = BridgeErrorCodes.WriteSubsystemQuarantined;
+        var exactPrefix = OwnedSavedWorldOpenPolicy.AutomationStoppedCode + ":";
+        var filtered = new List<WriteBlocker>(blockers.Count);
+        var removed = false;
+        foreach (var blocker in blockers)
+        {
+            if (!removed && blocker.Code == exactCode && blocker.Message.StartsWith(exactPrefix, StringComparison.Ordinal))
+            {
+                removed = true;
+                continue;
+            }
+            filtered.Add(blocker);
+        }
+        return filtered;
     }
 }

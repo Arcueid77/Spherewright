@@ -1782,8 +1782,9 @@ internal sealed partial class NormalGameActionCoordinator
         var scopedPermit=payload.StoppedSpaceHomeReturn?.Permit ?? (payload.MechaWarperUiTopUp?payload.PausedSpaceInventoryPermit:null);
         var sourceBlockers=scopedPermit is {} spacePermit
             ? spacePermit.RemainingBlockers(session) : session.WriteBlockers;
-        var actionBlockers = VoyagerReturnOnlyRecoveryPolicy.ActionBlockers(sourceBlockers, payload.ActionKind,
+        IReadOnlyList<WriteBlocker> actionBlockers = VoyagerReturnOnlyRecoveryPolicy.ActionBlockers(sourceBlockers, payload.ActionKind,
             payload.VoyagerReturnLeg && payload.VoyagerBudget is not null);
+        actionBlockers = CompletedHomeSaveCommitBlockers(session, payload, actionBlockers);
         PreparedPlan<NormalActionPlanPayload> plan;
         try
         {

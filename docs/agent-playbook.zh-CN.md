@@ -26,6 +26,10 @@ Lab 从原始启动请求计时，直到首笔真实游戏操作。2026-11-16 �
 
 默认主档须覆盖票据及同 owned 固定 LastExit 的已知进度。仅在用户明确接受舍弃准确未保存区间时，额外传 `acceptUnstoredProgressLoss=true`，`minimumRecoveryGameTick` 为准确已知进度下限，`expectedRecoveryGameTick` 为精确完整主档 tick；核对 `discardedUnstoredProgressGameTicks`。来源或下限变化须重新准备匹配计划，不回退检查点/自动档，不编辑票据。身份、Journal、同 Native、持久消费或原生完成证据缺失仍拒绝。只轮询本次唯一动作；completed 表示存档已打开且旧自动任务停止，不代表旧任务恢复或发生保存。离线加载器/Pause 替身不证明 Unity 实机执行。
 
+### 用一次保存闭合已成功的母星返航
+
+成功返航已完成后，仅可用 `prepare_resume_owned_game(recoveryMode=open_saved_last_exit, continueCompletedHomeSave=true)` 打开准确最新固定 LastExit 一次。传完全相等的准确 `minimumRecoveryGameTick` 与 `expectedRecoveryGameTick`。核对 prepare 回显 `completedHomeSaveContinuationUsed=true`、非空 `completedHomeSaveJourneyId` 和 `completedHomeSaveCheckpointId`，以及三个互不相同的动作 ID：`completedHomeSaveOriginalFailedActionId`、`completedHomeSaveNativeContinuationActionId` 和 `completedHomeSaveReturnActionId`（成功的母星返航）。要求 `completedHomeSaveCheckpointGameTick`、`completedHomeSaveNativeHealthVerifiedGameTick`、`completedHomeSaveLastAttemptStartedGameTick`、`completedHomeSaveSuccessfulFlightGameTick`、`completedHomeSaveLastLandedGameTick` 均为正值，且 Native 健康验证 <= 尝试开始 <= 成功飞行 == 已落地。还须核对非空 `completedHomeSaveSourceFileFingerprint` 和 `completedHomeSaveSourceContentFingerprint`、准确 `candidateGameTick`、旧自动任务停止/禁止充能状态和本次 `confirmationDigest`。Prepare 仍须等待用户确认。任一字段缺失或变化都不得暴露 token，须停止；commit 仅确认本次准确披露。Native 接管并核验 Journal 后，只允许一次普通母星保存及正常持久闭合。保留成功返航回执，绝不把历史动作重新轮询或重放为新操作。此模式不增加 tick 或其他执行权限。
+
 若用户明确要求舍弃已停止、处于隔离的母星会话未存进度并继续，使用 `resume_home_primary_after_discard`，传 `acceptUnstoredProgressLoss=true`、已观察进度下限及准确主档 tick。若存在同世界更新的 LastExit、未结束的旅程或检查点操作，该模式拒绝。准备结果报告明确舍弃的 tick 数和确认摘要，已匹配的用户授权可用于提交。正常加载器仅接纳完整同 Native 主档及原 Journal，随后普通保存并核验新健康凭据。同样保留已用时间及原未决动作。
 
 本指南描述 DSP `0.10.35.29151` 的 0.6.0 开发接口，保留 0.4 协议接口；逐源码的离线及实机证据见[原生兼容验证](https://github.com/Arcueid77/Spherewright/blob/main/docs/validation/native-29151-preflight.zh-CN.md)。历史 29145 生产验收仍固定于 `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9`。准确构建身份应读取已安装组件版本与包清单，正式版本见[发行](https://github.com/Arcueid77/Spherewright/releases)。修改本指南不会更新已安装 MCP 或冻结包。能力、当前授权、原生可执行性和最终验收是不同事实。本指南不授予游戏、加载、恢复、安装、部署或发布权限。

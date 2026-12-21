@@ -2008,7 +2008,7 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description("For explicit open_saved_last_exit only, an already consumed token may identify current saved data through paired protected consumption records, unchanged Journal and complete current source coverage. Native derives a separate open-only identity; the consumed action, old outcome and task authority are never renewed. Explicit open_saved_last_exit opens only the fixed complete LastExit at equal minimum/expectedRecoveryGameTick, covering all known progress and current primary, with opensExactLastExitOnly=true. It pauses at Native LoadComplete and grants no healthy automation or rollback. Ordinary opening defaults to open_saved_primary: verify the saved world independently of old automation expiry, load paused, and keep old tasks stopped. No automatic save, charging or task renewal. For an initial outbound already observed terminally failed at the selected remote world, authorize_failed_landing_last_exit requires the exact accounted LastExit boundary, known-failure attestation, unchanged original tick budget and a new bounded Native safety admission; it never rewrites the old failure. Explicit authorize_remote_primary_recovery instead requires a NEW separately owner-authorized finite window for the current remote normal save, exact digest confirmation and unchanged original Journey reserves/outcomes. An existing return-only task can instead use resume_return_only_task with the exact current fixed LastExit, recover_and_return_only scope, unchanged remaining ticks and no charging; a proposed new finite wall window needs separate owner authority. Prepare from an idle main menu: gameLoaded=false is expected, not a load failure. Use the current restartResumeAvailable/restartResumeToken; prepare checks native preload/menu/no-loader readiness, protected ticket and durable Journal. Do not wait for gameLoaded=true before prepare. The explicit legacy default healthy restart mode selects the exact ticket-bound primary; real quarantine selects a qualifying fixed LastExit. Only after explicit user conversation confirmation may verified_newer_lastexit bind a newer fixed LastExit to an exact approved tick and known progress floor. It verifies embedded full identity, current version, peaceful mode and bounded full-file evidence; commit rechecks and adoption must cover the candidate tick. No automatic fallback, arbitrary names, autosave selection, enumeration, ticket consumption or load during prepare.")]
+    [Description("For explicit open_saved_last_exit only, an already consumed token may identify current saved data through paired protected consumption records, unchanged Journal and complete current source coverage. Native derives a separate open-only identity; the consumed action, old outcome and task authority are never renewed. Explicit open_saved_last_exit opens only the fixed complete LastExit at equal minimum/expectedRecoveryGameTick, covering all known progress and current primary, with opensExactLastExitOnly=true. It pauses at Native LoadComplete and grants no healthy automation or rollback. A separately explicit continueCompletedHomeSave=true can bind the completed successful Home return to the exact latest LastExit and allow one ordinary Home Save after Native and Journal adoption; it grants no ticks and never replays the return. Ordinary opening defaults to open_saved_primary: verify the saved world independently of old automation expiry, load paused, and keep old tasks stopped. No automatic save, charging or task renewal. For an initial outbound already observed terminally failed at the selected remote world, authorize_failed_landing_last_exit requires the exact accounted LastExit boundary, known-failure attestation, unchanged original tick budget and a new bounded Native safety admission; it never rewrites the old failure. Explicit authorize_remote_primary_recovery instead requires a NEW separately owner-authorized finite window for the current remote normal save, exact digest confirmation and unchanged original Journey reserves/outcomes. An existing return-only task can instead use resume_return_only_task with the exact current fixed LastExit, recover_and_return_only scope, unchanged remaining ticks and no charging; a proposed new finite wall window needs separate owner authority. Prepare from an idle main menu: gameLoaded=false is expected, not a load failure. Use the current restartResumeAvailable/restartResumeToken; prepare checks native preload/menu/no-loader readiness, protected ticket and durable Journal. Do not wait for gameLoaded=true before prepare. The explicit legacy default healthy restart mode selects the exact ticket-bound primary; real quarantine selects a qualifying fixed LastExit. Only after explicit user conversation confirmation may verified_newer_lastexit bind a newer fixed LastExit to an exact approved tick and known progress floor. It verifies embedded full identity, current version, peaceful mode and bounded full-file evidence; commit rechecks and adoption must cover the candidate tick. No automatic fallback, arbitrary names, autosave selection, enumeration, ticket consumption or load during prepare.")]
     public static async Task<CallToolResult> PrepareOwnedWorldResumeAsync(
         IBridgeClient bridgeClient,
         string resumeToken,
@@ -2037,7 +2037,8 @@ public static partial class SpherewrightTools
         [Description("Z coordinate of the same explicit new surface recovery target.")] float? surfaceRecoveryTargetZ = null,
         [Description("For a successful-outbound saved surface source, provide the exact caller-observed saved game tick to bind and recheck. This does not authenticate an earlier live capture or permit progress loss.")] long? surfaceRecoveryExpectedSourceGameTick = null,
         [Description("Explicitly recover the fixed LastExit when this managed world was normally saved under another name. Requires its exact content hash, matching native world-creation identity, saved tick, original Journey and Journal. This never chooses an arbitrary save or changes the old action outcome.")] bool restoreRenamedLastExitIdentity = false,
-        [Description("Exact independently observed complete-file SHA-256 of the fixed LastExit as sha256: plus lowercase hex, required only with restoreRenamedLastExitIdentity.")] string expectedRenamedLastExitContentHash = "")
+        [Description("Exact independently observed complete-file SHA-256 of the fixed LastExit as sha256: plus lowercase hex, required only with restoreRenamedLastExitIdentity.")] string expectedRenamedLastExitContentHash = "",
+        [Description("Only with recoveryMode=open_saved_last_exit: explicitly continue the exact already completed successful return by opening the exact latest LastExit once, then allow only the documented one Home Save. Requires equal exact minimumRecoveryGameTick and expectedRecoveryGameTick, a matching fresh evidence echo and digest confirmation. Grants no game ticks or other operations; never replays a historical action.")] bool continueCompletedHomeSave = false)
     {
         var request = new PrepareOwnedWorldResumeRequest
         {
@@ -2053,6 +2054,7 @@ public static partial class SpherewrightTools
             SurfaceRecoveryExpectedSourceGameTick = surfaceRecoveryExpectedSourceGameTick,
             RestoreRenamedLastExitIdentity = restoreRenamedLastExitIdentity,
             ExpectedRenamedLastExitContentHash = expectedRenamedLastExitContentHash,
+            ContinueCompletedHomeSave = continueCompletedHomeSave,
             PriorConsumedResumeToken = priorConsumedResumeToken, PriorSourceFingerprint = priorSourceFingerprint,
             PriorActionKnownTerminalFailed = priorActionKnownTerminalFailed,
             PriorActionKnownTerminalCompleted = priorActionKnownTerminalCompleted,
@@ -2095,6 +2097,43 @@ public static partial class SpherewrightTools
             result=BridgeCallResult<PreparedOwnedWorldResumePlan>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
                 "The Plugin did not echo exact current LastExit-only paused opening and zero rollback; no token is exposed.",
                 false,"Use matching bytes; paused data access grants no simulation or flight authority."));
+        if (continueCompletedHomeSave && result.Success
+            && (result.Value is not { } completedHomeSave
+                || recoveryMode != OwnedWorldResumeModes.OpenSavedLastExit
+                || !completedHomeSave.CompletedHomeSaveContinuationUsed
+                || string.IsNullOrWhiteSpace(completedHomeSave.CompletedHomeSaveJourneyId)
+                || string.IsNullOrWhiteSpace(completedHomeSave.CompletedHomeSaveReturnActionId)
+                || string.IsNullOrWhiteSpace(completedHomeSave.CompletedHomeSaveOriginalFailedActionId)
+                || string.IsNullOrWhiteSpace(completedHomeSave.CompletedHomeSaveNativeContinuationActionId)
+                || string.IsNullOrWhiteSpace(completedHomeSave.CompletedHomeSaveCheckpointId)
+                || string.Equals(completedHomeSave.CompletedHomeSaveOriginalFailedActionId,
+                    completedHomeSave.CompletedHomeSaveNativeContinuationActionId, StringComparison.Ordinal)
+                || string.Equals(completedHomeSave.CompletedHomeSaveOriginalFailedActionId,
+                    completedHomeSave.CompletedHomeSaveReturnActionId, StringComparison.Ordinal)
+                || string.Equals(completedHomeSave.CompletedHomeSaveNativeContinuationActionId,
+                    completedHomeSave.CompletedHomeSaveReturnActionId, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(completedHomeSave.CompletedHomeSaveSourceFileFingerprint)
+                || string.IsNullOrWhiteSpace(completedHomeSave.CompletedHomeSaveSourceContentFingerprint)
+                || completedHomeSave.CompletedHomeSaveCheckpointGameTick is not > 0
+                || completedHomeSave.CompletedHomeSaveSuccessfulFlightGameTick is not > 0
+                || completedHomeSave.CompletedHomeSaveLastLandedGameTick is not > 0
+                || completedHomeSave.CompletedHomeSaveNativeHealthVerifiedGameTick is not > 0
+                || completedHomeSave.CompletedHomeSaveLastAttemptStartedGameTick is not > 0
+                || completedHomeSave.CompletedHomeSaveNativeHealthVerifiedGameTick
+                    > completedHomeSave.CompletedHomeSaveLastAttemptStartedGameTick
+                || completedHomeSave.CompletedHomeSaveLastAttemptStartedGameTick
+                    > completedHomeSave.CompletedHomeSaveSuccessfulFlightGameTick
+                || completedHomeSave.CompletedHomeSaveSuccessfulFlightGameTick
+                    != completedHomeSave.CompletedHomeSaveLastLandedGameTick
+                || completedHomeSave.CandidateGameTick != expectedRecoveryGameTick
+                || completedHomeSave.MinimumGameTick != minimumRecoveryGameTick
+                || !completedHomeSave.NewChargingProhibited
+                || !completedHomeSave.UserConfirmationRequired
+                || string.IsNullOrWhiteSpace(completedHomeSave.ConfirmationDigest)))
+            result = BridgeCallResult<PreparedOwnedWorldResumePlan>.Failed(BridgeError.Create(
+                BridgeErrorCodes.BridgeNotReady,
+                "The Plugin did not echo the exact completed Home return and Save-only evidence with the current LastExit; no plan token is exposed.",
+                false, "Use matching Plugin/MCP bytes. Preserve the original successful return and do not replay it."));
         if (recoveryMode == OwnedWorldResumeModes.AuthorizeRemotePrimaryRecovery && result.Success
             && (result.Value is null || !VoyagerRemotePrimaryRecoveryPolicy.HasMatchingEcho(request, result.Value)))
             result = BridgeCallResult<PreparedOwnedWorldResumePlan>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,

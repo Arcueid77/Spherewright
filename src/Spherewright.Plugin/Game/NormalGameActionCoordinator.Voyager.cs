@@ -718,13 +718,30 @@ internal sealed partial class NormalGameActionCoordinator
                 && session.FlightCheckpointLoadSourceGameTick == originalContinuation.SourceGameTick
                 && session.FlightCheckpointLoadSourceFileFingerprint == originalContinuation.SourceFingerprint
                 && session.FlightCheckpointLoadSourceContentFingerprint == originalContinuation.SourceContentFingerprint;
+            var completedHomeSaveBound = false;
+            if (returnOnly.Phase == "home_awaiting_save" && NormalActionKinds.IsSaveLifecycle(plan.ActionKind))
+            {
+                if (!string.IsNullOrEmpty(plan.CompletedHomeSaveProofFingerprint))
+                    completedHomeSaveBound = _sessions.ValidateCompletedHomeSaveScope(plan.SessionId, plan.PlanetId,
+                        plan.CompletedHomeSaveOpenActionId, plan.CompletedHomeSaveProofFingerprint, out _);
+                else if (session.SessionId == originalContinuation.SessionId
+                    && session.SaveName == returnOnly.OwnedSaveName && session.LocalPlanetId == returnOnly.HomePlanetId
+                    && _sessions.TryValidateSuccessfulVoyagerHomeLanding(returnOnly, out _, out _)
+                    && session.FlightCheckpointLoadSourceKind == "fixed_last_exit"
+                    && session.FlightCheckpointLoadSourceGameTick == originalContinuation.SourceGameTick
+                    && session.FlightCheckpointLoadSourceFileFingerprint == originalContinuation.SourceFingerprint
+                    && session.FlightCheckpointLoadSourceContentFingerprint == originalContinuation.SourceContentFingerprint)
+                    completedHomeSaveBound = true;
+            }
             var originalHomeReturn = plan.VoyagerReturnLeg && plan.VoyagerBudget is not null
                 && returnOnly.ReturnLeg && (returnOnly.Phase is "remote_landed" or "return")
                 && returnOnly.RemotePlanetId == plan.PlanetId
                 && plan.DestinationPlanetId == returnOnly.HomePlanetId;
             var normalSave = NormalActionKinds.IsSaveLifecycle(plan.ActionKind)
-                && (returnOnly.Phase is "remote_landed" or "return" or "home_awaiting_save");
-            if (originalContinuation.State != "completed_health" || !sourceMatches || !originalHomeReturn && !normalSave)
+                && ((returnOnly.Phase is "remote_landed" or "return") && sourceMatches
+                    || returnOnly.Phase == "home_awaiting_save" && completedHomeSaveBound);
+            if (originalContinuation.State != "completed_health"
+                || !(originalHomeReturn && sourceMatches || normalSave))
                 return Stale("The exact recovered return continuation permits only the original home-return flight and ordinary Save after Native501 health is proved.");
         }
         if (returnOnly?.ReturnOnlyScopeActive == true && !NormalActionKinds.IsSaveLifecycle(plan.ActionKind)
@@ -1064,6 +1081,12 @@ internal sealed partial class NormalGameActionCoordinator
         if (!_flightCheckpoints.TryCompleteVoyagerAfterOwnedSave(proof.JourneyId, action.ActionId, action.SessionId,
             proof.HomePlanetId, proof.SavedGameTick, proof.Fingerprint, out var rejection))
             throw new InvalidOperationException(rejection);
+        if (!string.IsNullOrEmpty(action.Plan.CompletedHomeSaveOpenActionId)
+            && !_sessions.CompleteCompletedHomeSaveContinuationAfterSave(action.ActionId, action.SessionId,
+                proof.HomePlanetId, proof.SavedGameTick, proof.Fingerprint,
+                action.Plan.CompletedHomeSaveOpenActionId, action.Plan.CompletedHomeSaveProofFingerprint,
+                out var homeSaveCloseRejection))
+            throw new InvalidOperationException(homeSaveCloseRejection);
     }
 
     private void ReconcileVoyagerCoverSave(ActionRecord action)

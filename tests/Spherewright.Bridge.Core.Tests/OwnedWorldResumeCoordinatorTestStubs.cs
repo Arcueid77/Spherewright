@@ -92,6 +92,16 @@ internal sealed partial class GameSessionTracker : IDisposable
     internal OwnedWorldResumeTicket? SavedOpenPreviousTicket { get; private set; }
     internal long? SavedOpenPreparedKnownProgressGameTick { get; private set; }
     internal bool SavedOpenAnyNativeLocation { get; private set; }
+    internal bool TryCaptureCompletedHomeSaveContinuation(OwnedWorldResumeTicket resumeTicket,
+        OwnedSaveRecoveryLease source, OwnedSaveRecoveryLease primary, long expectedSourceGameTick,
+        out CompletedHomeSaveContinuationProof? proof, out string rejection)
+    {
+        proof = null;
+        rejection = "test_completed_home_save_source_unconfigured";
+        return RemoteResumeCheckpoints is not null
+            && RemoteResumeCheckpoints.TryCaptureCompletedHomeSaveContinuation(resumeTicket, source, primary,
+                expectedSourceGameTick, out proof, out rejection);
+    }
     internal void PrepareSavedWorldOpenNativeObserver(bool exactLastExitOpen=false)
     { SavedOpenObserverPrepared = true;SavedOpenAnyNativeLocation=exactLastExitOpen; }
     internal void BindSavedWorldOpenNativeObserver() => SavedOpenObserverBound = true;
@@ -133,7 +143,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         VoyagerRecoveryAuthorization? recoveryAuthorization = null,
         bool savedWorldOpenOnly = false, string? savedWorldOpenActionId = null,
         long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
-        bool homePrimaryDiscard = false, bool trialRestart = false)
+        bool homePrimaryDiscard = false, bool trialRestart = false,
+        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null)
     {
         if (FailBeforeRemoteLeaseHandoffForTest) throw new InvalidOperationException("synthetic_pre_dispatch_failure");
         if (homePrimaryDiscard && (!CanResumeHomePrimaryAfterDiscard(ticket) || sourceLease is null

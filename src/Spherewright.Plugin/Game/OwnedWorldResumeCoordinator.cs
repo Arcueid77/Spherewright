@@ -158,6 +158,19 @@ internal sealed partial class OwnedWorldResumeCoordinator
             MaximumChargeGameTicks = payload.RemoteEvidence?.RecoveryProposal?.MaximumChargeGameTicks ?? payload.Request.MaximumChargeGameTicks,
             MaximumChargeWallSeconds = payload.RemoteEvidence?.RecoveryProposal?.MaximumChargeWallSeconds ?? payload.Request.MaximumChargeWallSeconds,
             AdditionalVoyagerGameTicks = payload.RemoteEvidence?.RecoveryProposal?.AdditionalVoyagerGameTicks ?? 0,
+            CompletedHomeSaveContinuationUsed = payload.CompletedHomeSaveContinuation is not null,
+            CompletedHomeSaveJourneyId = payload.CompletedHomeSaveContinuation?.JourneyId ?? string.Empty,
+            CompletedHomeSaveReturnActionId = payload.CompletedHomeSaveContinuation?.ReturnActionId ?? string.Empty,
+            CompletedHomeSaveOriginalFailedActionId = payload.CompletedHomeSaveContinuation?.OriginalFailedActionId ?? string.Empty,
+            CompletedHomeSaveNativeContinuationActionId = payload.CompletedHomeSaveContinuation?.NativeContinuationActionId ?? string.Empty,
+            CompletedHomeSaveCheckpointId = payload.CompletedHomeSaveContinuation?.CheckpointId ?? string.Empty,
+            CompletedHomeSaveCheckpointGameTick = payload.CompletedHomeSaveContinuation?.CheckpointGameTick,
+            CompletedHomeSaveNativeHealthVerifiedGameTick = payload.CompletedHomeSaveContinuation?.NativeHealthVerifiedGameTick,
+            CompletedHomeSaveLastAttemptStartedGameTick = payload.CompletedHomeSaveContinuation?.LastAttemptStartedGameTick,
+            CompletedHomeSaveSuccessfulFlightGameTick = payload.CompletedHomeSaveContinuation?.SuccessfulFlightGameTick,
+            CompletedHomeSaveLastLandedGameTick = payload.CompletedHomeSaveContinuation?.LastLandedGameTick,
+            CompletedHomeSaveSourceFileFingerprint = payload.CompletedHomeSaveContinuation?.SourceFileFingerprint ?? string.Empty,
+            CompletedHomeSaveSourceContentFingerprint = payload.CompletedHomeSaveContinuation?.SourceContentFingerprint ?? string.Empty,
             SurfaceRecoveryTarget = VoyagerSurfaceRecoveryPolicy.CopyTarget(payload.Request.SurfaceRecoveryTarget),
             SurfaceRecoveryExpectedSourceGameTick = payload.Request.SurfaceRecoveryExpectedSourceGameTick,
             RenamedLastExitIdentityRestorationPlanned = payload.RemoteEvidence?.RenamedLastExitIdentityRestoration == true,
@@ -243,6 +256,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 ? $"Confirm one finite attempt to continue the original bounded task until {recoveryWindow.DeadlineUtc:O}. The original deadline {payload.RemoteEvidence.Journey.DeadlineUtc:O} and original tick cap remain recorded. Only a separately disclosed addition changes this attempt's effective tick cap; spent time, return ticks, energy and warpers remain charged/reserved. Natural charging is capped at {recoveryWindow.MaximumChargeGameTicks} game ticks / {recoveryWindow.MaximumChargeWallSeconds} wall seconds within the five-minute adoption lease; Native P/g and feasibility remain unknown until fresh capture. No promised admission or flight, automatic renewal, checkpoint load or Resume of isolated RAM."
                 : payload.RemoteContinuation
                 ? "Confirm this exact fixed LastExit candidate after reviewing its disclosed tick and full-file proof. It retains the original successful flight, Journal and unchanged journey deadline/reserves; it does not load the successful pre-flight checkpoint."
+                : payload.CompletedHomeSaveContinuation is { } completedHomeSavePrompt
+                ? $"Open the exact fixed LastExit at tick {payload.MinimumGameTick} only to close the durably completed return to home planet {completedHomeSavePrompt.HomePlanetId}. The successful return and pre-flight checkpoint are proof-only and will not load. After Native pauses at this exact source and the original Journal is confirmed, the only permitted write is one ordinary Home Save. No task, flight, charge or extra ticks are granted."
                 : payload.SavedWorldOpenOnly
                 ? $"Open only the exact complete owned {payload.ResumeSource} at tick {payload.MinimumGameTick}, pausing at Native load completion. Discarded progress: {Math.Max(0, payload.SavedOpenKnownProgressTick - payload.MinimumGameTick)} ticks, from known floor {payload.SavedOpenKnownProgressTick}. Existing applicable conversation authority may cover this exact disclosed choice. Old automation remains stopped; no automatic Save, Resume, charging, flight, task renewal or action replay."
                 : payload.HomePrimaryDiscard
@@ -254,7 +269,9 @@ internal sealed partial class OwnedWorldResumeCoordinator
             ConfirmationDigest = payload.RequiresConfirmation ? payload.Fingerprint : string.Empty,
             CommitAllowedNow = blockers.Count == 0,
             CommitBlockers = blockers,
-            CompletionCondition = payload.FailedLandingRecovery
+            CompletionCondition = payload.CompletedHomeSaveContinuation is not null
+                ? "The exact fixed LastExit covering the successful home landing and its original Journal are revalidated. Native opens paused. Only one ordinary Home Save at the home planet may close the existing journey and issue a current-tick healthy restart credential; no flight checkpoint, old action or budget is replayed."
+                : payload.FailedLandingRecovery
                 ? "The exact saved failed-landing boundary and original Journal are adopted into a new session. Fresh Native initialization/contact/strict501 idle control and conserved accounting are proved, followed by a covering normal primary Save and renewed credential. The old outbound failure remains failed."
                 : payload.ReturnOnlyContinuation
                 ? "The exact current saved boundary and original return-only task are adopted; the original Native initialization/contact/idle chain proves control before a normal Save. Only the original-home return, cancellation and normal Save are permitted; old outcomes, tick grants and original deadlines remain unchanged."
@@ -480,7 +497,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 payload.SavedWorldOpenOnly ? payload.SavedOpenKnownProgressTick : (long?)null, payload.ExactLastExitOpen,
                 homePrimaryDiscard: payload.HomePrimaryDiscard,
                 trialRestart: _tickets.Admission.IsTrial && payload.Request.RecoveryMode == OwnedWorldResumeModes.Default
-                    && !payload.RemoteContinuation);
+                    && !payload.RemoteContinuation,
+                completedHomeSaveContinuation: payload.CompletedHomeSaveContinuation?.WithOpenAction(action.ActionId));
             sourceLease = null; // Tracker owns the lease through adoption/Journal confirmation.
             journalLease = null;
             primaryLease = null;
@@ -765,6 +783,15 @@ internal sealed partial class OwnedWorldResumeCoordinator
         rejection = string.Empty;
         if (request.RecoveryMode == OwnedWorldResumeModes.OpenSavedLastExit)
         {
+            long expectedHomeSourceTick = 0;
+            if (request.ContinueCompletedHomeSave)
+            {
+                if (OwnedLastExitOpenPolicy.ValidateRequest(request) is not null
+                    || request.MinimumRecoveryGameTick != request.ExpectedRecoveryGameTick
+                    || request.ExpectedRecoveryGameTick is not long expectedHomeTick)
+                { rejection = "completed_home_save_requires_exact_fixed_last_exit_tick"; return false; }
+                expectedHomeSourceTick = expectedHomeTick;
+            }
             if (ticket.SourceProcessId != Process.GetCurrentProcess().Id && IsLiveDspProcess(ticket.SourceProcessId))
             { rejection = "Another source game is running; exact LastExit opening requires one writer and an idle menu."; return false; }
             try
@@ -774,8 +801,14 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 var known = Math.Max(ticket.MinimumGameTick,Math.Max(ticket.ObservedProgressGameTickFloor ?? 0,primaryLease.Prefix.GameTick));
                 rejection = OwnedLastExitOpenPolicy.ValidateCandidate(request,known,_tickets.CurrentGameVersion,lease.Prefix) ?? string.Empty;
                 if (rejection.Length != 0) { lease.Dispose();lease=null;primaryLease.Dispose();primaryLease=null;return false; }
+                CompletedHomeSaveContinuationProof? completedHomeSave = null;
+                if (request.ContinueCompletedHomeSave
+                    && !_sessions.TryCaptureCompletedHomeSaveContinuation(ticket, lease, primaryLease,
+                        expectedHomeSourceTick, out completedHomeSave, out rejection))
+                { lease.Dispose(); lease = null; primaryLease.Dispose(); primaryLease = null; return false; }
                 payload = new OwnedWorldResumePlanPayload(ticket,OwnedWorldResumeSourceKind.LastExit,request,lease,
-                    provenance,_sessions.Revision,primaryLease.Fingerprint,savedOpenKnownProgressTick:known);
+                    provenance,_sessions.Revision,primaryLease.Fingerprint,savedOpenKnownProgressTick:known,
+                    completedHomeSaveContinuation: completedHomeSave);
                 return true;
             }
             catch(Exception exception)
@@ -1257,6 +1290,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
 
     private sealed class OwnedWorldResumePlanPayload
     {
+        private readonly int? _expectedPlanetId;
         public OwnedWorldResumePlanPayload(
             OwnedWorldResumeTicket ticket,
             OwnedWorldResumeSourceKind resumeSource,
@@ -1266,10 +1300,13 @@ internal sealed partial class OwnedWorldResumeCoordinator
             long revision,
             string primaryFingerprint = "", VoyagerRemoteResumeEvidence? remoteEvidence = null,
             FileStream? remoteJournalLease = null, string remoteJournalFingerprint = "", string remoteCredentialFingerprint = "",
-            RemoteResumeCredentialLease? remoteCredentialLease = null, long? savedOpenKnownProgressTick = null)
+            RemoteResumeCredentialLease? remoteCredentialLease = null, long? savedOpenKnownProgressTick = null,
+            CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null, int? expectedPlanetId = null)
         {
             Ticket = ticket;
             SavedOpenKnownProgressTick = savedOpenKnownProgressTick ?? ticket.MinimumGameTick;
+            CompletedHomeSaveContinuation = completedHomeSaveContinuation?.Copy();
+            _expectedPlanetId = expectedPlanetId;
             Provenance = provenance;
             ResumeSource = resumeSource;
             RemoteEvidence = remoteEvidence;
@@ -1279,6 +1316,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             Request = new PrepareOwnedWorldResumeRequest
             {
                 RecoveryMode = request.RecoveryMode,
+                ContinueCompletedHomeSave = request.ContinueCompletedHomeSave,
                 UserConfirmedInConversation = request.UserConfirmedInConversation,
                 AcceptUnstoredProgressLoss = request.AcceptUnstoredProgressLoss,
                 MinimumRecoveryGameTick = request.MinimumRecoveryGameTick,
@@ -1352,6 +1390,18 @@ internal sealed partial class OwnedWorldResumeCoordinator
             if (!string.IsNullOrEmpty(Request.PriorIntermediateSourceFingerprint))
                 Fingerprint = CanonicalStateHash.Combine("resume-owned-world-prior-failed-v3", Fingerprint,
                     Request.PriorIntermediateSourceFingerprint);
+            if (CompletedHomeSaveContinuation is { } homeSave)
+            {
+                Fingerprint = CanonicalStateHash.Combine("completed-home-save-only-v1", Fingerprint,
+                    homeSave.JourneyId, homeSave.ReturnActionId, homeSave.OriginalFailedActionId,
+                    homeSave.NativeContinuationActionId,
+                    homeSave.CheckpointId, homeSave.CheckpointFingerprint, homeSave.CheckpointGameTick,
+                    homeSave.NativeHealthVerifiedGameTick, homeSave.LastAttemptStartedGameTick,
+                    homeSave.SuccessfulFlightGameTick, homeSave.LastLandedGameTick, homeSave.HomePlanetId,
+                    homeSave.SourceGameTick, homeSave.SourceFileFingerprint, homeSave.SourceContentFingerprint,
+                    homeSave.JournalId, homeSave.JournalMinimumDurableThroughSequence);
+                homeSave.PlanDigest = Fingerprint;
+            }
             if (LegacyLocalMoveUnknown)
                 Fingerprint = CanonicalStateHash.Combine("resume-owned-world-legacy-local-move-unknown-v1", Fingerprint,
                     Request.ExpectedLegacyLocalMoveUnknownEvidenceHash);
@@ -1376,6 +1426,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
 
         public bool VerifiedRecovery => Request.RecoveryMode == OwnedWorldResumeModes.VerifiedNewerLastExit;
         public VoyagerRemoteResumeEvidence? RemoteEvidence { get; }
+        public CompletedHomeSaveContinuationProof? CompletedHomeSaveContinuation { get; }
         public FileStream? RemoteJournalLease { get; }
         public string RemoteCredentialFingerprint { get; }
         public RemoteResumeCredentialLease? RemoteCredentialLease { get; }
@@ -1386,7 +1437,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
         public bool HomePrimaryDiscard => Request.RecoveryMode == OwnedWorldResumeModes.ResumeHomePrimaryAfterDiscard;
         public bool RemotePrimaryRecovery => Request.RecoveryMode == OwnedWorldResumeModes.AuthorizeRemotePrimaryRecovery;
         public bool FailedLandingRecovery => Request.RecoveryMode == OwnedWorldResumeModes.AuthorizeFailedLandingLastExit;
-        public int ExpectedPlanetId => FailedLandingRecovery ? RemoteEvidence!.Journey.RemotePlanetId!.Value : Ticket.ExpectedPlanetId;
+        public int ExpectedPlanetId => FailedLandingRecovery ? RemoteEvidence!.Journey.RemotePlanetId!.Value
+            : CompletedHomeSaveContinuation?.HomePlanetId ?? _expectedPlanetId ?? Ticket.ExpectedPlanetId;
         public bool ReturnOnlyContinuation => Request.RecoveryMode == OwnedWorldResumeModes.ResumeReturnOnlyTask;
         public bool RemoteContinuation => RemoteEvidence is not null;
         public bool LegacyLocalMoveUnknown => !string.IsNullOrEmpty(RemoteEvidence?.LegacyLocalMoveUnknownEvidenceHash);

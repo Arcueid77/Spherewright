@@ -268,6 +268,15 @@ internal sealed partial class NormalGameActionCoordinator
         }
 
         PausedOwnedSaveBinding? preservation = null;
+        var completedHomeSaveOpenActionId = string.Empty;
+        var completedHomeSaveProofFingerprint = string.Empty;
+        var journey = _flightCheckpoints.VoyagerJourney;
+        if (journey?.Phase == "home_awaiting_save" && journey.OriginalReturnContinuation is not null
+            && !_sessions.TryCaptureCompletedHomeSaveScope(common.Session.SessionId!, request.PlanetId,
+                out completedHomeSaveOpenActionId, out completedHomeSaveProofFingerprint, out var homeSaveRejection))
+            return StalePlan(homeSaveRejection);
+        if (!string.IsNullOrEmpty(completedHomeSaveProofFingerprint) && request.PreserveQuarantinedProgress)
+            return StalePlan("completed_home_save_requires_one_ordinary_save");
         if (request.PreserveQuarantinedProgress)
         {
             if (!_sessions.TryBindPausedOwnedSave(out preservation, out var rejection))
@@ -284,14 +293,17 @@ internal sealed partial class NormalGameActionCoordinator
             _sessions.SessionId,
             request.PlanetId,
             request.ExpectedRevision,
-            common.Session.SaveName);
+            common.Session.SaveName,
+            completedHomeSaveOpenActionId,
+            completedHomeSaveProofFingerprint);
         if (preservation is not null) expectedHash = CanonicalStateHash.Combine(expectedHash, preservation.Fingerprint);
         var payload = NormalActionPlanPayload.Save(
             _sessions.SessionId!,
             request.PlanetId,
             expectedHash,
             common.Session.SaveName!,
-            request.ExpectedRevision, preservation, actionKind);
+            request.ExpectedRevision, preservation, actionKind,
+            completedHomeSaveOpenActionId, completedHomeSaveProofFingerprint);
         var result = AddPreparedPlan(
             payload,
             common.Session,
@@ -321,6 +333,11 @@ internal sealed partial class NormalGameActionCoordinator
         {
             return Stale("The owned save identity, planet, factory, or session revision changed after prepare.");
         }
+
+        if (!string.IsNullOrEmpty(plan.CompletedHomeSaveProofFingerprint)
+            && !_sessions.ValidateCompletedHomeSaveScope(plan.SessionId, plan.PlanetId,
+                plan.CompletedHomeSaveOpenActionId, plan.CompletedHomeSaveProofFingerprint, out var homeSaveRejection))
+            return Stale(homeSaveRejection);
 
         return SavePreservationBlocker(plan);
     }
@@ -381,6 +398,10 @@ internal sealed partial class NormalGameActionCoordinator
 
         public PausedOwnedSaveBinding? SavePreservation { get; private set; }
 
+        public string CompletedHomeSaveOpenActionId { get; private set; } = string.Empty;
+
+        public string CompletedHomeSaveProofFingerprint { get; private set; } = string.Empty;
+
         public static NormalActionPlanPayload Refuel(
             string sessionId,
             int planetId,
@@ -407,7 +428,8 @@ internal sealed partial class NormalGameActionCoordinator
             string expectedStateHash,
             string saveOwnedName,
             long expectedRevision, PausedOwnedSaveBinding? preservation = null,
-            string actionKind = NormalActionKinds.Save) => new NormalActionPlanPayload
+            string actionKind = NormalActionKinds.Save, string completedHomeSaveOpenActionId = "",
+            string completedHomeSaveProofFingerprint = "") => new NormalActionPlanPayload
             {
                 ActionKind = actionKind,
                 SessionId = sessionId,
@@ -416,6 +438,8 @@ internal sealed partial class NormalGameActionCoordinator
                 SaveOwnedName = saveOwnedName,
                 SaveExpectedRevision = expectedRevision,
                 SavePreservation = preservation,
+                CompletedHomeSaveOpenActionId = completedHomeSaveOpenActionId,
+                CompletedHomeSaveProofFingerprint = completedHomeSaveProofFingerprint,
                 EstimatedTicks = 1,
             };
     }

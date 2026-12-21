@@ -8,6 +8,274 @@ namespace Spherewright.Plugin.RuntimeDescriptor;
 
 internal sealed partial class FlightCheckpointStore
 {
+    internal bool TryValidateSuccessfulVoyagerHomeLanding(
+        VoyagerJourneyRecord expectedJourney,
+        out FlightCheckpointTicket? checkpoint,
+        out string rejection)
+    {
+        checkpoint = null;
+        rejection = "completed_home_return_checkpoint_unproved";
+        try
+        {
+            var journey = VoyagerJourney;
+            var candidate = _currentTicket ?? ReadFromDisk();
+            if (journey is null || candidate is null || _voyagerJourneyHardReadError
+                || VoyagerJourneyLoadError is not null || !ValidVoyagerJourney(journey)
+                || PluginJson.Serialize(journey) != PluginJson.Serialize(expectedJourney)
+                || PluginJson.Serialize(ReadVoyagerRecord()) != PluginJson.Serialize(journey)
+                || PluginJson.Serialize(ReadFromDisk()) != PluginJson.Serialize(candidate))
+                return false;
+
+            var continuation = journey.OriginalReturnContinuation;
+            if (journey.Phase != "home_awaiting_save" || !journey.ReturnLeg || journey.ReturnOnlyTask is not null
+                || journey.SpentGameTicksIsConservative || journey.LastLandedGameTick is not { } landedTick
+                || !string.IsNullOrWhiteSpace(journey.CompletedSaveActionId)
+                || continuation is not { State: "completed_health" }
+                || !Guid.TryParse(continuation.ActionId, out _) || !Guid.TryParse(continuation.SessionId, out _)
+                || !Guid.TryParse(continuation.OriginalFlightActionId, out _)
+                || continuation.OriginalFlightActionId == journey.ActiveActionId
+                || continuation.ActionId != candidate.ReloadActionId
+                || continuation.ActionId == journey.ActiveActionId
+                || continuation.ActionId == continuation.OriginalFlightActionId
+                || continuation.SessionId == candidate.SourceSessionId
+                || continuation.NativeHealthVerifiedAtGameTick is not { } healthTick
+                || candidate.LastAttemptStartedAtGameTick is not { } returnStartedTick
+                || healthTick > returnStartedTick || returnStartedTick > landedTick
+                || !IsStructurallyValid(candidate) || candidate.LifecycleState is not
+                    (FlightCheckpointLifecycleStates.FlightSucceeded or FlightCheckpointLifecycleStates.Retired)
+                || candidate.ReloadPending || !candidate.NativeLaunchArmed
+                || candidate.VoyagerJourneyId != journey.JourneyId || candidate.OwnedSaveName != journey.OwnedSaveName
+                || candidate.GameVersion != journey.GameVersion || candidate.LastAttemptActionId != journey.ActiveActionId
+                || candidate.LastAttemptActionId != journey.LastAccountedFlightActionId
+                || candidate.CheckpointId != journey.ActiveCheckpointId
+                || candidate.CheckpointId != continuation.CheckpointId
+                || candidate.CheckpointFileFingerprint != continuation.CheckpointFingerprint
+                || candidate.SuccessfulFlightAtGameTick != landedTick
+                || candidate.OriginPlanetId != journey.RemotePlanetId || candidate.DestinationPlanetId != journey.HomePlanetId
+                || candidate.OriginStarId != journey.DestinationStarId || candidate.DestinationStarId != journey.HomeStarId
+                || candidate.LifecycleState == FlightCheckpointLifecycleStates.Retired
+                    && (candidate.RetiredAtGameTick is not { } retiredAt || retiredAt < landedTick))
+                return false;
+
+            var checkpointPath = GameSave.SavePath(candidate.CheckpointSaveName);
+            if ((File.GetAttributes(checkpointPath) & FileAttributes.ReparsePoint) != 0
+                || (File.GetAttributes(_ticketPath) & FileAttributes.ReparsePoint) != 0
+                || (File.GetAttributes(VoyagerJourneyPath) & FileAttributes.ReparsePoint) != 0)
+                return false;
+            using var checkpointLease = OwnedSaveRecoveryLease.Open(checkpointPath, journey.OwnedSaveName, Admission);
+            if (!checkpointLease.Prefix.MatchesExpectedIdentity || !checkpointLease.Prefix.Peaceful
+                || checkpointLease.Prefix.GameVersion != journey.GameVersion
+                || checkpointLease.Prefix.GameTick != candidate.SavedGameTick
+                || checkpointLease.Fingerprint != candidate.CheckpointFileFingerprint)
+                return false;
+            checkpoint = candidate;
+            rejection = string.Empty;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+            || exception is ArgumentException || exception is System.Security.SecurityException
+            || exception is InvalidDataException || exception is Newtonsoft.Json.JsonException
+            || exception is CryptographicException)
+        {
+            rejection = "completed_home_return_checkpoint_files_unproved:" + exception.GetType().Name;
+            return false;
+        }
+    }
+
+    internal bool TryRevalidateCompletedHomeSaveOpenProof(
+        OwnedWorldResumeTicket openTicket,
+        out string rejection)
+    {
+        rejection = "completed_home_save_open_proof_changed";
+        var proof = openTicket.CompletedHomeSaveContinuation;
+        try
+        {
+            if (openTicket.SavedWorldOpenOnly != true || proof is null || !proof.IsValid
+                || openTicket.QuarantineActionId != proof.OpenActionId
+                || openTicket.SourceSessionId != proof.OpenedSessionId
+                || openTicket.ExpectedPlanetId != proof.HomePlanetId
+                || openTicket.MinimumGameTick != proof.SourceGameTick
+                || openTicket.GameVersion != _gameVersion
+                || openTicket.IssuedAtUtc > DateTimeOffset.UtcNow || openTicket.ExpiresAtUtc <= DateTimeOffset.UtcNow
+                || openTicket.GameplayJournalCheckpoint is not { Version: OwnedWorldGameplayJournalCheckpoint.CurrentVersion } journal
+                || journal.JournalId != proof.JournalId
+                || journal.MinimumDurableThroughSequence != proof.JournalMinimumDurableThroughSequence
+                || VoyagerJourney is not { } journey
+                || !TryValidateSuccessfulVoyagerHomeLanding(journey, out var checkpoint, out _)
+                || checkpoint is null
+                || journey.JourneyId != proof.JourneyId
+                || journey.ActiveActionId != proof.ReturnActionId
+                || journey.LastAccountedFlightActionId != proof.ReturnActionId
+                || journey.OriginalReturnContinuation is not { State: "completed_health" } continuation
+                || continuation.OriginalFlightActionId != proof.OriginalFailedActionId
+                || continuation.ActionId != proof.NativeContinuationActionId
+                || continuation.NativeHealthVerifiedAtGameTick != proof.NativeHealthVerifiedGameTick
+                || checkpoint.CheckpointId != proof.CheckpointId
+                || checkpoint.CheckpointFileFingerprint != proof.CheckpointFingerprint
+                || checkpoint.SavedGameTick != proof.CheckpointGameTick
+                || checkpoint.LastAttemptStartedAtGameTick != proof.LastAttemptStartedGameTick
+                || checkpoint.SuccessfulFlightAtGameTick != proof.SuccessfulFlightGameTick
+                || journey.LastLandedGameTick != proof.LastLandedGameTick
+                || journey.HomePlanetId != proof.HomePlanetId)
+                return false;
+
+            var lastExitPath = GameSave.SavePath(GameSave.LastExit);
+            var primaryPath = GameSave.SavePath(openTicket.OwnedSaveName);
+            if ((File.GetAttributes(lastExitPath) & FileAttributes.ReparsePoint) != 0
+                || (File.GetAttributes(primaryPath) & FileAttributes.ReparsePoint) != 0)
+                return false;
+            using var lastExit = OwnedSaveRecoveryLease.Open(lastExitPath, openTicket.OwnedSaveName, Admission);
+            using var primary = OwnedSaveRecoveryLease.Open(primaryPath, openTicket.OwnedSaveName, Admission);
+            using var checkpointLease = OwnedSaveRecoveryLease.Open(
+                GameSave.SavePath(checkpoint.CheckpointSaveName), openTicket.OwnedSaveName, Admission);
+            if (!lastExit.Prefix.MatchesExpectedIdentity || !primary.Prefix.MatchesExpectedIdentity
+                || !checkpointLease.Prefix.MatchesExpectedIdentity
+                || !lastExit.Prefix.Peaceful || !primary.Prefix.Peaceful
+                || !checkpointLease.Prefix.Peaceful
+                || lastExit.Prefix.GameVersion != _gameVersion || primary.Prefix.GameVersion != _gameVersion
+                || checkpointLease.Prefix.GameVersion != _gameVersion
+                || checkpointLease.Prefix.GameTick != checkpoint.SavedGameTick
+                || checkpointLease.Fingerprint != checkpoint.CheckpointFileFingerprint
+                || lastExit.Prefix.GameTick != proof.SourceGameTick
+                || lastExit.Fingerprint != proof.SourceFileFingerprint
+                || lastExit.ContentFingerprint != proof.SourceContentFingerprint
+                || primary.Prefix.GameTick > lastExit.Prefix.GameTick
+                || !lastExit.HasSameNativeWorldIdentity(primary)
+                || !lastExit.HasSameNativeWorldIdentity(checkpointLease))
+                return false;
+
+            rejection = string.Empty;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+            || exception is ArgumentException || exception is System.Security.SecurityException
+            || exception is InvalidDataException || exception is Newtonsoft.Json.JsonException
+            || exception is CryptographicException)
+        {
+            rejection = "completed_home_save_open_files_unproved:" + exception.GetType().Name;
+            return false;
+        }
+    }
+
+    internal bool TryCaptureCompletedHomeSaveContinuation(
+        OwnedWorldResumeTicket resumeTicket,
+        OwnedSaveRecoveryLease lastExit,
+        OwnedSaveRecoveryLease primary,
+        long expectedLastExitGameTick,
+        out CompletedHomeSaveContinuationProof? proof,
+        out string rejection)
+    {
+        proof = null;
+        rejection = "completed_home_save_lineage_unproved";
+        try
+        {
+            var journey = VoyagerJourney;
+            var checkpoint = _currentTicket ?? ReadFromDisk();
+            if (journey is null || checkpoint is null || _voyagerJourneyHardReadError
+                || VoyagerJourneyLoadError is not null || !ValidVoyagerJourney(journey)
+                || PluginJson.Serialize(ReadVoyagerRecord()) != PluginJson.Serialize(journey)
+                || PluginJson.Serialize(ReadFromDisk()) != PluginJson.Serialize(checkpoint))
+                return false;
+
+            if (resumeTicket.SavedWorldOpenOnly == true || resumeTicket.ObservedProgressGameTickFloor.HasValue
+                || resumeTicket.GameVersion != journey.GameVersion
+                || resumeTicket.OwnedSaveName != journey.OwnedSaveName
+                || resumeTicket.GameplayJournalCheckpoint is not { Version: OwnedWorldGameplayJournalCheckpoint.CurrentVersion } journal
+                || journal.JournalId != GameplayJournalIdentity.HashOwnedSaveIdentity(journey.OwnedSaveName)
+                || string.IsNullOrWhiteSpace(journal.JournalId) || journal.MinimumDurableThroughSequence < 0)
+                return false;
+
+            var continuation = journey.OriginalReturnContinuation;
+            if (journey.Phase != "home_awaiting_save" || !journey.ReturnLeg || journey.ReturnOnlyTask is not null
+                || journey.SpentGameTicksIsConservative || journey.LastLandedGameTick is not { } landedTick
+                || !string.IsNullOrWhiteSpace(journey.CompletedSaveActionId)
+                || continuation is not { State: "completed_health" }
+                || !Guid.TryParse(continuation.ActionId, out _) || continuation.SessionId is null
+                || !Guid.TryParse(continuation.SessionId, out _)
+                || !Guid.TryParse(continuation.OriginalFlightActionId, out _)
+                || !Guid.TryParse(journey.ActiveActionId, out _)
+                || continuation.OriginalFlightActionId == journey.ActiveActionId
+                || continuation.ActionId == journey.ActiveActionId
+                || continuation.ActionId == continuation.OriginalFlightActionId
+                || resumeTicket.QuarantineActionId != continuation.OriginalFlightActionId
+                || continuation.NativeHealthVerifiedAtGameTick is not { } nativeHealthyTick
+                || checkpoint.LastAttemptStartedAtGameTick is not { } returnStartedTick
+                || nativeHealthyTick > returnStartedTick || returnStartedTick > landedTick
+                || checkpoint.Version != TicketVersion || checkpoint.LifecycleState is not
+                    (FlightCheckpointLifecycleStates.FlightSucceeded or FlightCheckpointLifecycleStates.Retired)
+                || checkpoint.ReloadPending || !checkpoint.NativeLaunchArmed
+                || checkpoint.VoyagerJourneyId != journey.JourneyId || checkpoint.OwnedSaveName != journey.OwnedSaveName
+                || checkpoint.GameVersion != journey.GameVersion || checkpoint.LastAttemptActionId != journey.ActiveActionId
+                || checkpoint.LastAttemptActionId != journey.LastAccountedFlightActionId
+                || checkpoint.ReloadActionId != continuation.ActionId
+                || checkpoint.SourceSessionId == continuation.SessionId
+                || checkpoint.CheckpointId != journey.ActiveCheckpointId
+                || checkpoint.CheckpointFileFingerprint != continuation.CheckpointFingerprint
+                || checkpoint.CheckpointId != continuation.CheckpointId
+                || checkpoint.SuccessfulFlightAtGameTick != landedTick
+                || checkpoint.OriginPlanetId != journey.RemotePlanetId || checkpoint.DestinationPlanetId != journey.HomePlanetId
+                || checkpoint.OriginStarId != journey.DestinationStarId || checkpoint.DestinationStarId != journey.HomeStarId
+                || checkpoint.LifecycleState == FlightCheckpointLifecycleStates.Retired
+                    && (checkpoint.RetiredAtGameTick is not { } retiredAt || retiredAt < landedTick)
+                || continuation.JournalId != journal.JournalId
+                || continuation.JournalMinimumDurableThroughSequence != journal.MinimumDurableThroughSequence)
+                return false;
+
+            if (lastExit.Prefix.GameTick != expectedLastExitGameTick
+                || expectedLastExitGameTick < landedTick || expectedLastExitGameTick < resumeTicket.MinimumGameTick
+                || primary.Prefix.GameTick > expectedLastExitGameTick
+                || !lastExit.Prefix.MatchesExpectedIdentity || !primary.Prefix.MatchesExpectedIdentity
+                || !lastExit.Prefix.Peaceful || !primary.Prefix.Peaceful
+                || lastExit.Prefix.GameVersion != journey.GameVersion || primary.Prefix.GameVersion != journey.GameVersion
+                || !lastExit.HasSameNativeWorldIdentity(primary))
+                return false;
+
+            var checkpointPath = GameSave.SavePath(checkpoint.CheckpointSaveName);
+            if ((File.GetAttributes(checkpointPath) & FileAttributes.ReparsePoint) != 0
+                || (File.GetAttributes(_ticketPath) & FileAttributes.ReparsePoint) != 0
+                || (File.GetAttributes(VoyagerJourneyPath) & FileAttributes.ReparsePoint) != 0)
+                return false;
+            using var checkpointLease = OwnedSaveRecoveryLease.Open(checkpointPath, journey.OwnedSaveName, Admission);
+            if (!checkpointLease.Prefix.MatchesExpectedIdentity || !checkpointLease.Prefix.Peaceful
+                || checkpointLease.Prefix.GameVersion != journey.GameVersion
+                || checkpointLease.Prefix.GameTick != checkpoint.SavedGameTick
+                || checkpointLease.Fingerprint != checkpoint.CheckpointFileFingerprint
+                || !lastExit.HasSameNativeWorldIdentity(checkpointLease))
+                return false;
+
+            proof = new CompletedHomeSaveContinuationProof
+            {
+                JourneyId = journey.JourneyId,
+                ReturnActionId = journey.ActiveActionId,
+                OriginalFailedActionId = continuation.OriginalFlightActionId,
+                NativeContinuationActionId = continuation.ActionId,
+                CheckpointId = checkpoint.CheckpointId,
+                CheckpointFingerprint = checkpoint.CheckpointFileFingerprint,
+                CheckpointGameTick = checkpoint.SavedGameTick,
+                NativeHealthVerifiedGameTick = nativeHealthyTick,
+                LastAttemptStartedGameTick = returnStartedTick,
+                SuccessfulFlightGameTick = checkpoint.SuccessfulFlightAtGameTick!.Value,
+                LastLandedGameTick = landedTick,
+                HomePlanetId = journey.HomePlanetId,
+                SourceGameTick = expectedLastExitGameTick,
+                SourceFileFingerprint = lastExit.Fingerprint,
+                SourceContentFingerprint = lastExit.ContentFingerprint,
+                JournalId = journal.JournalId,
+                JournalMinimumDurableThroughSequence = journal.MinimumDurableThroughSequence,
+            };
+            rejection = string.Empty;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+            || exception is ArgumentException || exception is System.Security.SecurityException
+            || exception is InvalidDataException || exception is Newtonsoft.Json.JsonException
+            || exception is CryptographicException)
+        {
+            rejection = "completed_home_save_files_unproved:" + exception.GetType().Name;
+            return false;
+        }
+    }
+
     // The exact LastExit is the Native load source. The pre-flight file is
     // retained only as the durable journey/checkpoint lineage witness.
     internal bool TryOpenOriginalReturnContinuationSource(

@@ -36,5 +36,37 @@ public static class OwnedLastExitOpenPolicy
         && !p.CommitAllowedNow && p.CandidateGameTick == p.MinimumGameTick
         && p.DiscardedUnstoredProgressGameTicks == 0 && p.EffectiveRecoveryDeadlineUtc is null
         && p.MaximumChargeGameTicks == 0 && p.MaximumChargeWallSeconds == 0
-        && string.IsNullOrEmpty(p.RecoveryScope) && !string.IsNullOrEmpty(p.ConfirmationDigest);
+        && string.IsNullOrEmpty(p.RecoveryScope) && !string.IsNullOrEmpty(p.ConfirmationDigest)
+        && (p.CompletedHomeSaveContinuationUsed
+            ? !string.IsNullOrWhiteSpace(p.CompletedHomeSaveJourneyId)
+                && !string.IsNullOrWhiteSpace(p.CompletedHomeSaveReturnActionId)
+                && !string.IsNullOrWhiteSpace(p.CompletedHomeSaveOriginalFailedActionId)
+                && !string.IsNullOrWhiteSpace(p.CompletedHomeSaveNativeContinuationActionId)
+                && p.CompletedHomeSaveReturnActionId != p.CompletedHomeSaveOriginalFailedActionId
+                && p.CompletedHomeSaveReturnActionId != p.CompletedHomeSaveNativeContinuationActionId
+                && p.CompletedHomeSaveOriginalFailedActionId != p.CompletedHomeSaveNativeContinuationActionId
+                && !string.IsNullOrWhiteSpace(p.CompletedHomeSaveCheckpointId)
+                && p.CompletedHomeSaveCheckpointGameTick is >= 0
+                && p.CompletedHomeSaveNativeHealthVerifiedGameTick is { } healthTick
+                && p.CompletedHomeSaveLastAttemptStartedGameTick is { } attemptStartedTick
+                && healthTick <= attemptStartedTick
+                && p.CompletedHomeSaveSuccessfulFlightGameTick is { } successTick
+                && attemptStartedTick <= successTick
+                && p.CompletedHomeSaveLastLandedGameTick == successTick
+                && p.CompletedHomeSaveCheckpointGameTick <= successTick
+                && p.CandidateGameTick >= successTick
+                && !string.IsNullOrWhiteSpace(p.CompletedHomeSaveSourceFileFingerprint)
+                && !string.IsNullOrWhiteSpace(p.CompletedHomeSaveSourceContentFingerprint)
+            : string.IsNullOrEmpty(p.CompletedHomeSaveJourneyId)
+                && string.IsNullOrEmpty(p.CompletedHomeSaveReturnActionId)
+                && string.IsNullOrEmpty(p.CompletedHomeSaveOriginalFailedActionId)
+                && string.IsNullOrEmpty(p.CompletedHomeSaveNativeContinuationActionId)
+                && string.IsNullOrEmpty(p.CompletedHomeSaveCheckpointId)
+                && !p.CompletedHomeSaveCheckpointGameTick.HasValue
+                && !p.CompletedHomeSaveNativeHealthVerifiedGameTick.HasValue
+                && !p.CompletedHomeSaveLastAttemptStartedGameTick.HasValue
+                && !p.CompletedHomeSaveSuccessfulFlightGameTick.HasValue
+                && !p.CompletedHomeSaveLastLandedGameTick.HasValue
+                && string.IsNullOrEmpty(p.CompletedHomeSaveSourceFileFingerprint)
+                && string.IsNullOrEmpty(p.CompletedHomeSaveSourceContentFingerprint));
 }

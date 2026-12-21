@@ -112,6 +112,16 @@ internal sealed partial class GameSessionTracker : IDisposable
     internal string? CurrentFlightCheckpointSourceContentFingerprint => _currentFlightCheckpointSourceContentFingerprint;
     internal OwnedWorldResumeTicketStore ResumeTicketStore => _resumeTickets;
 
+    internal bool TryCaptureCompletedHomeSaveContinuation(OwnedWorldResumeTicket resumeTicket,
+        OwnedSaveRecoveryLease source, OwnedSaveRecoveryLease primary, long expectedSourceGameTick,
+        out CompletedHomeSaveContinuationProof? proof, out string rejection)
+        => _flightCheckpoints.TryCaptureCompletedHomeSaveContinuation(resumeTicket, source, primary,
+            expectedSourceGameTick, out proof, out rejection);
+
+    internal bool TryValidateSuccessfulVoyagerHomeLanding(VoyagerJourneyRecord expectedJourney,
+        out FlightCheckpointTicket? checkpoint, out string rejection)
+        => _flightCheckpoints.TryValidateSuccessfulVoyagerHomeLanding(expectedJourney, out checkpoint, out rejection);
+
     public OwnedWorldGameplayJournalCheckpoint? PendingResumeGameplayJournalCheckpoint =>
         _pendingJournalResumeTicket?.GameplayJournalCheckpoint;
 
@@ -973,7 +983,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         VoyagerRecoveryAuthorization? recoveryAuthorization = null,
         bool savedWorldOpenOnly = false, string? savedWorldOpenActionId = null,
         long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
-        bool homePrimaryDiscard = false, bool trialRestart = false)
+        bool homePrimaryDiscard = false, bool trialRestart = false,
+        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null)
     {
         if (ticket is null)
         {
@@ -1028,6 +1039,15 @@ internal sealed partial class GameSessionTracker : IDisposable
             resumeSource,reauthorizingExpiredPrimary,savedWorldOpenActionId,savedWorldOpenKnownProgressGameTick,
             _gameVersion,exactLastExitOpen) is {} openRejection)
             throw new InvalidOperationException(openRejection);
+        if (completedHomeSaveContinuation is not null
+            && (!savedWorldOpenOnly || !exactLastExitOpen || sourceLease is null
+                || !completedHomeSaveContinuation.IsValid
+                || completedHomeSaveContinuation.OpenActionId != savedWorldOpenActionId
+                || completedHomeSaveContinuation.SourceGameTick != sourceLease.Prefix.GameTick
+                || completedHomeSaveContinuation.SourceGameTick != ticket.MinimumGameTick
+                || completedHomeSaveContinuation.SourceFileFingerprint != sourceLease.Fingerprint
+                || completedHomeSaveContinuation.SourceContentFingerprint != sourceLease.ContentFingerprint))
+            throw new InvalidOperationException("completed_home_save_open_binding_unproved");
         if (homePrimaryDiscard && (savedWorldOpenOnly || reauthorizingFixedAutosave0 || remoteEvidence is not null
             || recoveryAuthorization is not null || resumeSource != OwnedWorldResumeSourceKind.OwnedPrimary
             || sourceLease is null || journalLease is null || !reauthorizingExpiredPrimary
@@ -1059,7 +1079,10 @@ internal sealed partial class GameSessionTracker : IDisposable
             _savedOpenObservedProgressFloor = OwnedWorldResumeTicketStore.RetainOpenedObservedProgressFloor(
                 ticket, sourceLease!.Prefix.GameTick, savedWorldOpenKnownProgressGameTick!.Value);
             _savedWorldOpen = new SavedWorldOpenGuard(savedWorldOpenActionId!, sourceLease.Prefix.GameTick);
+            _expectedCompletedHomeSaveContinuation = completedHomeSaveContinuation?.Copy();
         }
+        else _expectedCompletedHomeSaveContinuation = null;
+        _openedCompletedHomeSaveContinuation = null;
         _expectedResumeTicket = ticket;
         _pendingRemoteResumeEvidence = remoteEvidence;
         _pendingRemoteResumeActionId = remoteResumeActionId;
@@ -1423,7 +1446,10 @@ internal sealed partial class GameSessionTracker : IDisposable
         if(_savedOpenAnyNativeLocation && _savedWorldOpen is {} savedSource)
         {
             if(savedSource.MatchesObservedPausedSource(currentData,GameMain.gameTick,GameMain.isPaused)
-                && ObserveConsistentSavedNativeLocation()==true)return true;
+                && ObserveConsistentSavedNativeLocation()==true
+                && (_expectedCompletedHomeSaveContinuation is not { } homeSave
+                    || currentData.localPlanet?.id == homeSave.HomePlanetId
+                        && GameMain.mainPlayer?.planetId == homeSave.HomePlanetId))return true;
             rejection="The exact observed paused saved-world location or load boundary changed.";
             return false;
         }

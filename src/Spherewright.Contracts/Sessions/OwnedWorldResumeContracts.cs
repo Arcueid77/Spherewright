@@ -25,6 +25,9 @@ public sealed class PrepareOwnedWorldResumeRequest
 
     public string RecoveryMode { get; set; } = OwnedWorldResumeModes.Default;
 
+    /// <summary>Opt in to opening the exact fixed LastExit only to make one normal Save that closes a durably successful home return.</summary>
+    public bool ContinueCompletedHomeSave { get; set; }
+
     public bool UserConfirmedInConversation { get; set; }
 
     /// <summary>Only an exact disclosed primary rollback; never an automatic fallback or task grant.</summary>
@@ -79,6 +82,23 @@ public sealed class PreparedOwnedWorldResumePlan
     public int SurfaceRecoveryMaximumWorkGameTicks { get; set; }
     public double SurfaceRecoveryMaximumWallSeconds { get; set; }
     public long AdditionalVoyagerGameTicks { get; set; }
+    /// <summary>True only when this exact fixed LastExit can be opened for a single ordinary Home Save after a proved completed return.</summary>
+    public bool CompletedHomeSaveContinuationUsed { get; set; }
+    public string CompletedHomeSaveJourneyId { get; set; } = string.Empty;
+    /// <summary>The successful return action that ended at Home.</summary>
+    public string CompletedHomeSaveReturnActionId { get; set; } = string.Empty;
+    /// <summary>The older failed return action retained by the quarantine ticket.</summary>
+    public string CompletedHomeSaveOriginalFailedActionId { get; set; } = string.Empty;
+    /// <summary>The Native checkpoint reload action that created this continuation session.</summary>
+    public string CompletedHomeSaveNativeContinuationActionId { get; set; } = string.Empty;
+    public string CompletedHomeSaveCheckpointId { get; set; } = string.Empty;
+    public long? CompletedHomeSaveCheckpointGameTick { get; set; }
+    public long? CompletedHomeSaveNativeHealthVerifiedGameTick { get; set; }
+    public long? CompletedHomeSaveLastAttemptStartedGameTick { get; set; }
+    public long? CompletedHomeSaveSuccessfulFlightGameTick { get; set; }
+    public long? CompletedHomeSaveLastLandedGameTick { get; set; }
+    public string CompletedHomeSaveSourceFileFingerprint { get; set; } = string.Empty;
+    public string CompletedHomeSaveSourceContentFingerprint { get; set; } = string.Empty;
     public long? OriginalJourneyMaximumGameTicks { get; set; }
     public long? EffectiveJourneyMaximumGameTicks { get; set; }
     public bool Prepared { get; set; }
