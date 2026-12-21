@@ -2,6 +2,7 @@ using System.Text;
 using BepInEx.Logging;
 using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Journals;
+using Spherewright.Contracts.Sessions;
 using Spherewright.Plugin.Game;
 using Spherewright.Plugin.RuntimeDescriptor;
 using Spherewright.Plugin.Transport;
@@ -101,6 +102,8 @@ public sealed class VoyagerOriginalReturnContinuationStoreTests
     public void CompletedHomeSaveCaptureUsesFailedTicketReloadAndSuccessfulReturnAsSeparateLineage()
     {
         using var fixture = new Fixture();
+        DSPGame.LoadCalls = 0;
+        DSPGame.LoadedName = null;
         var oldTicket = Assert.IsType<OwnedWorldResumeTicket>(fixture.Credentials.TryGetSavedWorldOpenProvenance(
             fixture.Credentials.CurrentResumeToken!, out var capturedOldTicket, out _, out _)
             ? capturedOldTicket : null);
@@ -155,6 +158,60 @@ public sealed class VoyagerOriginalReturnContinuationStoreTests
             Assert.True(fixture.Store.TryPersistVoyagerJourney(journey, out var landingRejection), landingRejection);
             Fixture.WriteSave(GameSave.LastExit, 150);
 
+            using var sessions = new GameSessionTracker { RemoteResumeCheckpoints = fixture.Store };
+            var coordinator = new OwnedWorldResumeCoordinator(true, 60, 10, 16, sessions, fixture.Credentials);
+            var originalToken = fixture.Credentials.CurrentResumeToken!;
+            sessions.FailBeforeRemoteLeaseHandoffForTest = true;
+            var firstPrepare = coordinator.PrepareOnMainThread(new PrepareOwnedWorldResumeRequest
+            {
+                ResumeToken = originalToken,
+                RecoveryMode = OwnedWorldResumeModes.OpenSavedLastExit,
+                MinimumRecoveryGameTick = 150,
+                ExpectedRecoveryGameTick = 150,
+            });
+            Assert.True(firstPrepare.Success, firstPrepare.Error?.Message);
+            var firstCommit = coordinator.CommitOnMainThread(new CommitOwnedWorldResumeRequest
+            {
+                PlanToken = firstPrepare.Value!.PlanToken,
+                IdempotencyKey = Guid.NewGuid().ToString("D"),
+                UserConfirmedInConversation = true,
+                ConfirmationDigest = firstPrepare.Value.ConfirmationDigest,
+            });
+            Assert.True(firstCommit.Success, firstCommit.Error?.Message);
+            Assert.Equal("action_failed", firstCommit.Value!.State);
+            Assert.Equal(0, DSPGame.LoadCalls);
+
+            var continuePrepare = coordinator.PrepareOnMainThread(new PrepareOwnedWorldResumeRequest
+            {
+                ResumeToken = originalToken,
+                RecoveryMode = OwnedWorldResumeModes.OpenSavedLastExit,
+                ContinueCompletedHomeSave = true,
+                MinimumRecoveryGameTick = 150,
+                ExpectedRecoveryGameTick = 150,
+            });
+            Assert.True(continuePrepare.Success, continuePrepare.Error?.Message);
+            Assert.True(OwnedLastExitOpenPolicy.ConfirmsEcho(continuePrepare.Value!));
+            Assert.True(continuePrepare.Value!.CompletedHomeSaveContinuationUsed);
+            Assert.Equal(150, continuePrepare.Value.CandidateGameTick);
+            Assert.NotNull(continuePrepare.Value.CompletedHomeSaveReturnActionId);
+            Assert.NotNull(continuePrepare.Value.CompletedHomeSaveOriginalFailedActionId);
+            Assert.NotNull(continuePrepare.Value.CompletedHomeSaveNativeContinuationActionId);
+
+            sessions.FailBeforeRemoteLeaseHandoffForTest = false;
+            var continueCommit = coordinator.CommitOnMainThread(new CommitOwnedWorldResumeRequest
+            {
+                PlanToken = continuePrepare.Value.PlanToken,
+                IdempotencyKey = Guid.NewGuid().ToString("D"),
+                UserConfirmedInConversation = true,
+                ConfirmationDigest = continuePrepare.Value.ConfirmationDigest,
+            });
+            Assert.True(continueCommit.Success, continueCommit.Error?.Message);
+            Assert.Equal(1, DSPGame.LoadCalls);
+            Assert.Equal(GameSave.LastExit, DSPGame.LoadedName);
+            Assert.True(sessions.SavedOpenObserverBound);
+            Assert.True(coordinator.TryGetActionResultOnMainThread(firstCommit.Value.ActionId, out var originalFailure));
+            Assert.Equal("action_failed", originalFailure!.State);
+
             using var source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), oldTicket.OwnedSaveName, fixture.Store.Admission);
             using var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(oldTicket.OwnedSaveName), oldTicket.OwnedSaveName, fixture.Store.Admission);
             var mismatchedOldTicket = PluginJson.Deserialize<OwnedWorldResumeTicket>(PluginJson.Serialize(oldTicket))!;
@@ -171,6 +228,33 @@ public sealed class VoyagerOriginalReturnContinuationStoreTests
             Assert.Equal(110, proof.NativeHealthVerifiedGameTick);
             Assert.Equal(120, proof.LastAttemptStartedGameTick);
             Assert.Equal(140, proof.SuccessfulFlightGameTick);
+            Assert.True(oldTicket.MinimumGameTick < 150);
+            proof.PlanDigest = "sha256:synthetic-completed-home-plan";
+            var openedProof = proof.WithOpenAction(Guid.NewGuid().ToString("D"));
+            Assert.True(openedProof.MatchesOpenedSource(openedProof.OpenActionId,150,oldTicket.MinimumGameTick,
+                source.Fingerprint,source.ContentFingerprint));
+            Assert.False(openedProof.MatchesOpenedSource(openedProof.OpenActionId,150,151,
+                source.Fingerprint,source.ContentFingerprint));
+            Assert.False(openedProof.MatchesOpenedSource(Guid.NewGuid().ToString("D"),150,oldTicket.MinimumGameTick,
+                source.Fingerprint,source.ContentFingerprint));
+
+            var consumedDataChild = PluginJson.Deserialize<OwnedWorldResumeTicket>(PluginJson.Serialize(oldTicket))!;
+            consumedDataChild.ResumeToken = Guid.NewGuid().ToString("N");
+            consumedDataChild.SavedWorldOpenOnly = true;
+            consumedDataChild.MinimumGameTick = 150;
+            consumedDataChild.ObservedProgressGameTickFloor = 150;
+            Assert.False(fixture.Store.TryCaptureCompletedHomeSaveContinuation(consumedDataChild, source, primary,
+                150, out _, out _));
+            Assert.True(fixture.Store.TryCaptureCompletedHomeSaveContinuation(consumedDataChild, source, primary,
+                150, consumedSavedDataIdentity: true, out var derivedProof, out var derivedRejection), derivedRejection);
+            Assert.Equal(proof.JourneyId, derivedProof!.JourneyId);
+            Assert.Equal(proof.ReturnActionId, derivedProof.ReturnActionId);
+            Assert.Equal(150, derivedProof.SourceGameTick);
+
+            var mismatchedDataChild = PluginJson.Deserialize<OwnedWorldResumeTicket>(PluginJson.Serialize(consumedDataChild))!;
+            mismatchedDataChild.ObservedProgressGameTickFloor = 151;
+            Assert.False(fixture.Store.TryCaptureCompletedHomeSaveContinuation(mismatchedDataChild, source, primary,
+                150, consumedSavedDataIdentity: true, out _, out _));
         }
     }
 

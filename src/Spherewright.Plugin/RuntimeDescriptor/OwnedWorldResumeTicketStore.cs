@@ -1258,6 +1258,11 @@ internal sealed class CompletedHomeSaveContinuationProof
         && !string.IsNullOrWhiteSpace(JournalId) && JournalMinimumDurableThroughSequence >= 0
         && !string.IsNullOrWhiteSpace(PlanDigest);
 
+    public bool MatchesOpenedSource(string actionId,long sourceGameTick,long minimumTicketGameTick,
+        string sourceFileFingerprint,string sourceContentFingerprint) => IsValid
+        && OpenActionId == actionId && SourceGameTick == sourceGameTick && SourceGameTick >= minimumTicketGameTick
+        && SourceFileFingerprint == sourceFileFingerprint && SourceContentFingerprint == sourceContentFingerprint;
+
     public CompletedHomeSaveContinuationProof WithOpenedAction(string actionId, string sessionId)
     {
         var copy = Copy();

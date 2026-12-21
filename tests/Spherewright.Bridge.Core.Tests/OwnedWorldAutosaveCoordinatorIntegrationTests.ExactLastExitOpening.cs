@@ -1,6 +1,9 @@
 using Spherewright.Bridge.Core.Safety;
+using Spherewright.Contracts.Errors;
 using Spherewright.Contracts.Sessions;
 using Spherewright.Plugin.Game;
+using Spherewright.Plugin.RuntimeDescriptor;
+using Spherewright.Plugin.Transport;
 using Xunit;
 using System.Text.Json;
 
@@ -39,7 +42,7 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
     }
 
     [Fact]
-    public void PreDispatchSavedOpenFailureRetainsOneOriginalTerminalHandleAndNeverCallsNativeLoad()
+    public void PreDispatchSavedOpenFailureRetainsOldAttemptAndOpensExactDerivedDataThroughNormalJournalPath()
     {
         using var f=new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
         var last=Path.Combine(Path.GetDirectoryName(f.PrimaryPath)!,"_lastexit_.dsv");
@@ -76,6 +79,42 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         Assert.True(dataOnly!.SavedWorldOpenOnly);Assert.Equal(CandidateTick+100,dataOnly.MinimumGameTick);
         Assert.True(coordinator.TryGetActionResultOnMainThread(result.Value.ActionId,out var unchanged));
         Assert.Equal("action_failed",unchanged!.State);Assert.Equal(0,DSPGame.LoadCalls);
+        foreach(var original in immutable)Assert.Equal(original.Value,File.ReadAllBytes(original.Key));
+
+        // A plan is bound to the old attempt pair as well as the derived data
+        // ticket. Changing a valid-shaped attempt after prepare makes the
+        // commit stale before the Native loader.
+        var attemptFiles=immutable.Keys.Where(path=>Path.GetFileName(path).StartsWith(
+            "owned-world-reauthorization-attempt-",StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2,attemptFiles.Length);
+        foreach(var path in attemptFiles)
+        {
+            var changed=PluginJson.Deserialize<OwnedWorldReauthorizationAttempt>(File.ReadAllText(path))!;
+            changed.ConfirmationDigest=CanonicalStateHash.Combine("synthetic-post-prepare-change",changed.ConfirmationDigest);
+            File.WriteAllText(path,PluginJson.Serialize(changed));
+        }
+        var stale=coordinator.CommitOnMainThread(f.Confirmed(fresh.Value!));
+        Assert.Equal(BridgeErrorCodes.StaleState,stale.Error!.Code);
+        Assert.Equal(0,DSPGame.LoadCalls);
+        foreach(var original in immutable)File.WriteAllBytes(original.Key,original.Value);
+
+        var freshAgain=coordinator.PrepareOnMainThread(new PrepareOwnedWorldResumeRequest {
+            ResumeToken=originalToken,RecoveryMode=OwnedWorldResumeModes.OpenSavedLastExit,
+            MinimumRecoveryGameTick=CandidateTick+100,ExpectedRecoveryGameTick=CandidateTick+100});
+        Assert.True(freshAgain.Success,freshAgain.Error?.Message);
+        Assert.NotEqual(originalToken,f.Store.CurrentResumeToken);
+
+        // The 4ffc attempt is the old persisted shape: exact original ticket,
+        // action, digest and provenance remain untouched. The derived child is
+        // data access only until this fresh one-shot plan consumes it.
+        f.Sessions.FailBeforeRemoteLeaseHandoffForTest=false;
+        var opened=coordinator.CommitOnMainThread(f.Confirmed(freshAgain.Value!));
+        Assert.True(opened.Success,opened.Error?.Message);
+        Assert.Equal(1,DSPGame.LoadCalls);
+        Assert.Equal(GameSave.LastExit,DSPGame.LoadedName);
+        Assert.True(f.Sessions.SavedOpenObserverBound);
+        Assert.True(coordinator.TryGetActionResultOnMainThread(result.Value.ActionId,out var stillFailed));
+        Assert.Equal("action_failed",stillFailed!.State);
         foreach(var original in immutable)Assert.Equal(original.Value,File.ReadAllBytes(original.Key));
     }
 

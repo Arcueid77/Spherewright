@@ -114,9 +114,10 @@ internal sealed partial class GameSessionTracker : IDisposable
 
     internal bool TryCaptureCompletedHomeSaveContinuation(OwnedWorldResumeTicket resumeTicket,
         OwnedSaveRecoveryLease source, OwnedSaveRecoveryLease primary, long expectedSourceGameTick,
+        bool consumedSavedDataIdentity,
         out CompletedHomeSaveContinuationProof? proof, out string rejection)
         => _flightCheckpoints.TryCaptureCompletedHomeSaveContinuation(resumeTicket, source, primary,
-            expectedSourceGameTick, out proof, out rejection);
+            expectedSourceGameTick, consumedSavedDataIdentity, out proof, out rejection);
 
     internal bool TryValidateSuccessfulVoyagerHomeLanding(VoyagerJourneyRecord expectedJourney,
         out FlightCheckpointTicket? checkpoint, out string rejection)
@@ -1041,12 +1042,9 @@ internal sealed partial class GameSessionTracker : IDisposable
             throw new InvalidOperationException(openRejection);
         if (completedHomeSaveContinuation is not null
             && (!savedWorldOpenOnly || !exactLastExitOpen || sourceLease is null
-                || !completedHomeSaveContinuation.IsValid
-                || completedHomeSaveContinuation.OpenActionId != savedWorldOpenActionId
-                || completedHomeSaveContinuation.SourceGameTick != sourceLease.Prefix.GameTick
-                || completedHomeSaveContinuation.SourceGameTick != ticket.MinimumGameTick
-                || completedHomeSaveContinuation.SourceFileFingerprint != sourceLease.Fingerprint
-                || completedHomeSaveContinuation.SourceContentFingerprint != sourceLease.ContentFingerprint))
+                || !completedHomeSaveContinuation.MatchesOpenedSource(savedWorldOpenActionId!,
+                    sourceLease.Prefix.GameTick, ticket.MinimumGameTick,
+                    sourceLease.Fingerprint, sourceLease.ContentFingerprint)))
             throw new InvalidOperationException("completed_home_save_open_binding_unproved");
         if (homePrimaryDiscard && (savedWorldOpenOnly || reauthorizingFixedAutosave0 || remoteEvidence is not null
             || recoveryAuthorization is not null || resumeSource != OwnedWorldResumeSourceKind.OwnedPrimary

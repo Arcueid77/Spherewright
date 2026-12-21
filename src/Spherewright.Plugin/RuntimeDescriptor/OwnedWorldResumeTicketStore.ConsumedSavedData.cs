@@ -11,8 +11,12 @@ internal sealed partial class OwnedWorldResumeTicketStore
     // revived and no inference about its original terminal outcome is made.
     internal bool TryGetConsumedCurrentSavedData(string token,long exactTick,out OwnedWorldResumeTicket? ticket,
         out string fingerprint,out string rejection)
+        => TryGetConsumedCurrentSavedData(token,exactTick,out ticket,out fingerprint,out _,out rejection);
+
+    internal bool TryGetConsumedCurrentSavedData(string token,long exactTick,out OwnedWorldResumeTicket? ticket,
+        out string fingerprint,out string ancestryFingerprint,out string rejection)
     {
-        ticket=null;fingerprint=string.Empty;rejection="consumed_saved_data_identity_unproved";
+        ticket=null;fingerprint=string.Empty;ancestryFingerprint=string.Empty;rejection="consumed_saved_data_identity_unproved";
         try
         {
             if(string.IsNullOrWhiteSpace(token) || token.Length>256 || exactTick<0)return false;
@@ -59,8 +63,13 @@ internal sealed partial class OwnedWorldResumeTicketStore
                 if(derived.ParentConsumedTokenHash!=hash || derived.SourceFingerprint!=source.Fingerprint
                     || derived.PrimaryFingerprint!=primary.Fingerprint || derived.JournalHash!=journalHash
                     || current?.SavedWorldOpenOnly!=true || current.OwnedSaveName!=previous.OwnedSaveName
-                    || current.MinimumGameTick!=exactTick || HashToken(current.ResumeToken)!=derived.FileAccessTokenHash)return false;
-                return TryGetSavedWorldOpenProvenance(current.ResumeToken,out ticket,out fingerprint,out rejection);
+                    || current.MinimumGameTick!=exactTick || current.ObservedProgressGameTickFloor!=Math.Max(exactTick,floor)
+                    || HashToken(current.ResumeToken)!=derived.FileAccessTokenHash
+                    || !MatchesConsumedDataDerivedTicket(previous,current,exactTick,Math.Max(exactTick,floor)))return false;
+                if(!TryGetSavedWorldOpenProvenance(current.ResumeToken,out ticket,out fingerprint,out rejection))return false;
+                ancestryFingerprint=ConsumedSavedDataAncestryFingerprint(attempt,consumed,derived,
+                    source,primary,journalHash,exactTick);
+                return true;
             }
             if(paths.Any(File.Exists) || File.Exists(_ticketPath) || File.Exists(_handoffTicketPath))return false;
             var now=DateTimeOffset.UtcNow;
@@ -72,10 +81,38 @@ internal sealed partial class OwnedWorldResumeTicketStore
             if(!TryPersistAtPath(paths[0],_runtimeDirectory,derived,"saved data identity derivation")
                 || !TryPersistAtPath(paths[1],handoff,derived,"handoff saved data identity derivation"))return false;
             Persist(fresh);_currentTicket=fresh;_currentTicketPath=null;
-            return TryGetSavedWorldOpenProvenance(fresh.ResumeToken,out ticket,out fingerprint,out rejection);
+            if(!TryGetSavedWorldOpenProvenance(fresh.ResumeToken,out ticket,out fingerprint,out rejection))return false;
+            ancestryFingerprint=ConsumedSavedDataAncestryFingerprint(attempt,consumed,derived,
+                source,primary,journalHash,exactTick);
+            return true;
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException
             or ArgumentException or Newtonsoft.Json.JsonException)
         {rejection="consumed_current_saved_data_unavailable:"+e.GetType().Name;return false;}
     }
+
+    private static bool MatchesConsumedDataDerivedTicket(OwnedWorldResumeTicket previous,
+        OwnedWorldResumeTicket current,long exactTick,long expectedProgressFloor)
+    {
+        if(current.SavedWorldOpenOnly!=true || current.MinimumGameTick!=exactTick
+            || current.ObservedProgressGameTickFloor!=expectedProgressFloor
+            || string.IsNullOrWhiteSpace(current.ResumeToken))return false;
+        var normalized=PluginJson.Deserialize<OwnedWorldResumeTicket>(PluginJson.Serialize(current));
+        if(normalized is null)return false;
+        normalized.ResumeToken=previous.ResumeToken;
+        normalized.SavedWorldOpenOnly=previous.SavedWorldOpenOnly;
+        normalized.MinimumGameTick=previous.MinimumGameTick;
+        normalized.ObservedProgressGameTickFloor=previous.ObservedProgressGameTickFloor;
+        normalized.IssuedAtUtc=previous.IssuedAtUtc;
+        normalized.ExpiresAtUtc=previous.ExpiresAtUtc;
+        return string.Equals(PluginJson.Serialize(normalized),PluginJson.Serialize(previous),StringComparison.Ordinal);
+    }
+
+    private static string ConsumedSavedDataAncestryFingerprint(
+        OwnedWorldReauthorizationAttempt attempt,OwnedWorldResumeConsumptionTombstone consumed,
+        SavedFileAccessDerivation derivation,OwnedSaveRecoveryLease source,OwnedSaveRecoveryLease primary,
+        string journalHash,long exactTick) => CanonicalStateHash.Combine("consumed-current-saved-data-v1",
+            PluginJson.Serialize(attempt),PluginJson.Serialize(consumed),
+            PluginJson.Serialize(derivation),source.Fingerprint,source.ContentFingerprint,
+            primary.Fingerprint,journalHash,exactTick);
 }

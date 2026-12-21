@@ -94,13 +94,14 @@ internal sealed partial class GameSessionTracker : IDisposable
     internal bool SavedOpenAnyNativeLocation { get; private set; }
     internal bool TryCaptureCompletedHomeSaveContinuation(OwnedWorldResumeTicket resumeTicket,
         OwnedSaveRecoveryLease source, OwnedSaveRecoveryLease primary, long expectedSourceGameTick,
+        bool consumedSavedDataIdentity,
         out CompletedHomeSaveContinuationProof? proof, out string rejection)
     {
         proof = null;
         rejection = "test_completed_home_save_source_unconfigured";
         return RemoteResumeCheckpoints is not null
             && RemoteResumeCheckpoints.TryCaptureCompletedHomeSaveContinuation(resumeTicket, source, primary,
-                expectedSourceGameTick, out proof, out rejection);
+                expectedSourceGameTick, consumedSavedDataIdentity, out proof, out rejection);
     }
     internal void PrepareSavedWorldOpenNativeObserver(bool exactLastExitOpen=false)
     { SavedOpenObserverPrepared = true;SavedOpenAnyNativeLocation=exactLastExitOpen; }

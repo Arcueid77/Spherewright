@@ -164,6 +164,17 @@ internal sealed partial class FlightCheckpointStore
         long expectedLastExitGameTick,
         out CompletedHomeSaveContinuationProof? proof,
         out string rejection)
+        => TryCaptureCompletedHomeSaveContinuation(resumeTicket, lastExit, primary, expectedLastExitGameTick,
+            consumedSavedDataIdentity: false, out proof, out rejection);
+
+    internal bool TryCaptureCompletedHomeSaveContinuation(
+        OwnedWorldResumeTicket resumeTicket,
+        OwnedSaveRecoveryLease lastExit,
+        OwnedSaveRecoveryLease primary,
+        long expectedLastExitGameTick,
+        bool consumedSavedDataIdentity,
+        out CompletedHomeSaveContinuationProof? proof,
+        out string rejection)
     {
         proof = null;
         rejection = "completed_home_save_lineage_unproved";
@@ -177,7 +188,11 @@ internal sealed partial class FlightCheckpointStore
                 || PluginJson.Serialize(ReadFromDisk()) != PluginJson.Serialize(checkpoint))
                 return false;
 
-            if (resumeTicket.SavedWorldOpenOnly == true || resumeTicket.ObservedProgressGameTickFloor.HasValue
+            if ((consumedSavedDataIdentity
+                    ? resumeTicket.SavedWorldOpenOnly != true
+                        || resumeTicket.MinimumGameTick != expectedLastExitGameTick
+                        || resumeTicket.ObservedProgressGameTickFloor != expectedLastExitGameTick
+                    : resumeTicket.SavedWorldOpenOnly == true || resumeTicket.ObservedProgressGameTickFloor.HasValue)
                 || resumeTicket.GameVersion != journey.GameVersion
                 || resumeTicket.OwnedSaveName != journey.OwnedSaveName
                 || resumeTicket.GameplayJournalCheckpoint is not { Version: OwnedWorldGameplayJournalCheckpoint.CurrentVersion } journal
@@ -223,6 +238,7 @@ internal sealed partial class FlightCheckpointStore
 
             if (lastExit.Prefix.GameTick != expectedLastExitGameTick
                 || expectedLastExitGameTick < landedTick || expectedLastExitGameTick < resumeTicket.MinimumGameTick
+                || resumeTicket.ObservedProgressGameTickFloor is { } progressFloor && expectedLastExitGameTick < progressFloor
                 || primary.Prefix.GameTick > expectedLastExitGameTick
                 || !lastExit.Prefix.MatchesExpectedIdentity || !primary.Prefix.MatchesExpectedIdentity
                 || !lastExit.Prefix.Peaceful || !primary.Prefix.Peaceful

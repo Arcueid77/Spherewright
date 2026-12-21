@@ -58,7 +58,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
             return GameCallResult<PreparedOwnedWorldResumePlan>.Failed(readinessError);
         }
 
-        if (!TryGetTicket(request, request.ResumeToken, out var ticket, out var provenance, out var ticketRejection)
+        if (!TryGetTicket(request, request.ResumeToken, out var ticket, out var provenance,
+                out var consumedSavedDataIdentity, out var consumedSavedDataAncestryFingerprint, out var ticketRejection)
             || ticket is null)
         {
             return GameCallResult<PreparedOwnedWorldResumePlan>.Failed(BridgeError.Create(
@@ -68,7 +69,9 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 "Use only the one-time restartResumeToken issued for the exact quarantined Spherewright-owned session."));
         }
 
-        if (!TryResolvePayload(ticket, request, provenance, out var payload, out var lease, out var primaryLease, out var rejection))
+        if (!TryResolvePayload(ticket, request, provenance, consumedSavedDataIdentity,
+                consumedSavedDataAncestryFingerprint,
+                out var payload, out var lease, out var primaryLease, out var rejection))
         {
             var error = BridgeError.Create(
                 BridgeErrorCodes.StaleState,
@@ -384,9 +387,15 @@ internal sealed partial class OwnedWorldResumeCoordinator
         OwnedWorldResumePlanPayload? currentPayload = null;
         if (payload.CompletedRemoteContinuation) _sessions.BeginCompletedContinuationDecision();
         if (readinessError is not null
-            || !TryGetTicket(payload.Request, payload.Ticket.ResumeToken, out var currentTicket, out var provenance, out _)
+            || !TryGetTicket(payload.Request,
+                string.IsNullOrEmpty(payload.ConsumedSavedDataParentToken)
+                    ? payload.Ticket.ResumeToken : payload.ConsumedSavedDataParentToken,
+                out var currentTicket, out var provenance, out var consumedSavedDataIdentity,
+                out var consumedSavedDataAncestryFingerprint, out _)
             || currentTicket is null
-            || !TryResolvePayload(currentTicket, payload.Request, provenance, out currentPayload, out sourceLease, out primaryLease, out rejection)
+            || !TryResolvePayload(currentTicket, payload.Request, provenance, consumedSavedDataIdentity,
+                consumedSavedDataAncestryFingerprint,
+                out currentPayload, out sourceLease, out primaryLease, out rejection)
             || !string.Equals(currentPayload!.Fingerprint, payload.Fingerprint, StringComparison.Ordinal))
         {
             sourceLease?.Dispose();
@@ -726,9 +735,12 @@ internal sealed partial class OwnedWorldResumeCoordinator
     };
 
     private bool TryGetTicket(PrepareOwnedWorldResumeRequest request, string token,
-        out OwnedWorldResumeTicket? ticket, out string provenance, out string rejection)
+        out OwnedWorldResumeTicket? ticket, out string provenance, out bool consumedSavedDataIdentity,
+        out string consumedSavedDataAncestryFingerprint, out string rejection)
     {
         provenance = string.Empty;
+        consumedSavedDataIdentity = false;
+        consumedSavedDataAncestryFingerprint = string.Empty;
         if (request.RecoveryMode == OwnedWorldResumeModes.AuthorizeFailedLandingLastExit)
         {
             if (_actions.Values.Any(action => action.TerminalResult?.Terminal != true))
@@ -750,7 +762,9 @@ internal sealed partial class OwnedWorldResumeCoordinator
             if(OwnedLastExitOpenPolicy.ValidateRequest(request) is not null
                 || _actions.Values.Any(a=>a.TerminalResult?.Terminal!=true) || request.MinimumRecoveryGameTick!=request.ExpectedRecoveryGameTick
                 || request.ExpectedRecoveryGameTick is not long exactTick)return false;
-            return _tickets.TryGetConsumedCurrentSavedData(token,exactTick,out ticket,out provenance,out rejection);
+            consumedSavedDataIdentity = _tickets.TryGetConsumedCurrentSavedData(token, exactTick,
+                out ticket, out provenance, out consumedSavedDataAncestryFingerprint, out rejection);
+            return consumedSavedDataIdentity;
         }
         if (request.RecoveryMode is OwnedWorldResumeModes.OpenSavedPrimary
             || request.RecoveryMode == OwnedWorldResumeModes.ResumeReturnOnlyTask)
@@ -774,6 +788,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
     }
 
     private bool TryResolvePayload(OwnedWorldResumeTicket ticket, PrepareOwnedWorldResumeRequest request, string provenance,
+        bool consumedSavedDataIdentity, string consumedSavedDataAncestryFingerprint,
         out OwnedWorldResumePlanPayload? payload, out OwnedSaveRecoveryLease? lease,
         out OwnedSaveRecoveryLease? primaryLease, out string rejection)
     {
@@ -804,11 +819,13 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 CompletedHomeSaveContinuationProof? completedHomeSave = null;
                 if (request.ContinueCompletedHomeSave
                     && !_sessions.TryCaptureCompletedHomeSaveContinuation(ticket, lease, primaryLease,
-                        expectedHomeSourceTick, out completedHomeSave, out rejection))
+                        expectedHomeSourceTick, consumedSavedDataIdentity, out completedHomeSave, out rejection))
                 { lease.Dispose(); lease = null; primaryLease.Dispose(); primaryLease = null; return false; }
                 payload = new OwnedWorldResumePlanPayload(ticket,OwnedWorldResumeSourceKind.LastExit,request,lease,
                     provenance,_sessions.Revision,primaryLease.Fingerprint,savedOpenKnownProgressTick:known,
-                    completedHomeSaveContinuation: completedHomeSave);
+                    completedHomeSaveContinuation: completedHomeSave,
+                    consumedSavedDataParentToken: consumedSavedDataIdentity ? request.ResumeToken : string.Empty,
+                    consumedSavedDataAncestryFingerprint: consumedSavedDataAncestryFingerprint);
                 return true;
             }
             catch(Exception exception)
@@ -1301,8 +1318,11 @@ internal sealed partial class OwnedWorldResumeCoordinator
             string primaryFingerprint = "", VoyagerRemoteResumeEvidence? remoteEvidence = null,
             FileStream? remoteJournalLease = null, string remoteJournalFingerprint = "", string remoteCredentialFingerprint = "",
             RemoteResumeCredentialLease? remoteCredentialLease = null, long? savedOpenKnownProgressTick = null,
-            CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null, int? expectedPlanetId = null)
+            CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null, int? expectedPlanetId = null,
+            string consumedSavedDataParentToken = "", string consumedSavedDataAncestryFingerprint = "")
         {
+            if (string.IsNullOrEmpty(consumedSavedDataParentToken) != string.IsNullOrEmpty(consumedSavedDataAncestryFingerprint))
+                throw new InvalidOperationException("consumed_saved_data_parent_binding_incomplete");
             Ticket = ticket;
             SavedOpenKnownProgressTick = savedOpenKnownProgressTick ?? ticket.MinimumGameTick;
             CompletedHomeSaveContinuation = completedHomeSaveContinuation?.Copy();
@@ -1313,8 +1333,11 @@ internal sealed partial class OwnedWorldResumeCoordinator
             RemoteJournalLease = remoteJournalLease;
             RemoteCredentialFingerprint = remoteCredentialFingerprint;
             RemoteCredentialLease = remoteCredentialLease;
+            ConsumedSavedDataParentToken = consumedSavedDataParentToken;
+            ConsumedSavedDataAncestryFingerprint = consumedSavedDataAncestryFingerprint;
             Request = new PrepareOwnedWorldResumeRequest
             {
+                ResumeToken = request.ResumeToken,
                 RecoveryMode = request.RecoveryMode,
                 ContinueCompletedHomeSave = request.ContinueCompletedHomeSave,
                 UserConfirmedInConversation = request.UserConfirmedInConversation,
@@ -1384,6 +1407,10 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 : !OwnedWorldRecoveryPolicy.HasPriorFailedResumeWitness(Request) ? fingerprint
                 : CanonicalStateHash.Combine("resume-owned-world-prior-failed-v1", fingerprint,
                     Request.PriorConsumedResumeToken, Request.PriorSourceFingerprint, Request.PriorActionKnownTerminalFailed);
+            if (!string.IsNullOrEmpty(ConsumedSavedDataAncestryFingerprint))
+                Fingerprint = CanonicalStateHash.Combine("resume-owned-world-consumed-saved-data-ancestry-v1",
+                    Fingerprint, ConsumedSavedDataAncestryFingerprint,
+                    CanonicalStateHash.Combine("consumed-saved-data-parent-v1", ConsumedSavedDataParentToken));
             if (!string.IsNullOrEmpty(Request.PriorLegacySourceFingerprint))
                 Fingerprint = CanonicalStateHash.Combine("resume-owned-world-prior-failed-v2", Fingerprint,
                     Request.PriorLegacySourceFingerprint);
@@ -1419,6 +1446,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
 
         public OwnedWorldResumeTicket Ticket { get; }
         public long SavedOpenKnownProgressTick { get; }
+        public string ConsumedSavedDataParentToken { get; }
+        public string ConsumedSavedDataAncestryFingerprint { get; }
 
         public OwnedWorldResumeSourceKind ResumeSource { get; }
 
