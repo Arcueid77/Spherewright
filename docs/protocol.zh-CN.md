@@ -91,6 +91,7 @@ spherewright_list_resource_nodes
 spherewright_inspect_resource_node
 spherewright_list_factory_entities
 spherewright_inspect_factory_entity
+spherewright_inspect_factory_component
 spherewright_list_assemblers
 spherewright_inspect_assembler
 spherewright_prepare_new_game
@@ -292,6 +293,8 @@ Move/Harvest 复用既有普通 RTS 动作并保留无水快路。有限能耗�
 矩阵配方使用研究站，`list_assemblers` 不查询全部生产者。仅详情的 `sorterEndpoints` 给出最多 16 个原生槽位，或四个带虚拟朝向（`slot=-1`，占用未知）。已建连接、时序证据与计划放置几何是不同证明。
 
 `beltCargo` 仅在详情出现，独立于 `buffers` 与既有操作哈希。`state=observed` 报告该 tick 接触所选段的唯一货物栈。相邻段可能重复同一栈，不能求和作为路径库存。读取最多验证 512 格及两侧各九格保护区，失败不返回部分总数。空段不证明整路空或零流量。
+
+`spherewright_inspect_factory_component` 是当前本地星球上一个精确正数实体的独立只读详情，不改变 `spherewright_inspect_factory_entity` 及其哈希/序列化。本版仅支持 2030 号流速监测器，其他实体返回 `state=unsupported`。监测器组件 ID 与公开传送带对象 ID 分开。只有监测器池/实体归属准确、`targetBeltId` 与 `GetBeltConnectedToMonitor` 一致，再核对传送带池 ID、传送带实体 ID 及目标实体 `beltId` 后，才返回连接状态。原始正目标但任一引用损坏时为 `unavailable`，不是未连接。仅原生目标为零且原生回读也为零时才观察为未连接。`cargoFlowRaw`、`cargoSpeedRaw`（`GetCargoSpeed`）与 `totalCargoBytesRaw` 没有在此声明物理单位；单次读数不代表持续吞吐。原生 getter 为只读。当前建造 API 不设置监测器到传送带的连接；此观察接口不暴露连接写操作。
 
 可选 `rearPickup` 观察开放路径尾部一个对齐包。`no_aligned_packet` 不等于空；`not_applicable` 表示闭路或非尾段。按物品排序的总量不是队列顺序。物流站不能跳过不需要的输入对齐包；输入 `storageIndex` 记录最后接收槽，不是固定过滤器。
 

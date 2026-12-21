@@ -165,6 +165,18 @@ internal sealed class NamedPipeBridgeClient : IBridgeClient
             cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<BridgeCallResult<NativeFactoryComponentObservationSnapshot>> InspectFactoryComponentAsync(
+        string sessionId,
+        InspectFactoryComponentRequest request,
+        CancellationToken cancellationToken)
+    {
+        return await CallAsync<InspectFactoryComponentRequest, NativeFactoryComponentObservationSnapshot>(
+            BridgeMethods.InspectFactoryComponent,
+            sessionId,
+            request,
+            cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<BridgeCallResult<DysonStateSnapshot>> GetDysonStateAsync(
         string sessionId,
         GetDysonStateRequest request,

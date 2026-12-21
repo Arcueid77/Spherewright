@@ -92,6 +92,11 @@ public interface IBridgeClient
         InspectFactoryEntityRequest request,
         CancellationToken cancellationToken);
 
+    Task<BridgeCallResult<NativeFactoryComponentObservationSnapshot>> InspectFactoryComponentAsync(
+        string sessionId,
+        InspectFactoryComponentRequest request,
+        CancellationToken cancellationToken);
+
     Task<BridgeCallResult<DysonStateSnapshot>> GetDysonStateAsync(
         string sessionId,
         GetDysonStateRequest request,

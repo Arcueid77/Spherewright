@@ -16,6 +16,7 @@ public static class BridgeMethods
     public const string InspectResourceNode = "inspect_resource_node";
     public const string ListFactoryEntities = "list_factory_entities";
     public const string InspectFactoryEntity = "inspect_factory_entity";
+    public const string InspectFactoryComponent = "inspect_factory_component";
     public const string GetPowerSummary = "get_power_summary";
     public const string GetDysonState = "get_dyson_state";
     public const string GetOverseerProduction = "get_overseer_production";

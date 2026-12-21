@@ -460,6 +460,28 @@ public static partial class SpherewrightTools
     }
 
     [McpServerTool(
+        Name = "spherewright_inspect_factory_component",
+        Title = "Inspect detail for one native factory component",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false)]
+    [Description("Returns bounded detail-only Native state for one already-created positive entity on the current local planet. It does not enumerate, load, create, or write a factory. This route is separate from spherewright_inspect_factory_entity so the existing entity-inspection response and hashes remain unchanged. In this version only exact item 2030 traffic monitors are supported; other component types return state=unsupported. Monitor and belt pool IDs are distinct from public factory object IDs: connected detail is returned only after validating monitor EntityData.monitorId, MonitorComponent.id/entityId/targetBeltId, CargoTraffic.GetBeltConnectedToMonitor, BeltComponent.id/entityId, and the target entity's beltId. A raw positive target with a broken or mismatched reference returns state=unavailable, never disconnected. Flow, speed, and total cargo bytes are raw Native values; no physical unit or sustained throughput is inferred. The Native GetCargoSpeed and GetBeltConnectedToMonitor calls are read-only. No placement or connection is performed.")]
+    public static async Task<CallToolResult> InspectFactoryComponentAsync(
+        [Description("Injected authenticated bridge client.")] IBridgeClient bridgeClient,
+        [Description("Current session ID returned by spherewright_get_session_state.")] string sessionId,
+        [Description("Current local planet ID returned by spherewright_get_session_state. Remote factories are not accepted.")] int planetId,
+        [Description("Exact positive objectId of one already-created entity in the current local factory; prebuild IDs are not accepted.")] int objectId,
+        [Description("Cancellation token supplied by the MCP host.")] CancellationToken cancellationToken = default)
+    {
+        var result = await bridgeClient.InspectFactoryComponentAsync(
+            sessionId,
+            new InspectFactoryComponentRequest { PlanetId = planetId, ObjectId = objectId },
+            cancellationToken).ConfigureAwait(false);
+        return ToToolResult(result, "Native factory component detail captured from one exact local entity.");
+    }
+
+    [McpServerTool(
         Name = "spherewright_get_power_summary",
         Title = "Get local planet power networks",
         ReadOnly = true,

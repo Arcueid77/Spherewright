@@ -508,7 +508,7 @@ public sealed partial class SpherewrightToolsTests
         using var provider = services.BuildServiceProvider();
         var tools = provider.GetServices<McpServerTool>().ToArray();
         var tool = Assert.Single(tools, t => t.ProtocolTool.Name == "spherewright_prepare_resume_owned_game");
-        Assert.Equal(77, tools.Length);
+        Assert.Equal(78, tools.Length);
         var schema = tool.ProtocolTool.InputSchema;
         var names = new[] { "recoveryDeadlineUtc", "recoveryScope", "maximumChargeGameTicks", "maximumChargeWallSeconds" };
         foreach (var name in names)
@@ -2135,6 +2135,7 @@ public sealed partial class SpherewrightToolsTests
                 "spherewright_get_voyager_star_catalog",
                 "spherewright_inspect_assembler",
                 "spherewright_inspect_blueprint",
+                "spherewright_inspect_factory_component",
                 "spherewright_inspect_factory_entity",
                 "spherewright_inspect_resource_node",
                 "spherewright_list_assemblers",
@@ -3353,7 +3354,7 @@ public sealed partial class SpherewrightToolsTests
         using var provider = services.BuildServiceProvider();
         var tools = provider.GetServices<McpServerTool>().ToArray();
         var tool = Assert.Single(tools, t => t.ProtocolTool.Name == "spherewright_preview_same_session_surface_recovery");
-        Assert.Equal(77, tools.Length); Assert.True(tool.ProtocolTool.Annotations!.ReadOnlyHint);
+        Assert.Equal(78, tools.Length); Assert.True(tool.ProtocolTool.Annotations!.ReadOnlyHint);
         Assert.False(tool.ProtocolTool.Annotations.DestructiveHint); Assert.True(tool.ProtocolTool.Annotations.IdempotentHint);
         var schema = tool.ProtocolTool.InputSchema;
         foreach (var name in new[] { "sessionId", "planetId", "originalActionId", "expectedRevision", "expectedPlayerStateHash", "targetX", "targetY", "targetZ" })
@@ -4645,6 +4646,22 @@ public sealed partial class SpherewrightToolsTests
                 SessionId = sessionId,
                 PlanetId = request.PlanetId,
                 ObjectId = request.ObjectId,
+            }));
+        }
+
+        public Task<BridgeCallResult<NativeFactoryComponentObservationSnapshot>> InspectFactoryComponentAsync(
+            string sessionId,
+            InspectFactoryComponentRequest request,
+            CancellationToken cancellationToken)
+        {
+            LastSessionId = sessionId;
+            return Task.FromResult(BridgeCallResult<NativeFactoryComponentObservationSnapshot>.Succeeded(new()
+            {
+                SessionId = sessionId,
+                PlanetId = request.PlanetId,
+                ObjectId = request.ObjectId,
+                State = NativeFactoryComponentObservationStates.Unsupported,
+                ReasonCode = "native_component_type_not_supported",
             }));
         }
 
