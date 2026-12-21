@@ -11,6 +11,15 @@ internal sealed partial class GameSessionTracker
             return IsCurrentSessionOwned && task.CurrentSessionId == _sessionId && journey.OwnedSaveName == _ownedSaveName
                 && journey.GameVersion == _gameVersion ? task.CurrentDeadlineUtc.AddSeconds(-VoyagerControlDeadlinePolicy.StopCleanupSeconds)
                     : journey.DeadlineUtc;
+        if (journey.OriginalReturnContinuation is { State: "adopted" or "completed_health" } continuation)
+            return IsCurrentSessionOwned && continuation.SessionId == _sessionId && journey.OwnedSaveName == _ownedSaveName
+                && journey.GameVersion == _gameVersion && continuation.ActionId.Length > 0
+                && _currentFlightCheckpointLoadSourceKind == "fixed_last_exit"
+                && continuation.SourceGameTick == CurrentFlightCheckpointSourceGameTick
+                && continuation.SourceFingerprint == CurrentFlightCheckpointSourceFingerprint
+                && continuation.SourceContentFingerprint == CurrentFlightCheckpointSourceContentFingerprint
+                ? continuation.DeadlineUtc.AddSeconds(-VoyagerControlDeadlinePolicy.StopCleanupSeconds)
+                : journey.DeadlineUtc;
         return MatchingVoyagerRecoveryAuthorization(journey)?.Proposal.DeadlineUtc ?? journey.DeadlineUtc;
     }
 

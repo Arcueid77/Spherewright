@@ -3523,6 +3523,71 @@ public sealed partial class SpherewrightToolsTests
         Assert.Null(bridge.LastFlightCheckpointReloadRequest?.ReturnOnlyTask);
     }
 
+    [Fact]
+    public async Task OriginalReturnContinuationMapsExactLineageAndConfirmationDigest()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var deadline = DateTimeOffset.UtcNow.AddMinutes(30);
+        var journeyId = Guid.NewGuid().ToString("D");
+        var actionId = Guid.NewGuid().ToString("D");
+        const string checkpointId = "synthetic-checkpoint";
+        const string checkpointFingerprint = "sha256:synthetic-checkpoint";
+
+        var prepared = await SpherewrightTools.PrepareFlightCheckpointReloadAsync(
+            bridge,
+            "checkpoint-token",
+            CancellationToken.None,
+            continueOriginalReturn: true,
+            returnContinuationDeadlineUtc: deadline,
+            expectedJourneyId: journeyId,
+            expectedFlightActionId: actionId,
+            expectedCheckpointId: checkpointId,
+            expectedCheckpointGameTick: 100,
+            expectedCheckpointFileFingerprint: checkpointFingerprint);
+
+        Assert.False(prepared.IsError);
+        var request = bridge.LastFlightCheckpointReloadRequest!;
+        Assert.True(request.ContinueOriginalReturn);
+        Assert.Equal(deadline, request.ReturnContinuationDeadlineUtc);
+        Assert.Equal(journeyId, request.ExpectedJourneyId);
+        Assert.Equal(actionId, request.ExpectedFlightActionId);
+        Assert.Equal(checkpointId, request.ExpectedCheckpointId);
+        Assert.Equal(100, request.ExpectedCheckpointGameTick);
+        Assert.Equal(checkpointFingerprint, request.ExpectedCheckpointFileFingerprint);
+        var plan = prepared.StructuredContent!.Value.GetProperty("result");
+        Assert.Equal("fixed_last_exit", plan.GetProperty("loadSourceKind").GetString());
+        Assert.Equal(102, plan.GetProperty("loadSourceGameTick").GetInt64());
+        Assert.Equal("sha256:synthetic-last-exit-file", plan.GetProperty("loadSourceFileFingerprint").GetString());
+        Assert.Equal("sha256:synthetic-last-exit-content", plan.GetProperty("loadSourceContentFingerprint").GetString());
+        Assert.Equal(197, plan.GetProperty("journalMinimumDurableThroughSequence").GetInt64());
+        Assert.Equal(0, plan.GetProperty("additionalGameTicks").GetInt64());
+
+        await SpherewrightTools.CommitFlightCheckpointReloadAsync(bridge, "checkpoint-plan", "synthetic-key",
+            CancellationToken.None, userConfirmedInConversation: true, confirmationDigest: "sha256:synthetic-outer-plan");
+        Assert.True(bridge.LastFlightCheckpointReloadCommitRequest!.UserConfirmedInConversation);
+        Assert.Equal("sha256:synthetic-outer-plan", bridge.LastFlightCheckpointReloadCommitRequest.ConfirmationDigest);
+    }
+
+    [Fact]
+    public async Task OriginalReturnContinuationRejectsAnIncompleteNativeEcho()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult()) { OmitOriginalReturnPlanEcho = true };
+        var prepared = await SpherewrightTools.PrepareFlightCheckpointReloadAsync(
+            bridge,
+            "checkpoint-token",
+            CancellationToken.None,
+            continueOriginalReturn: true,
+            returnContinuationDeadlineUtc: DateTimeOffset.UtcNow.AddMinutes(30),
+            expectedJourneyId: Guid.NewGuid().ToString("D"),
+            expectedFlightActionId: Guid.NewGuid().ToString("D"),
+            expectedCheckpointId: "synthetic-checkpoint",
+            expectedCheckpointGameTick: 100,
+            expectedCheckpointFileFingerprint: "sha256:synthetic-checkpoint");
+
+        Assert.True(prepared.IsError);
+        Assert.DoesNotContain("checkpoint-plan", JsonSerializer.Serialize(prepared));
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task ReturnOnlyRecoveryRequiresTheExactPluginEchoAndForwardsExplicitCommitConfirmation(bool ignored)
@@ -4400,6 +4465,7 @@ public sealed partial class SpherewrightToolsTests
         public PrepareFlightCheckpointReloadRequest? LastFlightCheckpointReloadRequest { get; private set; }
         public CommitFlightCheckpointReloadRequest? LastFlightCheckpointReloadCommitRequest { get; private set; }
         public bool OmitReturnOnlyTaskEcho { get; set; }
+        public bool OmitOriginalReturnPlanEcho { get; set; }
 
         public PrepareUserSaveImportRequest? LastImportPrepareRequest { get; private set; }
 
@@ -5116,9 +5182,32 @@ public sealed partial class SpherewrightToolsTests
                 {
                     Prepared = true,
                     PlanToken = "checkpoint-plan",
-                    CheckpointId = "checkpoint-id",
+                    CheckpointId = request.ExpectedCheckpointId.Length > 0 ? request.ExpectedCheckpointId : "checkpoint-id",
                     SavedGameTick = request.ReturnOnlyTask?.ExpectedCheckpointGameTick ?? 100,
                     ReturnOnlyTask = OmitReturnOnlyTaskEcho ? null : request.ReturnOnlyTask,
+                    CheckpointFileFingerprint = request.ExpectedCheckpointFileFingerprint,
+                    ContinueOriginalReturn = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho,
+                    ReturnContinuationDeadlineUtc = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho
+                        ? request.ReturnContinuationDeadlineUtc : null,
+                    OriginalVoyagerDeadlineUtc = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho
+                        ? request.ReturnContinuationDeadlineUtc!.Value.AddMinutes(-2) : null,
+                    OriginalSpentGameTicks = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? 250L : null,
+                    OriginalMaximumGameTicks = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? 18000L : null,
+                    OriginalReturnReserveGameTicks = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? 3600L : null,
+                    AdditionalGameTicks = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? 0L : null,
+                    LoadSourceKind = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? "fixed_last_exit" : null,
+                    LoadSourceGameTick = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? 102L : null,
+                    LoadSourceFileFingerprint = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho
+                        ? "sha256:synthetic-last-exit-file" : null,
+                    LoadSourceContentFingerprint = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho
+                        ? "sha256:synthetic-last-exit-content" : null,
+                    JourneyId = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? request.ExpectedJourneyId : null,
+                    OriginalFlightActionId = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho
+                        ? request.ExpectedFlightActionId : null,
+                    JournalId = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? "sha256:synthetic-journal" : null,
+                    JournalMinimumDurableThroughSequence = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho ? 197L : null,
+                    ConfirmationDigest = request.ContinueOriginalReturn && !OmitOriginalReturnPlanEcho
+                        ? "sha256:synthetic-outer-plan" : null,
                 }));
         }
 

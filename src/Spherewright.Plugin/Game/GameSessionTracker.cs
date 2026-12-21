@@ -40,8 +40,17 @@ internal sealed partial class GameSessionTracker : IDisposable
     private FlightCheckpointTicket? _expectedFlightCheckpoint;
     private OwnedSaveRecoveryLease? _flightCheckpointSourceLease;
     private DateTimeOffset _flightCheckpointLeaseAcquiredAtUtc;
+    private string? _expectedFlightCheckpointLoadSourceKind;
+    private long? _expectedFlightCheckpointSourceGameTick;
+    private string? _expectedFlightCheckpointSourceFingerprint;
+    private string? _expectedFlightCheckpointSourceContentFingerprint;
+    private string? _expectedOriginalReturnContinuationActionId;
     private string? _currentFlightCheckpointId;
     private bool _currentSessionLoadedFromFlightCheckpoint;
+    private string? _currentFlightCheckpointLoadSourceKind;
+    private long? _currentFlightCheckpointSourceGameTick;
+    private string? _currentFlightCheckpointSourceFingerprint;
+    private string? _currentFlightCheckpointSourceContentFingerprint;
     private string? _flightCheckpointAdoptionError;
 
     public GameSessionTracker(
@@ -96,6 +105,12 @@ internal sealed partial class GameSessionTracker : IDisposable
     public string? CurrentFlightCheckpointId => _currentFlightCheckpointId;
 
     public bool CurrentSessionLoadedFromFlightCheckpoint => _currentSessionLoadedFromFlightCheckpoint;
+
+    internal string? CurrentFlightCheckpointLoadSourceKind => _currentFlightCheckpointLoadSourceKind;
+    internal long? CurrentFlightCheckpointSourceGameTick => _currentFlightCheckpointSourceGameTick;
+    internal string? CurrentFlightCheckpointSourceFingerprint => _currentFlightCheckpointSourceFingerprint;
+    internal string? CurrentFlightCheckpointSourceContentFingerprint => _currentFlightCheckpointSourceContentFingerprint;
+    internal OwnedWorldResumeTicketStore ResumeTicketStore => _resumeTickets;
 
     public OwnedWorldGameplayJournalCheckpoint? PendingResumeGameplayJournalCheckpoint =>
         _pendingJournalResumeTicket?.GameplayJournalCheckpoint;
@@ -212,6 +227,10 @@ internal sealed partial class GameSessionTracker : IDisposable
                 _writeQuarantineReason = null;
                 _currentFlightCheckpointId = null;
                 _currentSessionLoadedFromFlightCheckpoint = false;
+                _currentFlightCheckpointLoadSourceKind = null;
+                _currentFlightCheckpointSourceGameTick = null;
+                _currentFlightCheckpointSourceFingerprint = null;
+                _currentFlightCheckpointSourceContentFingerprint = null;
                 _pendingJournalResumeTicket = null;
                 _trialPrimaryMigrationBinding = null;
                 CurrentOwnedSessionStartedAsNewGame = false;
@@ -236,6 +255,12 @@ internal sealed partial class GameSessionTracker : IDisposable
             _sessionId = Guid.NewGuid().ToString("D");
             ConfirmedPlannedResumeMinimumGameTick = null;
             _revision = 1;
+            _currentFlightCheckpointId = null;
+            _currentSessionLoadedFromFlightCheckpoint = false;
+            _currentFlightCheckpointLoadSourceKind = null;
+            _currentFlightCheckpointSourceGameTick = null;
+            _currentFlightCheckpointSourceFingerprint = null;
+            _currentFlightCheckpointSourceContentFingerprint = null;
             _writeHealth = WriteHealthStates.Healthy;
             _writeQuarantineActionId = null;
             _writeQuarantineReason = null;
@@ -284,7 +309,19 @@ internal sealed partial class GameSessionTracker : IDisposable
 
         if (_expectedFlightCheckpoint is not null && !IsCurrentSessionOwned)
         {
-            if (!TryValidateFlightCheckpointCandidate(currentData, _expectedFlightCheckpoint, out var pending, out var rejection))
+            if (!ExpectedFlightCheckpointSourceMatches(_expectedFlightCheckpoint, out var sourceRejection))
+            {
+                _flightCheckpointAdoptionError = sourceRejection;
+                _expectedFlightCheckpoint = null;
+                ReleaseFlightCheckpointSourceLease();
+                ClearExpectedFlightCheckpointSource();
+                _ownedSaveState = OwnedSaveStates.None;
+                _logger.LogError("Spherewright rejected a flight-checkpoint load because its exact source lease changed");
+                return;
+            }
+            if (!TryValidateFlightCheckpointCandidate(currentData, _expectedFlightCheckpoint,
+                    _expectedFlightCheckpointLoadSourceKind!, _expectedFlightCheckpointSourceGameTick!.Value,
+                    out var pending, out var rejection))
             {
                 if (pending)
                 {
@@ -294,12 +331,17 @@ internal sealed partial class GameSessionTracker : IDisposable
                 _flightCheckpointAdoptionError = rejection;
                 _expectedFlightCheckpoint = null;
                 ReleaseFlightCheckpointSourceLease();
+                ClearExpectedFlightCheckpointSource();
                 _ownedSaveState = OwnedSaveStates.None;
                 _logger.LogError("Spherewright rejected a flight-checkpoint reload because provenance did not match");
                 return;
             }
 
             var ticket = _expectedFlightCheckpoint;
+            var sourceKind = _expectedFlightCheckpointLoadSourceKind;
+            var sourceGameTick = _expectedFlightCheckpointSourceGameTick;
+            var sourceFingerprint = _expectedFlightCheckpointSourceFingerprint;
+            var sourceContentFingerprint = _expectedFlightCheckpointSourceContentFingerprint;
             _ownedData = currentData;
             _ownedSaveName = ticket.OwnedSaveName;
             _expectedFlightCheckpoint = null;
@@ -307,9 +349,14 @@ internal sealed partial class GameSessionTracker : IDisposable
             _ownedSaveState = OwnedSaveStates.Saved;
             _ownedSaveError = null;
             _ownedSessionStartTick = GameMain.gameTick;
-            _lastOwnedSaveGameTick = ticket.SavedGameTick;
+            _lastOwnedSaveGameTick = sourceKind == "fixed_last_exit" ? sourceGameTick : ticket.SavedGameTick;
             _currentFlightCheckpointId = ticket.CheckpointId;
             _currentSessionLoadedFromFlightCheckpoint = true;
+            _currentFlightCheckpointLoadSourceKind = sourceKind;
+            _currentFlightCheckpointSourceGameTick = sourceGameTick;
+            _currentFlightCheckpointSourceFingerprint = sourceFingerprint;
+            _currentFlightCheckpointSourceContentFingerprint = sourceContentFingerprint;
+            ClearExpectedFlightCheckpointSource();
             CurrentOwnedSessionStartedAsNewGame = false;
             _logger.LogInfo("Spherewright adopted the exact reusable pre-flight checkpoint without replacing the primary owned save");
         }
@@ -548,6 +595,10 @@ internal sealed partial class GameSessionTracker : IDisposable
             RestartResumeAvailable = _resumeTickets.HasCurrentTicket,
             RestartResumeToken = _resumeTickets.CurrentResumeToken,
             CurrentSessionLoadedFromFlightCheckpoint = _currentSessionLoadedFromFlightCheckpoint,
+            FlightCheckpointLoadSourceKind = _currentFlightCheckpointLoadSourceKind,
+            FlightCheckpointLoadSourceGameTick = _currentFlightCheckpointSourceGameTick,
+            FlightCheckpointLoadSourceFileFingerprint = _currentFlightCheckpointSourceFingerprint,
+            FlightCheckpointLoadSourceContentFingerprint = _currentFlightCheckpointSourceContentFingerprint,
             UserSaveImportConfigured = _userSaveImportConfigured,
             Capabilities = CreateOwnedCapabilities(writesAllowed, _writeHealth),
         };
@@ -1129,7 +1180,8 @@ internal sealed partial class GameSessionTracker : IDisposable
             && GameMain.gameTick >= ticket.SavedGameTick;
     }
 
-    public void ExpectNextSessionToBeLoadedFromFlightCheckpoint(FlightCheckpointTicket ticket, OwnedSaveRecoveryLease checkpointLease)
+    public void ExpectNextSessionToBeLoadedFromFlightCheckpoint(FlightCheckpointTicket ticket, OwnedSaveRecoveryLease checkpointLease,
+        string loadSourceKind = "flight_checkpoint", string? continuationActionId = null)
     {
         if (ticket is null)
         {
@@ -1149,6 +1201,11 @@ internal sealed partial class GameSessionTracker : IDisposable
 
         _expectedFlightCheckpoint = ticket;
         _flightCheckpointSourceLease = checkpointLease ?? throw new ArgumentNullException(nameof(checkpointLease));
+        _expectedFlightCheckpointLoadSourceKind = loadSourceKind;
+        _expectedFlightCheckpointSourceGameTick = checkpointLease.Prefix.GameTick;
+        _expectedFlightCheckpointSourceFingerprint = checkpointLease.Fingerprint;
+        _expectedFlightCheckpointSourceContentFingerprint = checkpointLease.ContentFingerprint;
+        _expectedOriginalReturnContinuationActionId = continuationActionId;
         _flightCheckpointLeaseAcquiredAtUtc = DateTimeOffset.UtcNow;
         _ownedSaveState = OwnedSaveStates.WaitingForWorld;
         _ownedSaveError = null;
@@ -1159,6 +1216,7 @@ internal sealed partial class GameSessionTracker : IDisposable
     {
         _expectedFlightCheckpoint = null;
         ReleaseFlightCheckpointSourceLease();
+        ClearExpectedFlightCheckpointSource();
         if (!IsCurrentSessionOwned)
         {
             _ownedSaveState = OwnedSaveStates.None;
@@ -1170,6 +1228,40 @@ internal sealed partial class GameSessionTracker : IDisposable
                 ? OwnedSaveStates.Saved
                 : OwnedSaveStates.WaitingToSave;
         }
+    }
+
+    private bool ExpectedFlightCheckpointSourceMatches(FlightCheckpointTicket ticket, out string rejection)
+    {
+        rejection = "The exact native checkpoint source lease is missing or changed.";
+        var source = _flightCheckpointSourceLease;
+        if (source is null || _expectedFlightCheckpointLoadSourceKind is null
+            || source.Prefix.GameTick != _expectedFlightCheckpointSourceGameTick
+            || source.Fingerprint != _expectedFlightCheckpointSourceFingerprint
+            || source.ContentFingerprint != _expectedFlightCheckpointSourceContentFingerprint)
+            return false;
+        if (_expectedFlightCheckpointLoadSourceKind == "fixed_last_exit")
+        {
+            if (string.IsNullOrWhiteSpace(_expectedOriginalReturnContinuationActionId)
+                || ticket.ReloadActionId != _expectedOriginalReturnContinuationActionId
+                || source.Prefix.GameTick < ticket.SavedGameTick
+                || source.Prefix.GameTick > ticket.SavedGameTick + 3600L)
+                return false;
+        }
+        else if (_expectedFlightCheckpointLoadSourceKind != "flight_checkpoint"
+            || source.Prefix.GameTick != ticket.SavedGameTick
+            || source.Fingerprint != ticket.CheckpointFileFingerprint)
+            return false;
+        rejection = string.Empty;
+        return true;
+    }
+
+    private void ClearExpectedFlightCheckpointSource()
+    {
+        _expectedFlightCheckpointLoadSourceKind = null;
+        _expectedFlightCheckpointSourceGameTick = null;
+        _expectedFlightCheckpointSourceFingerprint = null;
+        _expectedFlightCheckpointSourceContentFingerprint = null;
+        _expectedOriginalReturnContinuationActionId = null;
     }
 
     public bool TryClearQuarantineOnMainThread(
@@ -1214,6 +1306,8 @@ internal sealed partial class GameSessionTracker : IDisposable
     private static bool TryValidateFlightCheckpointCandidate(
         GameData currentData,
         FlightCheckpointTicket ticket,
+        string loadSourceKind,
+        long loadSourceGameTick,
         out bool pending,
         out string rejection)
     {
@@ -1247,9 +1341,10 @@ internal sealed partial class GameSessionTracker : IDisposable
             return false;
         }
 
-        if (GameMain.gameTick < ticket.SavedGameTick)
+        var minimumLoadedTick = loadSourceKind == "fixed_last_exit" ? loadSourceGameTick : ticket.SavedGameTick;
+        if (GameMain.gameTick < minimumLoadedTick)
         {
-            rejection = "The loaded flight checkpoint is older than its protected ticket.";
+            rejection = "The loaded flight source is older than its exact protected source lease.";
             return false;
         }
 
@@ -1260,9 +1355,9 @@ internal sealed partial class GameSessionTracker : IDisposable
         // name. Bound adoption to the first minute of resumed simulation as an
         // additional final-state guard against a different later save of the
         // same primary owned world.
-        if (GameMain.gameTick > ticket.SavedGameTick + 3600L)
+        if (GameMain.gameTick > minimumLoadedTick + 3600L)
         {
-            rejection = "The loaded flight-checkpoint candidate advanced beyond the bounded adoption window.";
+            rejection = "The loaded flight candidate advanced beyond the bounded adoption window.";
             return false;
         }
 

@@ -1,5 +1,6 @@
 using System.Text;
 using Spherewright.Bridge.Core.Safety;
+using Spherewright.Contracts.Players;
 using Spherewright.Plugin.Game;
 using Spherewright.Plugin.Security;
 using Spherewright.Plugin.Transport;
@@ -25,7 +26,7 @@ internal sealed partial class FlightCheckpointStore
 
     private bool TryPersistVoyagerJourneyCore(VoyagerJourneyRecord record, out string rejection, bool exactRecovery,
         bool normalSaveProof, bool unstartedFlightProof, bool newReturnOnlyProof, bool returnContinuationProof = false,
-        bool failedLandingAdmissionProof = false)
+        bool failedLandingAdmissionProof = false, bool originalReturnContinuationProof = false)
     {
         rejection = string.Empty;
         var replacingArchivedHistory = _voyagerJourneyHistoricalReadOnly;
@@ -59,7 +60,8 @@ internal sealed partial class FlightCheckpointStore
             }
             else if (File.Exists(VoyagerJourneyPath))
                 throw new InvalidDataException("An unexamined journey already exists.");
-            if (!ValidVoyagerTransition(_voyagerJourney, record, exactRecovery, normalSaveProof, unstartedFlightProof, newReturnOnlyProof, returnContinuationProof, failedLandingAdmissionProof))
+            if (!ValidVoyagerTransition(_voyagerJourney, record, exactRecovery, normalSaveProof, unstartedFlightProof,
+                newReturnOnlyProof, returnContinuationProof, failedLandingAdmissionProof, originalReturnContinuationProof))
             {
                 rejection = "A live journey cannot be replaced, extend its deadline, undo spent time or reduce its original return reserve.";
                 return false;
@@ -246,7 +248,7 @@ internal sealed partial class FlightCheckpointStore
 
     private static bool ValidVoyagerTransition(VoyagerJourneyRecord? old, VoyagerJourneyRecord next, bool exactRecovery,
         bool normalSaveProof, bool unstartedFlightProof, bool newReturnOnlyProof, bool returnContinuationProof,
-        bool failedLandingAdmissionProof)
+        bool failedLandingAdmissionProof, bool originalReturnContinuationProof)
     {
         if (old is null) return next.Phase == "outbound" && !next.ReturnLeg && next.SpentGameTicks == 0;
         if (old.JourneyId != next.JourneyId)
@@ -257,6 +259,8 @@ internal sealed partial class FlightCheckpointStore
         if (PluginJson.Serialize(old.ReturnOnlyTask) != PluginJson.Serialize(next.ReturnOnlyTask)
             && !(newReturnOnlyProof && old.ReturnOnlyTask is null && next.ReturnOnlyTask is not null)
             && !(returnContinuationProof && ValidReturnOnlyContinuationTransition(old.ReturnOnlyTask,next.ReturnOnlyTask))) return false;
+        if (PluginJson.Serialize(old.OriginalReturnContinuation) != PluginJson.Serialize(next.OriginalReturnContinuation)
+            && !(originalReturnContinuationProof && ValidOriginalReturnContinuationTransition(old, next))) return false;
         if (old.Phase == "completed" || old.Phase == "recovered_closed" || old.Phase == "prelaunch_failed")
             return PluginJson.Serialize(old) == PluginJson.Serialize(next);
         var phaseAllowed = old.Phase == next.Phase
@@ -297,7 +301,7 @@ internal sealed partial class FlightCheckpointStore
         && r.MaximumGameTicks >= 7200 + r.PlannedSurfaceWorkGameTicks
         && r.MaximumGameTicks <= 108000 + r.PlannedSurfaceWorkGameTicks
         && r.ReturnReserveGameTicks >= 3600 && r.ReturnReserveGameTicks < r.MaximumGameTicks - r.PlannedSurfaceWorkGameTicks
-        && r.SpentGameTicks >= 0 && ValidReturnOnlyTask(r) && ValidFailedLandingAdmissions(r)
+        && r.SpentGameTicks >= 0 && ValidReturnOnlyTask(r) && ValidOriginalReturnContinuation(r) && ValidFailedLandingAdmissions(r)
         && r.StartedAtGameTick >= 0 && r.DeadlineUtc > r.IssuedAtUtc && r.IssuedAtUtc != default
         && VoyagerWallWindowPolicy.ValidRecord(r.IssuedAtUtc,r.DeadlineUtc,r.MaximumRoundTripWallSeconds)
         && FinitePositive(r.ReturnEnergyFloorJoules) && FinitePositive(r.WithdrawalReserveJoules)
@@ -308,6 +312,98 @@ internal sealed partial class FlightCheckpointStore
             && !string.IsNullOrEmpty(r.CompletedSaveFingerprint)));
 
     private static bool FinitePositive(double value) => !double.IsNaN(value) && !double.IsInfinity(value) && value > 0d;
+
+    private static bool ValidOriginalReturnContinuation(VoyagerJourneyRecord journey)
+    {
+        var c = journey.OriginalReturnContinuation;
+        if (c is null) return true;
+        if (c.Version != 1 || !Guid.TryParse(c.ActionId, out _) || !Guid.TryParse(c.OriginalFlightActionId, out _)
+            || string.IsNullOrWhiteSpace(c.CheckpointId) || string.IsNullOrWhiteSpace(c.CheckpointFingerprint)
+            || string.IsNullOrWhiteSpace(c.ResumeSourceSessionId) || !Guid.TryParse(c.ResumeSourceSessionId, out _)
+            || string.IsNullOrWhiteSpace(c.ResumeCredentialFingerprint) || string.IsNullOrWhiteSpace(c.SourceFingerprint)
+            || string.IsNullOrWhiteSpace(c.SourceContentFingerprint)
+            || c.SourceGameTick < 0 || string.IsNullOrWhiteSpace(c.JournalId)
+            || c.JournalMinimumDurableThroughSequence < 0 || c.OriginalLastAccountedGameTick < 0
+            || !Guid.TryParse(c.OriginalLastAccountedFlightActionId, out _)
+            || c.OriginalSpentGameTicks < 0 || c.OriginalMaximumGameTicks < c.OriginalSpentGameTicks
+            || c.OriginalReturnReserveGameTicks <= 0 || c.OriginalReturnReserveGameTicks > c.OriginalMaximumGameTicks
+            || c.OriginalDeadlineUtc == default || c.OriginalDeadlineUtc.Offset != TimeSpan.Zero
+            || c.DeadlineUtc == default || c.DeadlineUtc.Offset != TimeSpan.Zero
+            || c.ConfirmedAtUtc == default || c.ConfirmedAtUtc.Offset != TimeSpan.Zero
+            || c.OriginalDeadlineUtc > c.ConfirmedAtUtc || c.DeadlineUtc <= c.ConfirmedAtUtc
+            || c.DeadlineUtc - c.ConfirmedAtUtc > TimeSpan.FromSeconds(VoyagerOriginalReturnContinuationPolicy.MaximumWallSeconds)
+            || string.IsNullOrWhiteSpace(c.PlanDigest)) return false;
+        return c.State switch
+        {
+            "pending_native_load" => c.SessionId is null && !c.AdoptedAtGameTick.HasValue
+                && !c.NativeHealthVerifiedAtGameTick.HasValue && c.FirstFailure is null,
+            "adopted" => Guid.TryParse(c.SessionId, out _) && c.AdoptedAtGameTick >= c.SourceGameTick
+                && c.AdoptedAtGameTick <= c.SourceGameTick + 3600 && !c.NativeHealthVerifiedAtGameTick.HasValue
+                && c.FirstFailure is null,
+            "completed_health" => Guid.TryParse(c.SessionId, out _) && c.AdoptedAtGameTick >= c.SourceGameTick
+                && c.NativeHealthVerifiedAtGameTick >= c.AdoptedAtGameTick && c.FirstFailure is null,
+            "failed_health" => Guid.TryParse(c.SessionId, out _) && c.AdoptedAtGameTick >= c.SourceGameTick
+                && c.FirstFailure is not null && !c.NativeHealthVerifiedAtGameTick.HasValue,
+            _ => false,
+        };
+    }
+
+    private static bool ValidOriginalReturnContinuationTransition(VoyagerJourneyRecord old, VoyagerJourneyRecord next)
+    {
+        var before = old.OriginalReturnContinuation;
+        var after = next.OriginalReturnContinuation;
+        if (before is null)
+        {
+            return after is { State: "pending_native_load" }
+                && old.Phase == "remote_landed" && old.ReturnLeg && old.ReturnOnlyTask is null
+                && next.Phase == old.Phase && next.ActiveActionId == old.ActiveActionId
+                && next.ActiveCheckpointId == old.ActiveCheckpointId
+                && next.LastAccountedGameTick == old.LastAccountedGameTick
+                && next.LastAccountedFlightActionId == old.LastAccountedFlightActionId
+                && next.SpentGameTicks == old.SpentGameTicks
+                && next.SpentGameTicksIsConservative == old.SpentGameTicksIsConservative
+                && old.SpentGameTicksIsConservative == false
+                && after.OriginalFlightActionId == old.ActiveActionId
+                && after.OriginalLastAccountedFlightActionId == old.LastAccountedFlightActionId
+                && after.OriginalLastAccountedGameTick == old.LastAccountedGameTick
+                && after.OriginalSpentGameTicks == old.SpentGameTicks
+                && after.OriginalMaximumGameTicks == old.MaximumGameTicks
+                && after.OriginalReturnReserveGameTicks == old.ReturnReserveGameTicks
+                && after.OriginalDeadlineUtc == old.DeadlineUtc;
+        }
+        var outerCopy = PluginJson.Deserialize<VoyagerJourneyRecord>(PluginJson.Serialize(next));
+        if (outerCopy is null) return false;
+        outerCopy.OriginalReturnContinuation = before;
+        if (PluginJson.Serialize(old) != PluginJson.Serialize(outerCopy)) return false;
+        if (after is null)
+            return before.State == "pending_native_load" && before.SessionId is null
+                && next.Phase == old.Phase && next.ActiveActionId == old.ActiveActionId
+                && next.ActiveCheckpointId == old.ActiveCheckpointId;
+        if (!SameOriginalReturnContinuationTerms(before, after)) return false;
+        return before.State switch
+        {
+            "pending_native_load" => after.State == "adopted" && Guid.TryParse(after.SessionId, out _)
+                && after.AdoptedAtGameTick >= before.SourceGameTick && after.AdoptedAtGameTick <= before.SourceGameTick + 3600,
+            "adopted" => after.State is "completed_health" or "failed_health"
+                && after.SessionId == before.SessionId && after.AdoptedAtGameTick == before.AdoptedAtGameTick,
+            _ => false,
+        };
+    }
+
+    private static bool SameOriginalReturnContinuationTerms(VoyagerOriginalReturnContinuationRecord a,
+        VoyagerOriginalReturnContinuationRecord b)
+        => a.Version == b.Version && a.ActionId == b.ActionId && a.CheckpointId == b.CheckpointId
+            && a.CheckpointFingerprint == b.CheckpointFingerprint && a.OriginalFlightActionId == b.OriginalFlightActionId
+            && a.ResumeSourceSessionId == b.ResumeSourceSessionId && a.ResumeCredentialFingerprint == b.ResumeCredentialFingerprint
+            && a.SourceGameTick == b.SourceGameTick && a.SourceFingerprint == b.SourceFingerprint
+            && a.SourceContentFingerprint == b.SourceContentFingerprint
+            && a.JournalId == b.JournalId && a.JournalMinimumDurableThroughSequence == b.JournalMinimumDurableThroughSequence
+            && a.OriginalLastAccountedGameTick == b.OriginalLastAccountedGameTick
+            && a.OriginalLastAccountedFlightActionId == b.OriginalLastAccountedFlightActionId
+            && a.OriginalSpentGameTicks == b.OriginalSpentGameTicks && a.OriginalMaximumGameTicks == b.OriginalMaximumGameTicks
+            && a.OriginalReturnReserveGameTicks == b.OriginalReturnReserveGameTicks
+            && a.OriginalDeadlineUtc == b.OriginalDeadlineUtc && a.DeadlineUtc == b.DeadlineUtc
+            && a.PlanDigest == b.PlanDigest && a.ConfirmedAtUtc == b.ConfirmedAtUtc;
 }
 
 internal sealed partial class VoyagerJourneyRecord
@@ -347,4 +443,35 @@ internal sealed partial class VoyagerJourneyRecord
     public string? CompletedSaveSessionId { get; set; }
     public string? CompletedSaveFingerprint { get; set; }
     public VoyagerReturnOnlyTaskRecord? ReturnOnlyTask { get; set; }
+    public VoyagerOriginalReturnContinuationRecord? OriginalReturnContinuation { get; set; }
+}
+
+internal sealed class VoyagerOriginalReturnContinuationRecord
+{
+    public int Version { get; set; }
+    public string State { get; set; } = string.Empty;
+    public string ActionId { get; set; } = string.Empty;
+    public string CheckpointId { get; set; } = string.Empty;
+    public string CheckpointFingerprint { get; set; } = string.Empty;
+    public string OriginalFlightActionId { get; set; } = string.Empty;
+    public string ResumeSourceSessionId { get; set; } = string.Empty;
+    public string ResumeCredentialFingerprint { get; set; } = string.Empty;
+    public long SourceGameTick { get; set; }
+    public string SourceFingerprint { get; set; } = string.Empty;
+    public string SourceContentFingerprint { get; set; } = string.Empty;
+    public string JournalId { get; set; } = string.Empty;
+    public long JournalMinimumDurableThroughSequence { get; set; }
+    public long OriginalLastAccountedGameTick { get; set; }
+    public string OriginalLastAccountedFlightActionId { get; set; } = string.Empty;
+    public long OriginalSpentGameTicks { get; set; }
+    public long OriginalMaximumGameTicks { get; set; }
+    public long OriginalReturnReserveGameTicks { get; set; }
+    public DateTimeOffset OriginalDeadlineUtc { get; set; }
+    public DateTimeOffset DeadlineUtc { get; set; }
+    public string PlanDigest { get; set; } = string.Empty;
+    public DateTimeOffset ConfirmedAtUtc { get; set; }
+    public string? SessionId { get; set; }
+    public long? AdoptedAtGameTick { get; set; }
+    public long? NativeHealthVerifiedAtGameTick { get; set; }
+    public NativeResumeFailureSnapshot? FirstFailure { get; set; }
 }

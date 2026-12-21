@@ -28,7 +28,9 @@ internal sealed partial class NormalGameActionCoordinator
         var now = DateTimeOffset.UtcNow;
         if (_voyagerRemoteIdleOwner?.CheckpointHandoff is { } existing && existing.ActionId == actionId)
         {
-            if (_sessions.ReturnOnlyTaskStopped && _sessions.ReturnOnlyFailureForTask(actionId) is { } stopped)
+            var activeJourney = _flightCheckpoints.VoyagerJourney;
+            if (activeJourney?.OriginalReturnContinuation?.ActionId != actionId
+                && _sessions.ReturnOnlyTaskStopped && _sessions.ReturnOnlyFailureForTask(actionId) is { } stopped)
                 existing.Reject(stopped);
             if (!VoyagerRemoteIdleBindingMatches())
                 existing.Reject(CaptureCheckpointBindingLoss(_voyagerRemoteIdleOwner!, now));
@@ -43,15 +45,26 @@ internal sealed partial class NormalGameActionCoordinator
         { failure = null; return false; }
         var j = _flightCheckpoints.VoyagerJourney;
         var task = j?.ReturnOnlyTask;
+        var original = j?.OriginalReturnContinuation;
         var e = new NativeResumeDecisionEvidence("checkpoint_idle_bind", GameMain.gameTick, now, true);
         e.Number("original_spent_ticks", j?.SpentGameTicks); e.Number("new_tick_cap", task?.MaximumGameTicks);
-        e.NotReached("exact_return_task", "exact_checkpoint", "exact_owned_session", "exact_native_world",
+        e.NotReached("exact_return_authority", "exact_checkpoint", "exact_owned_session", "exact_native_world",
             "no_other_idle_owner", "native501_guard_available", "native501", "strict_idle", "healthy_takeover");
         var s = _sessions.CaptureOnMainThread();
-        if (!e.Require("exact_return_task", j?.ReturnOnlyScopeActive == true && task?.TaskId == actionId && task.SessionId == s.SessionId)
-            || !e.Require("exact_checkpoint", task!.CheckpointId == ticket.CheckpointId && task.CheckpointFingerprint == ticket.CheckpointFileFingerprint
+        var exactReturnOnly = j?.ReturnOnlyScopeActive == true && task?.TaskId == actionId && task.SessionId == s.SessionId
+            && task.CheckpointId == ticket.CheckpointId && task.CheckpointFingerprint == ticket.CheckpointFileFingerprint;
+        var exactOriginalReturn = original is { State: "adopted" } && original.ActionId == actionId
+            && original.SessionId == s.SessionId && original.CheckpointId == ticket.CheckpointId
+            && original.CheckpointFingerprint == ticket.CheckpointFileFingerprint
+            && original.OriginalFlightActionId == j!.ActiveActionId
+            && original.SourceGameTick == s.FlightCheckpointLoadSourceGameTick
+            && original.SourceFingerprint == s.FlightCheckpointLoadSourceFileFingerprint
+            && original.SourceContentFingerprint == s.FlightCheckpointLoadSourceContentFingerprint
+            && s.FlightCheckpointLoadSourceKind == "fixed_last_exit";
+        if (!e.Require("exact_return_authority", exactReturnOnly || exactOriginalReturn)
+            || !e.Require("exact_checkpoint", (exactReturnOnly || exactOriginalReturn)
                 && ticket.ReloadActionId == actionId && ticket.LifecycleState == FlightCheckpointLifecycleStates.Recovered
-                && j!.Phase == "remote_landed")
+                && j!.Phase == "remote_landed" && j.ReturnLeg)
             || !e.Require("exact_owned_session", s.OwnedBySpherewright && s.CurrentSessionLoadedFromFlightCheckpoint
                 && s.FlightCheckpointId == ticket.CheckpointId && s.LocalPlanetId == ticket.OriginPlanetId
                 && s.SaveName == ticket.OwnedSaveName && s.GameVersion == ticket.GameVersion)
@@ -63,7 +76,8 @@ internal sealed partial class NormalGameActionCoordinator
         { failure = e.Failure("return_only_checkpoint_idle_binding_unproved"); return false; }
         var pending = new VoyagerCheckpointIdleHandoff(actionId, GameMain.gameTick, now);
         _voyagerRemoteIdleOwner = new(new VoyagerNativeBinding(GameMain.data!, GameMain.mainPlayer!), s.SessionId!,
-            j!.JourneyId, actionId, task!.OriginalFlightActionId, checkpointHandoff: pending);
+            j!.JourneyId, actionId, exactOriginalReturn ? original!.OriginalFlightActionId : task!.OriginalFlightActionId,
+            checkpointHandoff: pending);
         _voyagerRemoteIdleScene = null;
         // Fund the next complete601 and stop before allowing another frame.
         // An Update/poll preflight cannot publish Native healthy admission.

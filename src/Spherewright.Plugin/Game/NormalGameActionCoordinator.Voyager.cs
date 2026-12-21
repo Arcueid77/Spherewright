@@ -708,6 +708,25 @@ internal sealed partial class NormalGameActionCoordinator
             && plan.PausedSpaceInventoryPermit is {} permit && _sessions.TryGetPausedSavedSpacePermit(out var current)
             && current!.OpenActionId==permit.OpenActionId && permit.Matches(_sessions.CaptureOnMainThread()))return null;
         var returnOnly = _flightCheckpoints.VoyagerJourney;
+        if (returnOnly?.OriginalReturnContinuation is { } originalContinuation && !IsVoyagerJourneyClosed(returnOnly))
+        {
+            var session = _sessions.CaptureOnMainThread();
+            var sourceMatches = session.OwnedBySpherewright && session.SessionId == originalContinuation.SessionId
+                && session.SaveName == returnOnly.OwnedSaveName && session.GameVersion == returnOnly.GameVersion
+                && session.CurrentSessionLoadedFromFlightCheckpoint
+                && session.FlightCheckpointLoadSourceKind == "fixed_last_exit"
+                && session.FlightCheckpointLoadSourceGameTick == originalContinuation.SourceGameTick
+                && session.FlightCheckpointLoadSourceFileFingerprint == originalContinuation.SourceFingerprint
+                && session.FlightCheckpointLoadSourceContentFingerprint == originalContinuation.SourceContentFingerprint;
+            var originalHomeReturn = plan.VoyagerReturnLeg && plan.VoyagerBudget is not null
+                && returnOnly.ReturnLeg && (returnOnly.Phase is "remote_landed" or "return")
+                && returnOnly.RemotePlanetId == plan.PlanetId
+                && plan.DestinationPlanetId == returnOnly.HomePlanetId;
+            var normalSave = NormalActionKinds.IsSaveLifecycle(plan.ActionKind)
+                && (returnOnly.Phase is "remote_landed" or "return" or "home_awaiting_save");
+            if (originalContinuation.State != "completed_health" || !sourceMatches || !originalHomeReturn && !normalSave)
+                return Stale("The exact recovered return continuation permits only the original home-return flight and ordinary Save after Native501 health is proved.");
+        }
         if (returnOnly?.ReturnOnlyScopeActive == true && !NormalActionKinds.IsSaveLifecycle(plan.ActionKind)
             && plan.ActionKind != NormalActionKinds.CancelVoyagerFlight
             && !(plan.VoyagerReturnLeg && plan.VoyagerBudget is not null))

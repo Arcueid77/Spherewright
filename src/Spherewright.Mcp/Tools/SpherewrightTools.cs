@@ -2227,12 +2227,19 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description("Validates only the protected checkpoint bound to the supplied high-entropy token; never accepts save names or loads during prepare. Optional returnOnlyTask is a separately owner-approved interrupted-return recovery, maximum1200wall seconds/54000game ticks, retaining all original accounting and resource floors; commit needs explicit conversation confirmation.")]
+    [Description("Validates only the protected checkpoint bound to the supplied high-entropy token; never accepts save names or loads during prepare. Optional returnOnlyTask is a separately owner-approved interrupted-return recovery. continueOriginalReturn is a one-time, exact fixed-LastExit continuation with an explicitly confirmed finite UTC deadline of at most one hour, zero added game ticks, unchanged original reserves, and a fresh Native501 idle/energy handoff; it requires all five expected journey/action/checkpoint lineage fields.")]
     public static async Task<CallToolResult> PrepareFlightCheckpointReloadAsync(
         IBridgeClient bridgeClient,
         string reloadToken,
         CancellationToken cancellationToken = default,
-        VoyagerReturnOnlyRecoveryRequest? returnOnlyTask = null)
+        VoyagerReturnOnlyRecoveryRequest? returnOnlyTask = null,
+        bool continueOriginalReturn = false,
+        DateTimeOffset? returnContinuationDeadlineUtc = null,
+        string expectedJourneyId = "",
+        string expectedFlightActionId = "",
+        string expectedCheckpointId = "",
+        long? expectedCheckpointGameTick = null,
+        string expectedCheckpointFileFingerprint = "")
     {
         if (returnOnlyTask is not null && VoyagerReturnOnlyRecoveryPolicy.RequestFailure(returnOnlyTask, DateTimeOffset.UtcNow) is { } invalid)
         {
@@ -2242,13 +2249,48 @@ public static partial class SpherewrightTools
             return ToToolResult(BridgeCallResult<PreparedFlightCheckpointReloadPlan>.Failed(error), error.Message);
         }
         var result = await bridgeClient.PrepareFlightCheckpointReloadAsync(
-            new PrepareFlightCheckpointReloadRequest { ReloadToken = reloadToken, ReturnOnlyTask = returnOnlyTask },
+            new PrepareFlightCheckpointReloadRequest
+            {
+                ReloadToken = reloadToken,
+                ReturnOnlyTask = returnOnlyTask,
+                ContinueOriginalReturn = continueOriginalReturn,
+                ReturnContinuationDeadlineUtc = returnContinuationDeadlineUtc,
+                ExpectedJourneyId = expectedJourneyId,
+                ExpectedFlightActionId = expectedFlightActionId,
+                ExpectedCheckpointId = expectedCheckpointId,
+                ExpectedCheckpointGameTick = expectedCheckpointGameTick,
+                ExpectedCheckpointFileFingerprint = expectedCheckpointFileFingerprint,
+            },
             cancellationToken).ConfigureAwait(false);
         if (returnOnlyTask is not null && result.Success && (result.Value is null
             || !VoyagerReturnOnlyRecoveryPolicy.HasMatchingEcho(returnOnlyTask, result.Value)))
             result = BridgeCallResult<PreparedFlightCheckpointReloadPlan>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,
                 "The Plugin did not echo the exact separate return-only task; no plan token is exposed.", false,
                 "Use matching qualified Plugin/MCP bytes and preserve the original checkpoint."));
+        if (continueOriginalReturn && result.Success && (result.Value is null
+            || !result.Value.ContinueOriginalReturn
+            || result.Value.ReturnContinuationDeadlineUtc != returnContinuationDeadlineUtc
+            || result.Value.CheckpointId != expectedCheckpointId
+            || result.Value.SavedGameTick != expectedCheckpointGameTick
+            || result.Value.CheckpointFileFingerprint != expectedCheckpointFileFingerprint
+            || result.Value.JourneyId != expectedJourneyId
+            || result.Value.OriginalFlightActionId != expectedFlightActionId
+            || result.Value.LoadSourceKind != "fixed_last_exit"
+            || !result.Value.LoadSourceGameTick.HasValue
+            || string.IsNullOrWhiteSpace(result.Value.LoadSourceFileFingerprint)
+            || string.IsNullOrWhiteSpace(result.Value.LoadSourceContentFingerprint)
+            || string.IsNullOrWhiteSpace(result.Value.JournalId)
+            || !result.Value.JournalMinimumDurableThroughSequence.HasValue
+            || result.Value.OriginalVoyagerDeadlineUtc is null
+            || result.Value.OriginalSpentGameTicks is null
+            || result.Value.OriginalMaximumGameTicks is null
+            || result.Value.OriginalReturnReserveGameTicks is null
+            || result.Value.AdditionalGameTicks != 0
+            || string.IsNullOrWhiteSpace(result.Value.ConfirmationDigest)))
+            result = BridgeCallResult<PreparedFlightCheckpointReloadPlan>.Failed(BridgeError.Create(
+                BridgeErrorCodes.BridgeNotReady,
+                "The Plugin did not echo the complete exact LastExit, checkpoint, journey, Journal, accounting and deadline plan.", false,
+                "Keep the files untouched and use matching Plugin/MCP bytes. No plan token is exposed."));
         return ToToolResult(result, "Exact reusable pre-flight checkpoint reload prepared; no save was loaded.");
     }
 
@@ -2259,13 +2301,14 @@ public static partial class SpherewrightTools
         Destructive = true,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Interrupts only its bound flight attempt, then loads the internally named checkpoint through DSPGame.StartGame. Adoption requires its exact saved tick, embedded primary owned-save identity, origin planet, and peaceful state; sandbox state and resource multiplier are preserved and reported but do not gate adoption, and the ticket remains reusable for another failed attempt.")]
+    [Description("Interrupts only its bound flight attempt, then loads the internally named checkpoint through DSPGame.StartGame. In continueOriginalReturn mode, prepare and commit must bind one exact fixed LastExit, its file and content fingerprints, the recovered checkpoint/Journey/Journal and the exact confirmationDigest. No game ticks or reserve are added; only the original home return and normal Save follow a fresh Native501 idle/energy handoff.")]
     public static async Task<CallToolResult> CommitFlightCheckpointReloadAsync(
         IBridgeClient bridgeClient,
         string planToken,
         string idempotencyKey,
         CancellationToken cancellationToken = default,
-        bool userConfirmedInConversation = false)
+        bool userConfirmedInConversation = false,
+        string confirmationDigest = "")
     {
         var result = await bridgeClient.CommitFlightCheckpointReloadAsync(
             new CommitFlightCheckpointReloadRequest
@@ -2273,6 +2316,7 @@ public static partial class SpherewrightTools
                 PlanToken = planToken,
                 IdempotencyKey = idempotencyKey,
                 UserConfirmedInConversation = userConfirmedInConversation,
+                ConfirmationDigest = confirmationDigest,
             },
             cancellationToken).ConfigureAwait(false);
         return ToToolResult(result, "DSP accepted the exact reusable pre-flight checkpoint; poll actionId until provenance validation completes.");

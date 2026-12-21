@@ -36,12 +36,22 @@ internal sealed partial class GameSessionTracker
     {
         rejection = "checkpoint_return_adoption_witness_unproved";
         var s = CaptureOnMainThread(); var j = _flightCheckpoints.VoyagerJourney;
+        var original = j?.OriginalReturnContinuation;
+        var originalContinuationMatches = original is { State: "adopted" }
+            && original.ActionId == actionId && original.SessionId == s.SessionId
+            && original.CheckpointId == t.CheckpointId && original.CheckpointFingerprint == t.CheckpointFileFingerprint
+            && original.OriginalFlightActionId == j!.ActiveActionId
+            && original.SourceGameTick == s.FlightCheckpointLoadSourceGameTick
+            && original.SourceFingerprint == s.FlightCheckpointLoadSourceFileFingerprint
+            && original.SourceContentFingerprint == s.FlightCheckpointLoadSourceContentFingerprint
+            && s.FlightCheckpointLoadSourceKind == "fixed_last_exit";
+        var returnOnlyMatches = j?.ReturnOnlyTask is { } task && task.TaskId == actionId && task.SessionId == s.SessionId
+            && task.CheckpointId == t.CheckpointId && task.CheckpointFingerprint == t.CheckpointFileFingerprint;
         if (!s.OwnedBySpherewright || !s.CurrentSessionLoadedFromFlightCheckpoint || s.FlightCheckpointId != t.CheckpointId
             || s.SaveName != t.OwnedSaveName || s.GameVersion != t.GameVersion || s.LocalPlanetId != t.OriginPlanetId
             || !ReferenceEquals(_ownedData, GameMain.data) || GameMain.data?.gameName != t.OwnedSaveName
             || t.ReloadActionId != actionId || t.LifecycleState != FlightCheckpointLifecycleStates.Recovered
-            || j?.ReturnOnlyTask is not { } task || task.TaskId != actionId || task.SessionId != s.SessionId
-            || task.CheckpointId != t.CheckpointId || task.CheckpointFingerprint != t.CheckpointFileFingerprint
+            || !(returnOnlyMatches || originalContinuationMatches)
             || _flightCheckpoints.HasUnreconciledReload) return false;
         if (_checkpointReturnAdoption is { } previous)
             return previous.ActionId == actionId && previous.SessionId == s.SessionId && ReferenceEquals(previous.World, GameMain.data);
@@ -53,7 +63,12 @@ internal sealed partial class GameSessionTracker
             OwnedSaveName = t.OwnedSaveName,
             NativeVersion = t.GameVersion,
             CheckpointId = t.CheckpointId,
-            CheckpointFingerprint = t.CheckpointFileFingerprint
+            CheckpointFingerprint = t.CheckpointFileFingerprint,
+            ReturnContinuation = returnOnlyMatches && j?.ReturnOnlyTask?.CurrentContinuation is not null,
+            OriginalReturnContinuation = originalContinuationMatches,
+            SavedSourceGameTick = originalContinuationMatches ? original!.SourceGameTick : t.SavedGameTick,
+            SourceFingerprint = originalContinuationMatches ? original!.SourceFingerprint : t.CheckpointFileFingerprint,
+            SourceContentFingerprint = originalContinuationMatches ? original!.SourceContentFingerprint : t.CheckpointFileFingerprint,
         };
         rejection = ""; return true;
     }
@@ -70,7 +85,21 @@ internal sealed partial class GameSessionTracker
     private bool CheckpointReturnPauseWitnessMatches()
     {
         var a = _checkpointReturnAdoption; var t = _flightCheckpoints.CurrentTicket;
-        if(a?.ReturnContinuation==true)
+        if (a?.OriginalReturnContinuation == true)
+        {
+            var j = _flightCheckpoints.VoyagerJourney; var run = j?.OriginalReturnContinuation;
+            return a.Finished && a.ActionId == _writeQuarantineActionId && a.SessionId == _sessionId
+                && ReferenceEquals(a.World, GameMain.data) && ReferenceEquals(a.World, _ownedData)
+                && a.OwnedSaveName == _ownedSaveName && a.NativeVersion == _gameVersion
+                && run is { State: "completed_health" } && run.ActionId == a.ActionId && run.SessionId == _sessionId
+                && run.CheckpointId == a.CheckpointId && run.CheckpointFingerprint == a.CheckpointFingerprint
+                && run.SourceFingerprint == a.SourceFingerprint && run.SourceGameTick == a.SavedSourceGameTick
+                && run.SourceContentFingerprint == a.SourceContentFingerprint
+                && _currentFlightCheckpointLoadSourceKind == "fixed_last_exit"
+                && _currentFlightCheckpointSourceFingerprint == a.SourceFingerprint
+                && _currentFlightCheckpointSourceContentFingerprint == a.SourceContentFingerprint;
+        }
+        if (a?.ReturnContinuation == true)
         {
             var j=_flightCheckpoints.VoyagerJourney;var run=j?.ReturnOnlyTask?.CurrentContinuation;
             return a.Finished&&a.ActionId==_writeQuarantineActionId&&a.SessionId==_sessionId
@@ -94,8 +123,9 @@ internal sealed partial class GameSessionTracker
         internal string SessionId = "", ActionId = "", OwnedSaveName = "", NativeVersion = "", CheckpointId = "", CheckpointFingerprint = "";
         internal bool Finished, NativeAdmitted;
         internal bool ReturnContinuation;
+        internal bool OriginalReturnContinuation;
         internal long SavedSourceGameTick;
-        internal string SourceFingerprint="";
+        internal string SourceFingerprint = "", SourceContentFingerprint = "";
         internal NativeResumeFailureSnapshot? FirstFailure;
     }
 }

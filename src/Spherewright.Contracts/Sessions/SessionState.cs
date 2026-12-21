@@ -67,6 +67,14 @@ public sealed class SessionState
 
     public bool CurrentSessionLoadedFromFlightCheckpoint { get; set; }
 
+    public string? FlightCheckpointLoadSourceKind { get; set; }
+
+    public long? FlightCheckpointLoadSourceGameTick { get; set; }
+
+    public string? FlightCheckpointLoadSourceFileFingerprint { get; set; }
+
+    public string? FlightCheckpointLoadSourceContentFingerprint { get; set; }
+
     public bool UserSaveImportConfigured { get; set; }
 
     public List<string> Capabilities { get; set; } = new List<string>();

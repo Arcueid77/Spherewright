@@ -14,6 +14,20 @@ internal static partial class DSPGame
 
 internal sealed partial class GameSessionTracker
 {
+    internal OwnedWorldResumeTicketStore ResumeTicketStore { get; set; } = null!;
+    private string? _currentFlightCheckpointLoadSourceKind;
+    private long? _currentFlightCheckpointSourceGameTick;
+    private string? _currentFlightCheckpointSourceFingerprint;
+    private string? _currentFlightCheckpointSourceContentFingerprint;
+    private string? _expectedFlightCheckpointLoadSourceKind;
+    private long? _expectedFlightCheckpointSourceGameTick;
+    private string? _expectedFlightCheckpointSourceFingerprint;
+    private string? _expectedFlightCheckpointSourceContentFingerprint;
+    private string? _expectedOriginalReturnContinuationActionId;
+    internal long? CurrentFlightCheckpointSourceGameTick => _currentFlightCheckpointSourceGameTick;
+    internal string? CurrentFlightCheckpointSourceFingerprint => _currentFlightCheckpointSourceFingerprint;
+    internal string? CurrentFlightCheckpointSourceContentFingerprint => _currentFlightCheckpointSourceContentFingerprint;
+    internal string? CurrentFlightCheckpointLoadSourceKind => _currentFlightCheckpointLoadSourceKind;
     internal string? FlightCheckpointAdoptionError { get; set; }
     internal FlightCheckpointTicket? ExpectedFlightCheckpoint { get; private set; }
     internal int FlightExpectationCalls { get; private set; }
@@ -23,11 +37,17 @@ internal sealed partial class GameSessionTracker
     internal string? QuarantineReason { get; private set; }
 
     internal void ExpectNextSessionToBeLoadedFromFlightCheckpoint(
-        FlightCheckpointTicket ticket, OwnedSaveRecoveryLease checkpointLease)
+        FlightCheckpointTicket ticket, OwnedSaveRecoveryLease checkpointLease,
+        string loadSourceKind = "flight_checkpoint", string? continuationActionId = null)
     {
         if (ExpectedFlightCheckpoint is not null) throw new InvalidOperationException("Test expectation is already armed.");
         ExpectedFlightCheckpoint = ticket;
         SourceLease = checkpointLease;
+        _expectedFlightCheckpointLoadSourceKind = loadSourceKind;
+        _expectedFlightCheckpointSourceGameTick = checkpointLease.Prefix.GameTick;
+        _expectedFlightCheckpointSourceFingerprint = checkpointLease.Fingerprint;
+        _expectedFlightCheckpointSourceContentFingerprint = checkpointLease.ContentFingerprint;
+        _expectedOriginalReturnContinuationActionId = continuationActionId;
         FlightExpectationCalls++;
         FlightCheckpointAdoptionError = null;
     }
@@ -41,6 +61,19 @@ internal sealed partial class GameSessionTracker
     internal void FinishExpectedFlightCheckpointAdoptionForTest()
     {
         ExpectedFlightCheckpoint = null;
+        _currentFlightCheckpointLoadSourceKind = _expectedFlightCheckpointLoadSourceKind;
+        _currentFlightCheckpointSourceGameTick = _expectedFlightCheckpointSourceGameTick;
+        _currentFlightCheckpointSourceFingerprint = _expectedFlightCheckpointSourceFingerprint;
+        _currentFlightCheckpointSourceContentFingerprint = _expectedFlightCheckpointSourceContentFingerprint;
+        Snapshot.FlightCheckpointLoadSourceKind = _currentFlightCheckpointLoadSourceKind;
+        Snapshot.FlightCheckpointLoadSourceGameTick = _currentFlightCheckpointSourceGameTick;
+        Snapshot.FlightCheckpointLoadSourceFileFingerprint = _currentFlightCheckpointSourceFingerprint;
+        Snapshot.FlightCheckpointLoadSourceContentFingerprint = _currentFlightCheckpointSourceContentFingerprint;
+        _expectedFlightCheckpointLoadSourceKind = null;
+        _expectedFlightCheckpointSourceGameTick = null;
+        _expectedFlightCheckpointSourceFingerprint = null;
+        _expectedFlightCheckpointSourceContentFingerprint = null;
+        _expectedOriginalReturnContinuationActionId = null;
         SourceLease?.Dispose();
         SourceLease = null;
     }

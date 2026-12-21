@@ -7,6 +7,20 @@ public sealed class PrepareFlightCheckpointReloadRequest
     public string ReloadToken { get; set; } = string.Empty;
 
     public VoyagerReturnOnlyRecoveryRequest? ReturnOnlyTask { get; set; }
+
+    public bool ContinueOriginalReturn { get; set; }
+
+    public DateTimeOffset? ReturnContinuationDeadlineUtc { get; set; }
+
+    public string ExpectedJourneyId { get; set; } = string.Empty;
+
+    public string ExpectedFlightActionId { get; set; } = string.Empty;
+
+    public string ExpectedCheckpointId { get; set; } = string.Empty;
+
+    public long? ExpectedCheckpointGameTick { get; set; }
+
+    public string ExpectedCheckpointFileFingerprint { get; set; } = string.Empty;
 }
 
 // Optional, explicit new task after an interrupted RETURN checkpoint. It never
@@ -30,6 +44,8 @@ public sealed class CommitFlightCheckpointReloadRequest
     public string IdempotencyKey { get; set; } = string.Empty;
 
     public bool UserConfirmedInConversation { get; set; }
+
+    public string ConfirmationDigest { get; set; } = string.Empty;
 }
 
 public sealed class PreparedFlightCheckpointReloadPlan
@@ -48,6 +64,8 @@ public sealed class PreparedFlightCheckpointReloadPlan
 
     public long SavedGameTick { get; set; }
 
+    public string CheckpointFileFingerprint { get; set; } = string.Empty;
+
     public bool CommitAllowedNow { get; set; }
 
     public List<WriteBlocker> CommitBlockers { get; set; } = new List<WriteBlocker>();
@@ -55,6 +73,38 @@ public sealed class PreparedFlightCheckpointReloadPlan
     public string CompletionCondition { get; set; } = string.Empty;
 
     public VoyagerReturnOnlyRecoveryRequest? ReturnOnlyTask { get; set; }
+
+    public bool ContinueOriginalReturn { get; set; }
+
+    public DateTimeOffset? ReturnContinuationDeadlineUtc { get; set; }
+
+    public DateTimeOffset? OriginalVoyagerDeadlineUtc { get; set; }
+
+    public long? OriginalSpentGameTicks { get; set; }
+
+    public long? OriginalMaximumGameTicks { get; set; }
+
+    public long? OriginalReturnReserveGameTicks { get; set; }
+
+    public long? AdditionalGameTicks { get; set; }
+
+    public string? LoadSourceKind { get; set; }
+
+    public long? LoadSourceGameTick { get; set; }
+
+    public string? LoadSourceFileFingerprint { get; set; }
+
+    public string? LoadSourceContentFingerprint { get; set; }
+
+    public string? JourneyId { get; set; }
+
+    public string? OriginalFlightActionId { get; set; }
+
+    public string? JournalId { get; set; }
+
+    public long? JournalMinimumDurableThroughSequence { get; set; }
+
+    public string? ConfirmationDigest { get; set; }
 }
 
 public sealed class FlightCheckpointReloadResult
@@ -68,4 +118,12 @@ public sealed class FlightCheckpointReloadResult
     public bool IdempotentReplay { get; set; }
 
     public string State { get; set; } = string.Empty;
+
+    public string? LoadSourceKind { get; set; }
+
+    public long? LoadSourceGameTick { get; set; }
+
+    public string? LoadSourceFileFingerprint { get; set; }
+
+    public string? LoadSourceContentFingerprint { get; set; }
 }
