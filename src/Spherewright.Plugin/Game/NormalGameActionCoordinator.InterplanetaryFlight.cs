@@ -444,7 +444,13 @@ internal sealed partial class NormalGameActionCoordinator
         }
         else
         {
-            ControlNativeSailTowardPlanet(player, destination, out surfaceDistance, out relativeSpeed);
+            ControlNativeSailTowardPlanet(
+                player,
+                destination,
+                out surfaceDistance,
+                out relativeSpeed,
+                action.Plan.VoyagerReturnLeg && action.VoyagerExitObserved
+                    && !player.warpCommand && player.warpState == 0f);
         }
 
         if (surfaceDistance + 1d < action.FlightBestDistance)
@@ -955,7 +961,8 @@ internal sealed partial class NormalGameActionCoordinator
         Player player,
         PlanetData destination,
         out double surfaceDistance,
-        out double relativeSpeed)
+        out double relativeSpeed,
+        bool useVoyagerReturnApproach)
     {
         var sail = player.controller.actionSail;
         var toDestination = destination.uPosition - player.uPosition;
@@ -979,6 +986,50 @@ internal sealed partial class NormalGameActionCoordinator
             player.uVelocity += steeringDelta;
             relativeVelocity = player.uVelocity - destinationVelocity;
             relativeSpeed = relativeVelocity.magnitude;
+        }
+
+        if (useVoyagerReturnApproach)
+        {
+            var approach = VoyagerReturnSailApproachPolicy.Evaluate(new VoyagerReturnSailApproachFacts
+            {
+                IsReturnLeg = true,
+                NativeWarpExited = !player.warpCommand && player.warpState == 0f,
+                IsSolidDestination = destination.type != EPlanetType.Gas,
+                SurfaceDistanceMeters = surfaceDistance,
+                RelativeSpeedMetersPerSecond = relativeSpeed,
+                NativeMaximumSailSpeedMetersPerSecond = sail.maxSailSpeed,
+                CoreEnergyJoules = player.mecha.coreEnergy,
+                CoreEnergyCapacityJoules = player.mecha.coreEnergyCap,
+                ThrustPowerPerAcceleration = player.mecha.thrustPowerPerAcc,
+                ReactorPowerConsumptionRatio = player.mecha.reactorPowerConsRatio,
+                NativeEnergyScale = sail.energy_scale,
+            });
+            if (approach.Active)
+            {
+                // Keep every adjustment inside DSP's paid Native Sail energy path.
+                // The return profile never re-accelerates after reaching its speed
+                // envelope, so a later distance change cannot undo earlier braking.
+                if (relativeSpeed > approach.TargetRelativeSpeedMetersPerSecond)
+                {
+                    var brakingDelta = relativeVelocity * approach.PaidBrakingFractionPerTick;
+                    sail.UseSailEnergy(ref brakingDelta, 1.5d);
+                    player.uVelocity -= brakingDelta;
+                    relativeSpeed = (player.uVelocity - destinationVelocity).magnitude;
+                }
+                else if (approach.AllowAccelerationTowardTarget)
+                {
+                    var acceleration = Math.Min(7d,
+                        approach.TargetRelativeSpeedMetersPerSecond - relativeSpeed);
+                    if (acceleration > 0d)
+                    {
+                        var ratio = sail.UseSailEnergy(acceleration);
+                        player.uVelocity += direction * (acceleration * ratio);
+                        relativeSpeed = (player.uVelocity - destinationVelocity).magnitude;
+                    }
+                }
+
+                return;
+            }
         }
 
         var brakingDistance = Math.Max(1500d, relativeSpeed * 6d);

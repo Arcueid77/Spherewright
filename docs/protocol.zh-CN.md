@@ -558,6 +558,10 @@ Move 地表预览是观察，不是寻路，180/600 tick 失败指导禁止重�
 
 只返航重载在 `returnOnlyRecovery.nativeHandoffState=pending` 时保持非终态。准确检查点接管先阻止普通写入与重存；既有 Native501 保护必须证明当前运行引用、严格物理 idle、能源及本次独立返航预算，才能成功完成。原已耗尽 spent、UTC 与返程储备保持不变。接管失败时正常暂停同一 owned 世界并报告首个同次复制证据；已接管检查点不因此获得再次加载权限。
 
+`continueOriginalReturn` 是独立于 `returnOnlyTask` 的检查点重载模式。空闲主菜单的fresh prepare须提供 `continueOriginalReturn=true`、未来的绝对UTC `returnContinuationDeadlineUtc`（不超过3600秒），以及显式的 `expectedJourneyId`、`expectedFlightActionId`、`expectedCheckpointId`、可空的 `expectedCheckpointGameTick` 和 `expectedCheckpointFileFingerprint`。原期限必须已过。仅接受准确恢复为 `remote_landed`、`ReturnLeg=true` 的旅程，且不能已有只返航任务；原返航动作必须以 `outcome_unknown` 终结并带 `recoveryRequired=true`。当前owned saved-world-open凭据、Native resume ticket、Journal、checkpoint和journey绑定必须完全一致。checkpoint只提供证明；prepare提案必须回显实际加载的当前文件来源 `loadSourceKind="fixed_last_exit"`、`loadSourceGameTick` 和 `loadSourceFileFingerprint`。提案保持原spent/maximum tick、期限及返程储备，并报告 `additionalGameTicks=0`。
+
+commit保留常规plan/session/idempotency绑定，并且还须提供 `userConfirmedInConversation=true` 与准确的prepare回显 `confirmationDigest`。加载前重新核验当前源文件指纹/tick、ticket、checkpoint、journey、Journal、action及UTC期限；不回退到更旧LastExit或checkpoint。任一绑定/证明缺失、变化、过期或Native接管失败时保留原失败与隔离，不重放未知返航。短UTC续接窗口不增发游戏tick，也不替换或返还原额度。Native501证明idle与能源后，只放行原母星返航、正常停止和普通Save；原路直达固体行星时仅使用已付费的Native Sail控制，并继续消耗原旅程时限。
+
 检查点接管已结束或失败后，可用 `prepare_save(preserveQuarantinedProgress=true)` 绑定稳定暂停状态的保全保存，无需健康 idle 证明。它核验 owned 会话、世界、工厂及其余阻塞，并完整读回原生文件、身份、版本、和平模式及准确 tick。保存保留隔离、范围、旧结果与预算，不签发恢复凭据；只返航续接回执另行要求匹配其精确任务所有者。
 
 

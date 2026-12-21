@@ -546,6 +546,8 @@ Native Import 可将 double 宇宙坐标逆投影为 float 本地位置；普通
 
 中断返航无最终源tick观察时，冷恢复仍作废原剩余tick。另经用户批准的 `returnOnlyTask` 才可经准确合格检查点授予一次新任务，至多1200墙钟秒/54000游戏tick，必须明确接受未存进度损失并在commit确认。先完成离线准备，再开始已批绝对执行窗口；保留原终态、账目、资源底线及完整文件。核对prepare提案回显和会话任务绑定，仅返原母星，恢复后立即普通Save，到家再次Save并核完整证明。到家正常保存前继续拒绝其他写入。Plugin在新额度内保留停机/尾部成本，无客户端时也会在耗尽后暂停。有限观察器与游戏须独立于调用宿主的清理机制，读档前核验实际游戏进程；原操作消失时不重启，也不把进程创建回执当作任务接管成功。
 
+继续原返航是另一种续接方式，不签发新游戏tick。空闲主菜单下fresh prepare须提供 `continueOriginalReturn=true`、未来的绝对UTC `returnContinuationDeadlineUtc`（不超过3600墙钟秒），以及精确的journey、失败flight action、checkpoint ID、checkpoint tick和指纹。原旅程期限必须已过；恢复后的原旅程仍为 `remote_landed` 且 `ReturnLeg=true`，原返航动作须以 `outcome_unknown` 终结并有 `recoveryRequired=true`，且不能已有 `returnOnlyTask`。提案指定的当前fixed LastExit才是加载源；准确checkpoint只作证明。commit须同时提供 `userConfirmedInConversation=true` 和prepare回显中的准确 `confirmationDigest`。提案保持原spent/maximum tick、期限、返程储备及失败账目，并回显 `additionalGameTicks=0`。身份、Journal、ticket、checkpoint、action、源文件指纹或期限缺失/变化时一律拒绝并保留隔离；不重放未知旧动作，也不替换成旧源。严格Native501 idle/能源接管成功后，只允许原返航、正常停止和普通Save；付费Native Sail近程控制仍消耗原旅程时间额度。
+
 当前场景执行从当前 [Spherewright-Lab](https://github.com/Arcueid77/Spherewright-Lab) 检出目录开始，先读取其当前 [AGENTS.md](https://github.com/Arcueid77/Spherewright-Lab/blob/main/AGENTS.md) 与[活动交接](https://github.com/Arcueid77/Spherewright-Lab/blob/main/operations/active-handoff.md)；本内嵌指南不授予权限。[Lab 固定快照](https://github.com/Arcueid77/Spherewright-Lab/tree/14478a03c64c550e644c559405c8496b647552e7)与[已验收指南](https://github.com/Arcueid77/Spherewright/blob/2a7a98d1932c404e3a7abc2c11233d9c0b8780d9/docs/agent-playbook.md)仅保留历史证据、示例。历史成功绝不授予重放权限。
 
 ## 同会话暂停水面来源预览
