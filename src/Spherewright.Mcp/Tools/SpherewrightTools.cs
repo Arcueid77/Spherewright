@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Spherewright.Bridge.Core.Safety;
@@ -25,6 +26,30 @@ public static partial class SpherewrightTools
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
+
+    private static readonly JsonSerializerOptions FactoryComponentJsonOptions = CreateFactoryComponentJsonOptions();
+
+    private static JsonSerializerOptions CreateFactoryComponentJsonOptions()
+    {
+        var resolver = new DefaultJsonTypeInfoResolver();
+        resolver.Modifiers.Add(static typeInfo =>
+        {
+            if (typeInfo.Type != typeof(NativeFactoryComponentObservationSnapshot))
+                return;
+
+            var landmarkProperty = typeInfo.Properties.FirstOrDefault(property =>
+                string.Equals(property.Name, nameof(NativeFactoryComponentObservationSnapshot.LandmarkMarker),
+                    StringComparison.OrdinalIgnoreCase));
+            if (landmarkProperty is not null)
+                landmarkProperty.ShouldSerialize = static (_, value) => value is not null;
+        });
+
+        return new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            TypeInfoResolver = resolver,
+        };
+    }
 
     [McpServerTool(
         Name = "spherewright_get_status",
@@ -466,7 +491,7 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Returns bounded detail-only Native state for one already-created positive entity on the current local planet. It does not enumerate, load, create, or write a factory. This route is separate from spherewright_inspect_factory_entity so the existing entity-inspection response and hashes remain unchanged. In this version only exact item 2030 traffic monitors are supported; other component types return state=unsupported. Monitor and belt pool IDs are distinct from public factory object IDs: connected detail is returned only after validating monitor EntityData.monitorId, MonitorComponent.id/entityId/targetBeltId, CargoTraffic.GetBeltConnectedToMonitor, BeltComponent.id/entityId, and the target entity's beltId. A raw positive target with a broken or mismatched reference returns state=unavailable, never disconnected. Flow, speed, and total cargo bytes are raw Native values; no physical unit or sustained throughput is inferred. The Native GetCargoSpeed and GetBeltConnectedToMonitor calls are read-only. No placement or connection is performed.")]
+    [Description("Returns bounded detail-only Native state for one already-created positive entity on the current local planet. It does not enumerate, load, create, or write a factory. This route is separate from spherewright_inspect_factory_entity so the existing entity-inspection response and hashes remain unchanged. This version supports exact item 2030 traffic monitors and item 2401 Native landmark markers; other component types return state=unsupported. Monitor and belt pool IDs are distinct from public factory object IDs: connected detail is returned only after validating monitor EntityData.monitorId, MonitorComponent.id/entityId/targetBeltId, CargoTraffic.GetBeltConnectedToMonitor, BeltComponent.id/entityId, and the target entity's beltId. A raw positive target with a broken or mismatched reference returns state=unavailable, never disconnected. Flow, speed, and total cargo bytes are raw Native values; no physical unit or sustained throughput is inferred. For item 2401, marker detail is observed only when EntityData.markerId resolves in the planet-local marker pool and the same record is registered in the galaxy marker pool with matching component ID, gid, entity, and astro ID. It returns Native position, icon, raw visibility/detail values, and power/offline state, but does not expose user-authored marker text or claim visibility/effect. A normal 2030 placement can select a nearby compatible belt through the Native add-on build callback, but the build request does not identify a target; use fresh detail to verify the actual association. This route only reads current state and never performs placement or connection.")]
     public static async Task<CallToolResult> InspectFactoryComponentAsync(
         [Description("Injected authenticated bridge client.")] IBridgeClient bridgeClient,
         [Description("Current session ID returned by spherewright_get_session_state.")] string sessionId,
@@ -478,7 +503,8 @@ public static partial class SpherewrightTools
             sessionId,
             new InspectFactoryComponentRequest { PlanetId = planetId, ObjectId = objectId },
             cancellationToken).ConfigureAwait(false);
-        return ToToolResult(result, "Native factory component detail captured from one exact local entity.");
+        return ToToolResult(result, "Native factory component detail captured from one exact local entity.",
+            FactoryComponentJsonOptions);
     }
 
     [McpServerTool(
@@ -2417,7 +2443,8 @@ public static partial class SpherewrightTools
         ToToolResult(BridgeCallResult<object>.Failed(BridgeError.Create(BridgeErrorCodes.InvalidRequest,
             message, false, "Check survey parameters and client compatibility.")), string.Empty);
 
-    private static CallToolResult ToToolResult<T>(BridgeCallResult<T> result, string successText)
+    private static CallToolResult ToToolResult<T>(BridgeCallResult<T> result, string successText,
+        JsonSerializerOptions? jsonOptions = null)
     {
         var payload = new SpherewrightToolResult<T>
         {
@@ -2432,7 +2459,7 @@ public static partial class SpherewrightTools
         return new CallToolResult
         {
             IsError = !result.Success,
-            StructuredContent = JsonSerializer.SerializeToElement(payload, JsonOptions),
+            StructuredContent = JsonSerializer.SerializeToElement(payload, jsonOptions ?? JsonOptions),
             Content = new List<ContentBlock>
             {
                 new TextContentBlock { Text = text },

@@ -36,6 +36,9 @@ public sealed class NativeFactoryComponentObservationSnapshot
     public string State { get; set; } = NativeFactoryComponentObservationStates.Unavailable;
     public string? ReasonCode { get; set; }
     public NativeFlowMonitorObservationSnapshot? FlowMonitor { get; set; }
+    public NativeLandmarkMarkerObservationSnapshot? LandmarkMarker { get; set; }
+
+    public bool ShouldSerializeLandmarkMarker() => LandmarkMarker is not null;
 }
 
 /// <summary>
@@ -57,4 +60,27 @@ public sealed class NativeFlowMonitorObservationSnapshot
     public int CargoFlowRaw { get; set; }
     public int CargoSpeedRaw { get; set; }
     public int TotalCargoBytesRaw { get; set; }
+}
+
+/// <summary>
+/// Same-tick Native landmark marker values after the planet-local component and
+/// galaxy marker-pool registration both resolve back to the selected entity.
+/// Visibility and enum fields are raw Native values, not a claim that the marker
+/// is currently visible or has an active effect. User-authored text is omitted.
+/// </summary>
+public sealed class NativeLandmarkMarkerObservationSnapshot
+{
+    public int MarkerComponentId { get; set; }
+    public int GlobalMarkerId { get; set; }
+    public int EntityObjectId { get; set; }
+    public int AstroId { get; set; }
+    public Vector3Snapshot Position { get; set; } = new();
+    public int IconId { get; set; }
+    public int VisibilityModeNativeValue { get; set; }
+    public int DetailLevelNativeValue { get; set; }
+    public bool Offline { get; set; }
+    public byte ColorNativeValue { get; set; }
+    public float PowerNative { get; set; }
+    public float Radius { get; set; }
+    public float Height { get; set; }
 }
