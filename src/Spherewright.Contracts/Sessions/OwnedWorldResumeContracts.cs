@@ -28,6 +28,9 @@ public sealed class PrepareOwnedWorldResumeRequest
     /// <summary>Opt in to opening the exact fixed LastExit only to make one normal Save that closes a durably successful home return.</summary>
     public bool ContinueCompletedHomeSave { get; set; }
 
+    /// <summary>Opt in to opening the exact fixed LastExit only to finish one normal Home Save after a previously completed and durably recorded Home Save.</summary>
+    public bool ContinueClosedHomeSave { get; set; }
+
     public bool UserConfirmedInConversation { get; set; }
 
     /// <summary>Only an exact disclosed primary rollback; never an automatic fallback or task grant.</summary>
@@ -99,6 +102,23 @@ public sealed class PreparedOwnedWorldResumePlan
     public long? CompletedHomeSaveLastLandedGameTick { get; set; }
     public string CompletedHomeSaveSourceFileFingerprint { get; set; } = string.Empty;
     public string CompletedHomeSaveSourceContentFingerprint { get; set; } = string.Empty;
+    /// <summary>True only for the one-shot closed-Home-Save continuation of an exact fixed LastExit.</summary>
+    public bool ClosedHomeSaveContinuationUsed { get; set; }
+    public string ClosedHomeSaveJourneyId { get; set; } = string.Empty;
+    public string ClosedHomeSaveCompletedSaveActionId { get; set; } = string.Empty;
+    public long? ClosedHomeSaveCompletedSaveGameTick { get; set; }
+    public string ClosedHomeSaveCompletedSaveFingerprint { get; set; } = string.Empty;
+    public string ClosedHomeSavePriorOpenActionId { get; set; } = string.Empty;
+    public string ClosedHomeSaveCheckpointId { get; set; } = string.Empty;
+    public long? ClosedHomeSaveCheckpointGameTick { get; set; }
+    public long? ClosedHomeSaveLastLandedGameTick { get; set; }
+    public long? ClosedHomeSaveOriginalTicketMinimumGameTick { get; set; }
+    public string ClosedHomeSaveJournalId { get; set; } = string.Empty;
+    public long? ClosedHomeSaveJournalMinimumDurableThroughSequence { get; set; }
+    public string ClosedHomeSaveSourceFileFingerprint { get; set; } = string.Empty;
+    public string ClosedHomeSaveSourceContentFingerprint { get; set; } = string.Empty;
+    public long? ClosedHomeSaveCurrentPrimaryGameTick { get; set; }
+    public string ClosedHomeSaveCurrentPrimaryFileFingerprint { get; set; } = string.Empty;
     public long? OriginalJourneyMaximumGameTicks { get; set; }
     public long? EffectiveJourneyMaximumGameTicks { get; set; }
     public bool Prepared { get; set; }

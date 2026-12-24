@@ -119,6 +119,13 @@ internal sealed partial class GameSessionTracker : IDisposable
         => _flightCheckpoints.TryCaptureCompletedHomeSaveContinuation(resumeTicket, source, primary,
             expectedSourceGameTick, consumedSavedDataIdentity, out proof, out rejection);
 
+    internal bool TryCaptureClosedHomeSaveContinuation(OwnedWorldResumeTicket openedTicket,
+        OwnedWorldResumeTicket originalHealthyTicket, string ancestryFingerprint,
+        OwnedSaveRecoveryLease source, OwnedSaveRecoveryLease primary, long expectedSourceGameTick,
+        out ClosedHomeSaveContinuationProof? proof, out string rejection)
+        => _flightCheckpoints.TryCaptureClosedHomeSaveContinuation(openedTicket, originalHealthyTicket,
+            ancestryFingerprint, source, primary, expectedSourceGameTick, out proof, out rejection);
+
     internal bool TryValidateSuccessfulVoyagerHomeLanding(VoyagerJourneyRecord expectedJourney,
         out FlightCheckpointTicket? checkpoint, out string rejection)
         => _flightCheckpoints.TryValidateSuccessfulVoyagerHomeLanding(expectedJourney, out checkpoint, out rejection);
@@ -985,7 +992,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         bool savedWorldOpenOnly = false, string? savedWorldOpenActionId = null,
         long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
         bool homePrimaryDiscard = false, bool trialRestart = false,
-        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null)
+        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
+        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null)
     {
         if (ticket is null)
         {
@@ -1046,6 +1054,17 @@ internal sealed partial class GameSessionTracker : IDisposable
                     sourceLease.Prefix.GameTick, ticket.MinimumGameTick,
                     sourceLease.Fingerprint, sourceLease.ContentFingerprint)))
             throw new InvalidOperationException("completed_home_save_open_binding_unproved");
+        if (closedHomeSaveContinuation is not null
+            && (!savedWorldOpenOnly || !exactLastExitOpen || sourceLease is null
+                || !closedHomeSaveContinuation.IsValid
+                || closedHomeSaveContinuation.OpenActionId != savedWorldOpenActionId
+                || closedHomeSaveContinuation.OpenedSessionId.Length != 0
+                || closedHomeSaveContinuation.SourceGameTick != sourceLease.Prefix.GameTick
+                || closedHomeSaveContinuation.SourceGameTick < ticket.MinimumGameTick
+                || closedHomeSaveContinuation.SourceFileFingerprint != sourceLease.Fingerprint
+                || closedHomeSaveContinuation.SourceContentFingerprint != sourceLease.ContentFingerprint
+                || closedHomeSaveContinuation.HomePlanetId <= 0))
+            throw new InvalidOperationException("closed_home_save_open_binding_unproved");
         if (homePrimaryDiscard && (savedWorldOpenOnly || reauthorizingFixedAutosave0 || remoteEvidence is not null
             || recoveryAuthorization is not null || resumeSource != OwnedWorldResumeSourceKind.OwnedPrimary
             || sourceLease is null || journalLease is null || !reauthorizingExpiredPrimary
@@ -1078,8 +1097,13 @@ internal sealed partial class GameSessionTracker : IDisposable
                 ticket, sourceLease!.Prefix.GameTick, savedWorldOpenKnownProgressGameTick!.Value);
             _savedWorldOpen = new SavedWorldOpenGuard(savedWorldOpenActionId!, sourceLease.Prefix.GameTick);
             _expectedCompletedHomeSaveContinuation = completedHomeSaveContinuation?.Copy();
+            _expectedClosedHomeSaveContinuation = closedHomeSaveContinuation?.Copy();
         }
-        else _expectedCompletedHomeSaveContinuation = null;
+        else
+        {
+            _expectedCompletedHomeSaveContinuation = null;
+            _expectedClosedHomeSaveContinuation = null;
+        }
         _openedCompletedHomeSaveContinuation = null;
         _expectedResumeTicket = ticket;
         _pendingRemoteResumeEvidence = remoteEvidence;

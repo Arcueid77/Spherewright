@@ -78,6 +78,7 @@
     <Compile Include="..\..\src\Spherewright.Plugin\RuntimeDescriptor\OwnedWorldResumeTicketStore.SavedFileAccess.cs" Link="PluginRuntimeDescriptor\OwnedWorldResumeTicketStore.SavedFileAccess.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\RuntimeDescriptor\FlightCheckpointStore.cs" Link="PluginRuntimeDescriptor\FlightCheckpointStore.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\RuntimeDescriptor\FlightCheckpointStore.OriginalReturnContinuation.cs" Link="PluginRuntimeDescriptor\FlightCheckpointStore.OriginalReturnContinuation.cs" />
+    <Compile Include="..\..\src\Spherewright.Plugin\RuntimeDescriptor\FlightCheckpointStore.ClosedHomeSaveContinuation.cs" Link="PluginRuntimeDescriptor\FlightCheckpointStore.ClosedHomeSaveContinuation.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\RuntimeDescriptor\FlightCheckpointStore.Voyager.cs" Link="PluginRuntimeDescriptor\FlightCheckpointStore.Voyager.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\RuntimeDescriptor\FlightCheckpointStore.VoyagerHistoryArchive.cs" Link="PluginRuntimeDescriptor\FlightCheckpointStore.VoyagerHistoryArchive.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\RuntimeDescriptor\FlightCheckpointStore.SameSessionSurface.cs" Link="PluginRuntimeDescriptor\FlightCheckpointStore.SameSessionSurface.cs" />

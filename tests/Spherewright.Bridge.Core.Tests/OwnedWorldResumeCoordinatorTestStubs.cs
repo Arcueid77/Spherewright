@@ -92,6 +92,7 @@ internal sealed partial class GameSessionTracker : IDisposable
     internal OwnedWorldResumeTicket? SavedOpenPreviousTicket { get; private set; }
     internal long? SavedOpenPreparedKnownProgressGameTick { get; private set; }
     internal bool SavedOpenAnyNativeLocation { get; private set; }
+    internal ClosedHomeSaveContinuationProof? SavedOpenClosedHomeProof { get; private set; }
     internal bool TryCaptureCompletedHomeSaveContinuation(OwnedWorldResumeTicket resumeTicket,
         OwnedSaveRecoveryLease source, OwnedSaveRecoveryLease primary, long expectedSourceGameTick,
         bool consumedSavedDataIdentity,
@@ -102,6 +103,17 @@ internal sealed partial class GameSessionTracker : IDisposable
         return RemoteResumeCheckpoints is not null
             && RemoteResumeCheckpoints.TryCaptureCompletedHomeSaveContinuation(resumeTicket, source, primary,
                 expectedSourceGameTick, consumedSavedDataIdentity, out proof, out rejection);
+    }
+    internal bool TryCaptureClosedHomeSaveContinuation(OwnedWorldResumeTicket openedTicket,
+        OwnedWorldResumeTicket originalHealthyTicket, string ancestryFingerprint,
+        OwnedSaveRecoveryLease source, OwnedSaveRecoveryLease primary, long expectedSourceGameTick,
+        out ClosedHomeSaveContinuationProof? proof, out string rejection)
+    {
+        proof = null;
+        rejection = "test_closed_home_save_source_unconfigured";
+        return RemoteResumeCheckpoints is not null
+            && RemoteResumeCheckpoints.TryCaptureClosedHomeSaveContinuation(openedTicket, originalHealthyTicket,
+                ancestryFingerprint, source, primary, expectedSourceGameTick, out proof, out rejection);
     }
     internal void PrepareSavedWorldOpenNativeObserver(bool exactLastExitOpen=false)
     { SavedOpenObserverPrepared = true;SavedOpenAnyNativeLocation=exactLastExitOpen; }
@@ -145,7 +157,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         bool savedWorldOpenOnly = false, string? savedWorldOpenActionId = null,
         long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
         bool homePrimaryDiscard = false, bool trialRestart = false,
-        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null)
+        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
+        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null)
     {
         if (FailBeforeRemoteLeaseHandoffForTest) throw new InvalidOperationException("synthetic_pre_dispatch_failure");
         if (homePrimaryDiscard && (!CanResumeHomePrimaryAfterDiscard(ticket) || sourceLease is null
@@ -172,6 +185,7 @@ internal sealed partial class GameSessionTracker : IDisposable
         SavedOpenGuard = savedWorldOpenOnly ? new SavedWorldOpenGuard(savedWorldOpenActionId!, sourceLease!.Prefix.GameTick) : null;
         SavedOpenPreviousTicket = savedWorldOpenOnly ? ticket : null;
         SavedOpenPreparedKnownProgressGameTick = savedWorldOpenKnownProgressGameTick;
+        SavedOpenClosedHomeProof = closedHomeSaveContinuation?.Copy();
     }
     internal void CancelExpectedResumedSession() => Dispose();
     public void Dispose()

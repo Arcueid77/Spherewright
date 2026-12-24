@@ -271,7 +271,8 @@ internal sealed partial class NormalGameActionCoordinator
         var completedHomeSaveOpenActionId = string.Empty;
         var completedHomeSaveProofFingerprint = string.Empty;
         var journey = _flightCheckpoints.VoyagerJourney;
-        if (journey?.Phase == "home_awaiting_save" && journey.OriginalReturnContinuation is not null
+        if ((journey?.Phase == "home_awaiting_save" && journey.OriginalReturnContinuation is not null
+                || journey?.Phase == "completed" && _sessions.HasOpenedClosedHomeSaveContinuation)
             && !_sessions.TryCaptureCompletedHomeSaveScope(common.Session.SessionId!, request.PlanetId,
                 out completedHomeSaveOpenActionId, out completedHomeSaveProofFingerprint, out var homeSaveRejection))
             return StalePlan(homeSaveRejection);

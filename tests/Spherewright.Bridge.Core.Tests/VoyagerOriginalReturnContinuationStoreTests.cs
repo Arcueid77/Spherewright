@@ -259,6 +259,166 @@ public sealed class VoyagerOriginalReturnContinuationStoreTests
     }
 
     [Fact]
+    public void ClosedHomeSaveContinuationPreparesFromExactNewLastExitAndHandsOffClosedJourneyProof()
+    {
+        using var fixture = new Fixture();
+        DSPGame.LoadCalls = 0;
+        DSPGame.LoadedName = null;
+        var oldTicket = Assert.IsType<OwnedWorldResumeTicket>(fixture.Credentials.TryGetSavedWorldOpenProvenance(
+            fixture.Credentials.CurrentResumeToken!, out var capturedOldTicket, out _, out _)
+            ? capturedOldTicket : null);
+        Assert.True(fixture.Store.TryOpenOriginalReturnContinuationSource(fixture.Credentials,
+            fixture.JourneyId, fixture.FailedReturnActionId, fixture.Ticket.CheckpointId,
+            fixture.Ticket.SavedGameTick, fixture.Ticket.CheckpointFileFingerprint,
+            DateTimeOffset.UtcNow.AddMinutes(20), out var continuationSource, out var failure), PluginJson.Serialize(failure));
+        Assert.NotNull(continuationSource);
+        string continuationActionId;
+        string continuationSourceFingerprint;
+        string continuationSourceContentFingerprint;
+        using (continuationSource)
+        {
+            continuationActionId = Guid.NewGuid().ToString("D");
+            continuationSourceFingerprint = continuationSource!.SourceFingerprint;
+            continuationSourceContentFingerprint = continuationSource.SourceContentFingerprint;
+            var outerDigest = CanonicalStateHash.Combine("synthetic-closed-home-load-plan-v1", continuationSource.Fingerprint);
+            Assert.True(fixture.Store.TryRegisterOriginalReturnContinuation(continuationSource,
+                continuationActionId, true, outerDigest, continuationSource.Fingerprint,
+                DateTimeOffset.UtcNow, out var registerRejection), registerRejection);
+            Assert.True(fixture.Store.TryMarkReloadStarted(fixture.Ticket.CheckpointId,
+                continuationActionId, out var reloadStartRejection), reloadStartRejection);
+            Assert.True(fixture.Store.TryMarkReloadReconciled(fixture.Ticket.CheckpointId,
+                continuationActionId, out var reloadReconcileRejection), reloadReconcileRejection);
+            Assert.True(fixture.Store.TryAdoptOriginalReturnContinuation(continuationActionId,
+                Guid.NewGuid().ToString("D"), 104, "fixed_last_exit", continuationSource.SourceGameTick,
+                continuationSourceFingerprint, continuationSourceContentFingerprint, out var adoptionRejection), adoptionRejection);
+            Assert.True(fixture.Store.TryFinishOriginalReturnContinuation(continuationActionId, true,
+                null, 110, out var healthRejection), healthRejection);
+        }
+
+        var journey = fixture.Store.VoyagerJourney!;
+        journey.Phase = "return";
+        Assert.True(fixture.Store.TryPersistVoyagerJourney(journey, out var returnPhaseRejection), returnPhaseRejection);
+        var successfulReturnActionId = Guid.NewGuid().ToString("D");
+        Assert.NotEqual(fixture.FailedReturnActionId, successfulReturnActionId);
+        Assert.NotEqual(continuationActionId, successfulReturnActionId);
+        Assert.True(fixture.Store.TryMarkAttemptStarted(fixture.Ticket.CheckpointId,
+            successfulReturnActionId, 120, out var attemptRejection), attemptRejection);
+        Assert.True(fixture.Store.TryArmVoyagerNativeLaunch(fixture.Ticket.CheckpointId,
+            successfulReturnActionId, out var launchRejection), launchRejection);
+        Assert.True(fixture.Store.TryMarkFlightSucceeded(fixture.Ticket.CheckpointId,
+            successfulReturnActionId, 140, out var successRejection), successRejection);
+        journey = fixture.Store.VoyagerJourney!;
+        journey.Phase = "home_awaiting_save";
+        journey.ActiveActionId = successfulReturnActionId;
+        journey.LastAccountedFlightActionId = successfulReturnActionId;
+        journey.LastAccountedGameTick = 140;
+        journey.SpentGameTicks += 100;
+        journey.LastLandedGameTick = 140;
+        Assert.True(fixture.Store.TryPersistVoyagerJourney(journey, out var landingRejection), landingRejection);
+
+        // The historical closure Save is older than both the healthy restart
+        // ticket and the later fixed LastExit source, as in the real sequence.
+        Fixture.WriteSave(fixture.Ticket.OwnedSaveName, 160);
+        using (var closureSave = OwnedSaveRecoveryLease.Open(GameSave.SavePath(fixture.Ticket.OwnedSaveName),
+                   fixture.Ticket.OwnedSaveName, fixture.Store.Admission))
+        {
+            Assert.True(fixture.Store.TryRetireAfterPrimarySave(fixture.Ticket.OwnedSaveName,
+                closureSave.Prefix.GameTick, out var retired, out var retirementRejection), retirementRejection);
+            Assert.True(retired);
+            var completedSaveActionId = Guid.NewGuid().ToString("D");
+            var completedSaveSessionId = Guid.NewGuid().ToString("D");
+            Assert.True(fixture.Store.TryCompleteVoyagerAfterOwnedSave(fixture.JourneyId, completedSaveActionId,
+                completedSaveSessionId, 101, closureSave.Prefix.GameTick, closureSave.Fingerprint,
+                out var completeRejection), completeRejection);
+            Assert.Equal("completed", fixture.Store.VoyagerJourney!.Phase);
+            Assert.Equal(160, fixture.Store.VoyagerJourney.CompletedSaveGameTick);
+            Assert.Equal(completedSaveActionId, fixture.Store.VoyagerJourney.CompletedSaveActionId);
+        }
+
+        Fixture.WriteSave(fixture.Ticket.OwnedSaveName, 180);
+        Fixture.WriteSave(GameSave.LastExit, 190);
+        var journal = oldTicket.GameplayJournalCheckpoint!;
+        fixture.Credentials.ArmFromHealthySavedOwnedSession(fixture.Ticket.OwnedSaveName,
+            Guid.NewGuid().ToString("D"), 101, 170, journal);
+        var healthyToken = fixture.Credentials.CurrentResumeToken!;
+        Assert.True(fixture.Credentials.TryGetFixedAutosaveProvenance(healthyToken,
+            out var originalHealthyTicket, out var healthyFingerprint, out var healthyRejection), healthyRejection);
+        Assert.NotNull(originalHealthyTicket);
+        var priorOpenActionId = Guid.NewGuid().ToString("D");
+        var priorOpenDigest = CanonicalStateHash.Combine("synthetic-prior-open-plan-v1", healthyFingerprint);
+        Assert.True(fixture.Credentials.TryConsumeReauthorization(healthyToken, healthyFingerprint,
+            priorOpenActionId, priorOpenDigest, requireActiveCredential: true), "The synthetic exact prior open must be write-ahead consumed.");
+        fixture.Credentials.ArmFromOpenedSavedWorld(fixture.Ticket.OwnedSaveName, Guid.NewGuid().ToString("D"),
+            101, 190, priorOpenActionId, journal, originalHealthyTicket, 190);
+        var openedToken = fixture.Credentials.CurrentResumeToken!;
+        Assert.True(fixture.Credentials.TryGetSavedWorldOpenProvenance(openedToken,
+            out var openedTicket, out _, out var openedRejection), openedRejection);
+        Assert.NotNull(openedTicket);
+        Assert.True(fixture.Credentials.TryGetClosedHomeSaveReauthorizationLineage(openedTicket!,
+            out var lineageTicket, out var ancestryFingerprint, out var lineageRejection), lineageRejection);
+        Assert.Equal(originalHealthyTicket!.ResumeToken, lineageTicket!.ResumeToken);
+
+        Fixture.WriteSave(fixture.Ticket.OwnedSaveName, 195);
+        using (var lastExitBeforePrimary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit),
+                   fixture.Ticket.OwnedSaveName, fixture.Store.Admission))
+        using (var currentPrimary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(fixture.Ticket.OwnedSaveName),
+                   fixture.Ticket.OwnedSaveName, fixture.Store.Admission))
+            Assert.False(fixture.Store.TryCaptureClosedHomeSaveContinuation(openedTicket, lineageTicket,
+                ancestryFingerprint, lastExitBeforePrimary, currentPrimary, 190, out _, out _));
+        Fixture.WriteSave(fixture.Ticket.OwnedSaveName, 180);
+
+        using var lastExit = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit),
+            fixture.Ticket.OwnedSaveName, fixture.Store.Admission);
+        using var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(fixture.Ticket.OwnedSaveName),
+            fixture.Ticket.OwnedSaveName, fixture.Store.Admission);
+        Assert.True(fixture.Store.TryCaptureClosedHomeSaveContinuation(openedTicket, lineageTicket,
+            ancestryFingerprint, lastExit, primary, 190, out var closedProof, out var proofRejection), proofRejection);
+        Assert.NotNull(closedProof);
+        Assert.Equal(160, closedProof!.CompletedSaveGameTick);
+        Assert.Equal(170, closedProof.OriginalTicketMinimumGameTick);
+        Assert.Equal(180, closedProof.CurrentPrimaryGameTick);
+        Assert.Equal(190, closedProof.SourceGameTick);
+        Assert.Equal(fixture.Store.VoyagerJourney!.ActiveActionId, closedProof.ReturnActionId);
+        Assert.Equal(continuationActionId, closedProof.NativeContinuationActionId);
+
+        using var sessions = new GameSessionTracker { RemoteResumeCheckpoints = fixture.Store };
+        var coordinator = new OwnedWorldResumeCoordinator(true, 60, 10, 16, sessions, fixture.Credentials);
+        var prepare = coordinator.PrepareOnMainThread(new PrepareOwnedWorldResumeRequest
+        {
+            ResumeToken = openedToken,
+            RecoveryMode = OwnedWorldResumeModes.OpenSavedLastExit,
+            ContinueClosedHomeSave = true,
+            MinimumRecoveryGameTick = 190,
+            ExpectedRecoveryGameTick = 190,
+        });
+        Assert.True(prepare.Success, prepare.Error?.Message);
+        Assert.True(OwnedLastExitOpenPolicy.ConfirmsEcho(prepare.Value!));
+        Assert.True(prepare.Value!.ClosedHomeSaveContinuationUsed);
+        Assert.True(prepare.Value.CompletedHomeSaveContinuationUsed);
+        Assert.Equal(160, prepare.Value.ClosedHomeSaveCompletedSaveGameTick);
+        Assert.Equal(170, prepare.Value.ClosedHomeSaveOriginalTicketMinimumGameTick);
+        Assert.Equal(180, prepare.Value.ClosedHomeSaveCurrentPrimaryGameTick);
+        Assert.Equal(190, prepare.Value.CandidateGameTick);
+        Assert.Equal(0, prepare.Value.AdditionalVoyagerGameTicks);
+        Assert.Equal(0, prepare.Value.MaximumChargeGameTicks);
+
+        var journeyBeforeCommit = PluginJson.Serialize(fixture.Store.VoyagerJourney);
+        var commit = coordinator.CommitOnMainThread(new CommitOwnedWorldResumeRequest
+        {
+            PlanToken = prepare.Value.PlanToken,
+            IdempotencyKey = Guid.NewGuid().ToString("D"),
+            UserConfirmedInConversation = true,
+            ConfirmationDigest = prepare.Value.ConfirmationDigest,
+        });
+        Assert.True(commit.Success, commit.Error?.Message);
+        Assert.Equal(GameSave.LastExit, DSPGame.LoadedName);
+        Assert.Equal(1, DSPGame.LoadCalls);
+        Assert.NotNull(sessions.SavedOpenClosedHomeProof);
+        Assert.Equal(closedProof.JourneyId, sessions.SavedOpenClosedHomeProof!.JourneyId);
+        Assert.Equal(journeyBeforeCommit, PluginJson.Serialize(fixture.Store.VoyagerJourney));
+    }
+
+    [Fact]
     public void ExactFixedLastExitCanRegisterWithOuterPlanDigestAndRetainsOriginalBudget()
     {
         using var fixture = new Fixture();

@@ -103,7 +103,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
         OwnedWorldGameplayJournalCheckpoint gameplayJournalCheckpoint,
         string quarantineActionId, bool savedWorldOpenOnly = false,
         long? observedProgressGameTickFloor = null,
-        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null)
+        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
+        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null)
     {
         if (string.IsNullOrWhiteSpace(ownedSaveName)
             || string.IsNullOrWhiteSpace(sessionId)
@@ -141,6 +142,7 @@ internal sealed partial class OwnedWorldResumeTicketStore
             SavedWorldOpenOnly = savedWorldOpenOnly ? true : (bool?)null,
             ObservedProgressGameTickFloor = observedProgressGameTickFloor,
             CompletedHomeSaveContinuation = completedHomeSaveContinuation?.Copy(),
+            ClosedHomeSaveContinuation = closedHomeSaveContinuation?.Copy(),
             IssuedAtUtc = issuedAt,
             ExpiresAtUtc = issuedAt.AddHours(24),
         };
@@ -574,15 +576,22 @@ internal sealed partial class OwnedWorldResumeTicketStore
     public void ArmFromOpenedSavedWorld(string ownedSaveName, string sessionId, int planetId,
         long savedGameTick, string openActionId, OwnedWorldGameplayJournalCheckpoint checkpoint,
         OwnedWorldResumeTicket? previousTicket = null, long? preparedKnownProgressGameTick = null,
-        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null)
+        CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
+        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null)
     {
         if (!Guid.TryParse(openActionId, out _)) throw new InvalidOperationException("Exact saved-world opening action required.");
         var openedHomeSaveProof = completedHomeSaveContinuation?.WithOpenedAction(openActionId, sessionId);
+        var openedClosedHomeSaveProof = closedHomeSaveContinuation?.WithOpenedAction(openActionId, sessionId);
         if (openedHomeSaveProof is not null
             && (!openedHomeSaveProof.IsValid
                 || openedHomeSaveProof.HomePlanetId != planetId
                 || openedHomeSaveProof.SourceGameTick != savedGameTick))
             throw new InvalidOperationException("Completed-home Save scope does not match the exact Native opened source.");
+        if (openedClosedHomeSaveProof is not null
+            && (!openedClosedHomeSaveProof.IsValid
+                || openedClosedHomeSaveProof.HomePlanetId != planetId
+                || openedClosedHomeSaveProof.SourceGameTick != savedGameTick))
+            throw new InvalidOperationException("Closed-home Save scope does not match the exact Native opened source.");
         // This new credential proves owned-file access only. Active automation
         // and all existing execution/remote-recovery modes explicitly reject it.
         long? observedFloor = null;
@@ -591,14 +600,15 @@ internal sealed partial class OwnedWorldResumeTicketStore
             if (previousTicket is null || preparedKnownProgressGameTick is not { } known
                 || known < previousTicket.MinimumGameTick || previousTicket.MinimumGameTick < 0
                 || previousTicket.OwnedSaveName != ownedSaveName
-                || previousTicket.ExpectedPlanetId != planetId && completedHomeSaveContinuation is null
+                || previousTicket.ExpectedPlanetId != planetId && completedHomeSaveContinuation is null && closedHomeSaveContinuation is null
                 || previousTicket.GameVersion != _gameVersion)
                 throw new InvalidOperationException("Saved-world observed-time provenance is incomplete or changed.");
             observedFloor = RetainOpenedObservedProgressFloor(previousTicket, savedGameTick, known);
         }
         Arm(ownedSaveName, sessionId, planetId, savedGameTick, checkpoint, openActionId,
             savedWorldOpenOnly: true, observedProgressGameTickFloor: observedFloor,
-            completedHomeSaveContinuation: openedHomeSaveProof);
+            completedHomeSaveContinuation: openedHomeSaveProof,
+            closedHomeSaveContinuation: openedClosedHomeSaveProof);
     }
 
     internal static long? RetainOpenedObservedProgressFloor(OwnedWorldResumeTicket previousTicket,
@@ -675,6 +685,12 @@ internal sealed partial class OwnedWorldResumeTicketStore
                         || homeSaveProof.OpenedSessionId != runtime.SourceSessionId
                         || homeSaveProof.HomePlanetId != runtime.ExpectedPlanetId
                         || homeSaveProof.SourceGameTick != runtime.MinimumGameTick)
+                || runtime.ClosedHomeSaveContinuation is { } closedHomeSaveProof
+                    && (!savedWorldOpenOnly || runtime.SavedWorldOpenOnly != true || !closedHomeSaveProof.IsValid
+                        || closedHomeSaveProof.OpenActionId != runtime.QuarantineActionId
+                        || closedHomeSaveProof.OpenedSessionId != runtime.SourceSessionId
+                        || closedHomeSaveProof.HomePlanetId != runtime.ExpectedPlanetId
+                        || closedHomeSaveProof.SourceGameTick != runtime.MinimumGameTick)
                 || runtime.ObservedProgressGameTickFloor.HasValue
                     && (runtime.SavedWorldOpenOnly != true || runtime.ObservedProgressGameTickFloor < runtime.MinimumGameTick)
                 || !(savedWorldOpenOnly
@@ -1209,6 +1225,8 @@ internal sealed class OwnedWorldResumeTicket
 
     public CompletedHomeSaveContinuationProof? CompletedHomeSaveContinuation { get; set; }
 
+    public ClosedHomeSaveContinuationProof? ClosedHomeSaveContinuation { get; set; }
+
     public DateTimeOffset IssuedAtUtc { get; set; }
 
     public DateTimeOffset ExpiresAtUtc { get; set; }
@@ -1279,6 +1297,118 @@ internal sealed class CompletedHomeSaveContinuationProof
     }
 
     public CompletedHomeSaveContinuationProof Copy() => PluginJson.Deserialize<CompletedHomeSaveContinuationProof>(
+        PluginJson.Serialize(this))!;
+}
+
+internal sealed class ClosedHomeSaveContinuationProof
+{
+    public int Version { get; set; } = 1;
+    public string OpenActionId { get; set; } = string.Empty;
+    public string OpenedSessionId { get; set; } = string.Empty;
+    public string JourneyId { get; set; } = string.Empty;
+    public string ReturnActionId { get; set; } = string.Empty;
+    public string OriginalFailedActionId { get; set; } = string.Empty;
+    public string NativeContinuationActionId { get; set; } = string.Empty;
+    public string CompletedSaveActionId { get; set; } = string.Empty;
+    public string CompletedSaveFingerprint { get; set; } = string.Empty;
+    public long CompletedSaveGameTick { get; set; }
+    public string PriorOpenActionId { get; set; } = string.Empty;
+    public string CheckpointId { get; set; } = string.Empty;
+    public string CheckpointFingerprint { get; set; } = string.Empty;
+    public long CheckpointGameTick { get; set; }
+    public long NativeHealthVerifiedGameTick { get; set; }
+    public long LastAttemptStartedGameTick { get; set; }
+    public long SuccessfulFlightGameTick { get; set; }
+    public long LastLandedGameTick { get; set; }
+    public int HomePlanetId { get; set; }
+    public long OriginalTicketMinimumGameTick { get; set; }
+    public string OriginalTicketFingerprint { get; set; } = string.Empty;
+    public string AncestryFingerprint { get; set; } = string.Empty;
+    public string JourneyFingerprint { get; set; } = string.Empty;
+    public string CheckpointRecordFingerprint { get; set; } = string.Empty;
+    public long CurrentPrimaryGameTick { get; set; }
+    public string CurrentPrimaryFileFingerprint { get; set; } = string.Empty;
+    public long SourceGameTick { get; set; }
+    public string SourceFileFingerprint { get; set; } = string.Empty;
+    public string SourceContentFingerprint { get; set; } = string.Empty;
+    public string JournalId { get; set; } = string.Empty;
+    public long JournalMinimumDurableThroughSequence { get; set; }
+    public string PlanDigest { get; set; } = string.Empty;
+
+    public bool IsValid => Version == 1
+        && (string.IsNullOrEmpty(OpenActionId) || Guid.TryParse(OpenActionId, out _))
+        && (string.IsNullOrEmpty(OpenedSessionId) || Guid.TryParse(OpenedSessionId, out _))
+        && Guid.TryParse(JourneyId, out _) && Guid.TryParse(ReturnActionId, out _)
+        && Guid.TryParse(OriginalFailedActionId, out _) && Guid.TryParse(NativeContinuationActionId, out _)
+        && Guid.TryParse(CompletedSaveActionId, out _) && Guid.TryParse(PriorOpenActionId, out _)
+        && ReturnActionId != OriginalFailedActionId && ReturnActionId != NativeContinuationActionId
+        && OriginalFailedActionId != NativeContinuationActionId
+        && CompletedSaveActionId != PriorOpenActionId && !string.IsNullOrWhiteSpace(CheckpointId)
+        && !string.IsNullOrWhiteSpace(JournalId) && HomePlanetId > 0
+        && CheckpointGameTick >= 0 && NativeHealthVerifiedGameTick >= 0 && LastAttemptStartedGameTick >= 0
+        && SuccessfulFlightGameTick >= 0 && LastLandedGameTick == SuccessfulFlightGameTick
+        && NativeHealthVerifiedGameTick <= LastAttemptStartedGameTick
+        && LastAttemptStartedGameTick <= LastLandedGameTick
+        && CheckpointGameTick <= LastLandedGameTick && CompletedSaveGameTick >= LastLandedGameTick
+        && OriginalTicketMinimumGameTick >= CompletedSaveGameTick
+        && CurrentPrimaryGameTick >= OriginalTicketMinimumGameTick
+        && SourceGameTick >= CurrentPrimaryGameTick && SourceGameTick >= OriginalTicketMinimumGameTick
+        && JournalMinimumDurableThroughSequence >= 0
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(CompletedSaveFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(CheckpointFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(OriginalTicketFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(AncestryFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(JourneyFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(CheckpointRecordFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(CurrentPrimaryFileFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(SourceFileFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(SourceContentFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(PlanDigest);
+
+    public bool MatchesOpenedSource(string actionId, string sessionId, long sourceGameTick, long minimumTicketGameTick,
+        string sourceFileFingerprint, string sourceContentFingerprint) => IsValid
+        && OpenActionId == actionId && OpenedSessionId == sessionId && SourceGameTick == sourceGameTick
+        && SourceGameTick >= minimumTicketGameTick && SourceFileFingerprint == sourceFileFingerprint
+        && SourceContentFingerprint == sourceContentFingerprint;
+
+    public ClosedHomeSaveContinuationProof WithOpenAction(string actionId)
+    {
+        var copy = Copy();
+        copy.OpenActionId = actionId;
+        return copy;
+    }
+
+    public ClosedHomeSaveContinuationProof WithOpenedAction(string actionId, string sessionId)
+    {
+        var copy = Copy();
+        copy.OpenActionId = actionId;
+        copy.OpenedSessionId = sessionId;
+        return copy;
+    }
+
+    public CompletedHomeSaveContinuationProof AsCompletedHomeSaveProofEcho() => new()
+    {
+        JourneyId = JourneyId,
+        ReturnActionId = ReturnActionId,
+        OriginalFailedActionId = OriginalFailedActionId,
+        NativeContinuationActionId = NativeContinuationActionId,
+        CheckpointId = CheckpointId,
+        CheckpointFingerprint = CheckpointFingerprint,
+        CheckpointGameTick = CheckpointGameTick,
+        NativeHealthVerifiedGameTick = NativeHealthVerifiedGameTick,
+        LastAttemptStartedGameTick = LastAttemptStartedGameTick,
+        SuccessfulFlightGameTick = SuccessfulFlightGameTick,
+        LastLandedGameTick = LastLandedGameTick,
+        HomePlanetId = HomePlanetId,
+        SourceGameTick = SourceGameTick,
+        SourceFileFingerprint = SourceFileFingerprint,
+        SourceContentFingerprint = SourceContentFingerprint,
+        JournalId = JournalId,
+        JournalMinimumDurableThroughSequence = JournalMinimumDurableThroughSequence,
+        PlanDigest = PlanDigest,
+    };
+
+    public ClosedHomeSaveContinuationProof Copy() => PluginJson.Deserialize<ClosedHomeSaveContinuationProof>(
         PluginJson.Serialize(this))!;
 }
 

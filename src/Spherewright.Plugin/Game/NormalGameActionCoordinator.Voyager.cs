@@ -1065,6 +1065,25 @@ internal sealed partial class NormalGameActionCoordinator
     private void CloseVoyagerAfterNormalSave(ActionRecord action, SessionState session)
     {
         var journey = _flightCheckpoints.VoyagerJourney;
+        if (journey?.Phase == "completed" && !string.IsNullOrWhiteSpace(action.Plan.CompletedHomeSaveProofFingerprint))
+        {
+            if (!session.OwnedBySpherewright || session.SessionId != action.SessionId
+                || session.SaveName != journey.OwnedSaveName || session.LocalPlanetId != journey.HomePlanetId
+                || !session.LastOwnedSaveGameTick.HasValue)
+                throw NativeCheck("The normally saved session does not prove the closed Journey's home world.");
+            using var closedSave = OwnedSaveRecoveryLease.Open(GameSave.SavePath(journey.OwnedSaveName),
+                journey.OwnedSaveName, _flightCheckpoints.Admission);
+            if (!closedSave.Prefix.MatchesExpectedIdentity || !closedSave.Prefix.Peaceful
+                || closedSave.Prefix.GameVersion != journey.GameVersion
+                || closedSave.Prefix.GameTick != session.LastOwnedSaveGameTick.Value)
+                throw NativeCheck("The original native Home Save did not match its complete source evidence.");
+            if (!_sessions.CompleteCompletedHomeSaveContinuationAfterSave(action.ActionId, action.SessionId,
+                journey.HomePlanetId, session.LastOwnedSaveGameTick.Value, closedSave.Fingerprint,
+                action.Plan.CompletedHomeSaveOpenActionId, action.Plan.CompletedHomeSaveProofFingerprint,
+                out var closedHomeSaveRejection))
+                throw new InvalidOperationException(closedHomeSaveRejection);
+            return;
+        }
         if (journey?.Phase != "home_awaiting_save") return;
         if (!session.OwnedBySpherewright || session.SessionId != action.SessionId || session.SaveName != journey.OwnedSaveName
             || session.LocalPlanetId != journey.HomePlanetId || !session.LastOwnedSaveGameTick.HasValue)

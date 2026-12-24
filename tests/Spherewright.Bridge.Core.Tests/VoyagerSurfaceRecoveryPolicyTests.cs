@@ -240,7 +240,7 @@ public sealed class VoyagerSurfaceRecoveryPolicyTests
         object Plan(PrepareOwnedWorldResumeRequest r) => constructor.Invoke(new object?[]
         {
             new OwnedWorldResumeTicket(), OwnedWorldResumeSourceKind.LastExit, r, null, "synthetic", 1L,
-            "", null, null, "", "", null, null, null, null, string.Empty, string.Empty,
+            "", null, null, "", "", null, null, null, null, string.Empty, string.Empty, null,
         });
         string Fingerprint(object p) => (string)type.GetProperty("Fingerprint")!.GetValue(p)!;
         var request = new PrepareOwnedWorldResumeRequest

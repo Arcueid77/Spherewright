@@ -2086,7 +2086,8 @@ public static partial class SpherewrightTools
         [Description("For a successful-outbound saved surface source, provide the exact caller-observed saved game tick to bind and recheck. This does not authenticate an earlier live capture or permit progress loss.")] long? surfaceRecoveryExpectedSourceGameTick = null,
         [Description("Explicitly recover the fixed LastExit when this managed world was normally saved under another name. Requires its exact content hash, matching native world-creation identity, saved tick, original Journey and Journal. This never chooses an arbitrary save or changes the old action outcome.")] bool restoreRenamedLastExitIdentity = false,
         [Description("Exact independently observed complete-file SHA-256 of the fixed LastExit as sha256: plus lowercase hex, required only with restoreRenamedLastExitIdentity.")] string expectedRenamedLastExitContentHash = "",
-        [Description("Only with recoveryMode=open_saved_last_exit: explicitly continue the exact already completed successful return by opening the exact latest LastExit once, then allow only the documented one Home Save. Requires equal exact minimumRecoveryGameTick and expectedRecoveryGameTick, a matching fresh evidence echo and digest confirmation. Grants no game ticks or other operations; never replays a historical action.")] bool continueCompletedHomeSave = false)
+        [Description("Only with recoveryMode=open_saved_last_exit: explicitly continue the exact already completed successful return by opening the exact latest LastExit once, then allow only the documented one Home Save. Requires equal exact minimumRecoveryGameTick and expectedRecoveryGameTick, a matching fresh evidence echo and digest confirmation. Grants no game ticks or other operations; never replays a historical action.")] bool continueCompletedHomeSave = false,
+        [Description("Only with recoveryMode=open_saved_last_exit and mutually exclusive with continueCompletedHomeSave: open the exact latest LastExit only to finish one ordinary Save for a Journey whose Home Save is already durably closed. Requires equal exact minimumRecoveryGameTick and expectedRecoveryGameTick plus the exact closed-Journey, prior-open, Save, checkpoint, ticket and Journal echo. It grants no ticks or other operations and never replays a historical action.")] bool continueClosedHomeSave = false)
     {
         var request = new PrepareOwnedWorldResumeRequest
         {
@@ -2103,6 +2104,7 @@ public static partial class SpherewrightTools
             RestoreRenamedLastExitIdentity = restoreRenamedLastExitIdentity,
             ExpectedRenamedLastExitContentHash = expectedRenamedLastExitContentHash,
             ContinueCompletedHomeSave = continueCompletedHomeSave,
+            ContinueClosedHomeSave = continueClosedHomeSave,
             PriorConsumedResumeToken = priorConsumedResumeToken, PriorSourceFingerprint = priorSourceFingerprint,
             PriorActionKnownTerminalFailed = priorActionKnownTerminalFailed,
             PriorActionKnownTerminalCompleted = priorActionKnownTerminalCompleted,
@@ -2182,6 +2184,64 @@ public static partial class SpherewrightTools
                 BridgeErrorCodes.BridgeNotReady,
                 "The Plugin did not echo the exact completed Home return and Save-only evidence with the current LastExit; no plan token is exposed.",
                 false, "Use matching Plugin/MCP bytes. Preserve the original successful return and do not replay it."));
+        if (continueClosedHomeSave && result.Success
+            && (result.Value is not { } closedHomeSave
+                || recoveryMode != OwnedWorldResumeModes.OpenSavedLastExit
+                || continueCompletedHomeSave
+                || minimumRecoveryGameTick is not > 0
+                || expectedRecoveryGameTick != minimumRecoveryGameTick
+                || !closedHomeSave.ClosedHomeSaveContinuationUsed
+                || !closedHomeSave.CompletedHomeSaveContinuationUsed
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSaveJourneyId)
+                || closedHomeSave.ClosedHomeSaveJourneyId != closedHomeSave.CompletedHomeSaveJourneyId
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSaveCompletedSaveActionId)
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSaveCompletedSaveFingerprint)
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSavePriorOpenActionId)
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSaveCheckpointId)
+                || closedHomeSave.ClosedHomeSaveCheckpointId != closedHomeSave.CompletedHomeSaveCheckpointId
+                || closedHomeSave.ClosedHomeSaveCheckpointGameTick != closedHomeSave.CompletedHomeSaveCheckpointGameTick
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSaveJournalId)
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSaveSourceFileFingerprint)
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSaveSourceContentFingerprint)
+                || string.IsNullOrWhiteSpace(closedHomeSave.ClosedHomeSaveCurrentPrimaryFileFingerprint)
+                || closedHomeSave.ClosedHomeSaveCompletedSaveGameTick is not > 0
+                || closedHomeSave.ClosedHomeSaveCheckpointGameTick is not > 0
+                || closedHomeSave.ClosedHomeSaveLastLandedGameTick is not > 0
+                || closedHomeSave.ClosedHomeSaveOriginalTicketMinimumGameTick is not >= 0
+                || closedHomeSave.ClosedHomeSaveJournalMinimumDurableThroughSequence is not >= 0
+                || closedHomeSave.ClosedHomeSaveCurrentPrimaryGameTick is not > 0
+                || closedHomeSave.ClosedHomeSaveCheckpointGameTick > closedHomeSave.ClosedHomeSaveLastLandedGameTick
+                || closedHomeSave.ClosedHomeSaveLastLandedGameTick != closedHomeSave.CompletedHomeSaveLastLandedGameTick
+                || closedHomeSave.ClosedHomeSaveCompletedSaveGameTick < closedHomeSave.ClosedHomeSaveLastLandedGameTick
+                || closedHomeSave.ClosedHomeSaveCompletedSaveGameTick > closedHomeSave.ClosedHomeSaveOriginalTicketMinimumGameTick
+                || closedHomeSave.ClosedHomeSaveOriginalTicketMinimumGameTick > closedHomeSave.ClosedHomeSaveCurrentPrimaryGameTick
+                || closedHomeSave.ClosedHomeSaveCurrentPrimaryGameTick > closedHomeSave.CandidateGameTick
+                || closedHomeSave.CandidateGameTick != expectedRecoveryGameTick
+                || closedHomeSave.MinimumGameTick != minimumRecoveryGameTick
+                || closedHomeSave.ClosedHomeSaveOriginalTicketMinimumGameTick > closedHomeSave.CandidateGameTick
+                || closedHomeSave.CandidateGameTick < closedHomeSave.ClosedHomeSaveCompletedSaveGameTick
+                || string.Equals(closedHomeSave.ClosedHomeSaveCompletedSaveActionId,
+                    closedHomeSave.ClosedHomeSavePriorOpenActionId, StringComparison.Ordinal)
+                || string.Equals(closedHomeSave.ClosedHomeSaveCompletedSaveActionId,
+                    closedHomeSave.CompletedHomeSaveReturnActionId, StringComparison.Ordinal)
+                || string.Equals(closedHomeSave.ClosedHomeSaveCompletedSaveActionId,
+                    closedHomeSave.CompletedHomeSaveOriginalFailedActionId, StringComparison.Ordinal)
+                || string.Equals(closedHomeSave.ClosedHomeSaveCompletedSaveActionId,
+                    closedHomeSave.CompletedHomeSaveNativeContinuationActionId, StringComparison.Ordinal)
+                || !closedHomeSave.OpensExactLastExitOnly
+                || !closedHomeSave.OpensSavedWorldOnly
+                || !closedHomeSave.PreviousAutomationRemainsStopped
+                || !closedHomeSave.NewChargingProhibited
+                || !closedHomeSave.UserConfirmationRequired
+                || closedHomeSave.CommitAllowedNow
+                || closedHomeSave.AdditionalVoyagerGameTicks != 0
+                || closedHomeSave.MaximumChargeGameTicks != 0
+                || closedHomeSave.MaximumChargeWallSeconds != 0
+                || string.IsNullOrWhiteSpace(closedHomeSave.ConfirmationDigest)))
+            result = BridgeCallResult<PreparedOwnedWorldResumePlan>.Failed(BridgeError.Create(
+                BridgeErrorCodes.BridgeNotReady,
+                "The Plugin did not echo the exact closed Home Save, fixed LastExit, Journey, checkpoint, ticket and Journal evidence; no plan token is exposed.",
+                false, "Use matching Plugin/MCP bytes. Preserve the completed Save and do not replay any historical action."));
         if (recoveryMode == OwnedWorldResumeModes.AuthorizeRemotePrimaryRecovery && result.Success
             && (result.Value is null || !VoyagerRemotePrimaryRecoveryPolicy.HasMatchingEcho(request, result.Value)))
             result = BridgeCallResult<PreparedOwnedWorldResumePlan>.Failed(BridgeError.Create(BridgeErrorCodes.BridgeNotReady,

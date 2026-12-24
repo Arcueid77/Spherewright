@@ -10,6 +10,8 @@ public static class OwnedWorldRecoveryPolicy
 
     public static string? ValidateRequest(PrepareOwnedWorldResumeRequest request)
     {
+        if (request.ContinueClosedHomeSave && request.RecoveryMode != OwnedWorldResumeModes.OpenSavedLastExit)
+            return "Closed-home Save continuation is available only with an exact fixed LastExit open.";
         if ((request.RestoreRenamedLastExitIdentity || !string.IsNullOrEmpty(request.ExpectedRenamedLastExitContentHash))
             && request.RecoveryMode != OwnedWorldResumeModes.AuthorizeRemotePrimaryRecovery)
             return "Renamed-save identity restoration belongs only to explicit remote-primary surface recovery.";

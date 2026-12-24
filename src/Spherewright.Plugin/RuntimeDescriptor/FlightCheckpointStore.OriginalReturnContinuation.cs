@@ -11,7 +11,8 @@ internal sealed partial class FlightCheckpointStore
     internal bool TryValidateSuccessfulVoyagerHomeLanding(
         VoyagerJourneyRecord expectedJourney,
         out FlightCheckpointTicket? checkpoint,
-        out string rejection)
+        out string rejection,
+        bool allowCompletedJourney = false)
     {
         checkpoint = null;
         rejection = "completed_home_return_checkpoint_unproved";
@@ -27,9 +28,10 @@ internal sealed partial class FlightCheckpointStore
                 return false;
 
             var continuation = journey.OriginalReturnContinuation;
-            if (journey.Phase != "home_awaiting_save" || !journey.ReturnLeg || journey.ReturnOnlyTask is not null
+            if ((journey.Phase != "home_awaiting_save" && !(allowCompletedJourney && journey.Phase == "completed"))
+                || !journey.ReturnLeg || journey.ReturnOnlyTask is not null
                 || journey.SpentGameTicksIsConservative || journey.LastLandedGameTick is not { } landedTick
-                || !string.IsNullOrWhiteSpace(journey.CompletedSaveActionId)
+                || journey.Phase == "home_awaiting_save" && !string.IsNullOrWhiteSpace(journey.CompletedSaveActionId)
                 || continuation is not { State: "completed_health" }
                 || !Guid.TryParse(continuation.ActionId, out _) || !Guid.TryParse(continuation.SessionId, out _)
                 || !Guid.TryParse(continuation.OriginalFlightActionId, out _)
