@@ -306,18 +306,59 @@ internal sealed partial class NormalGameActionCoordinator
         var atDestination = localPlanet?.id == destination.id || player.planetId == destination.id;
         if (atDestination)
         {
+            var ordinarySolidLanding = action.Plan.VoyagerBudget is null
+                && !action.Plan.VoyagerReturnLeg
+                && action.Plan.GasAtmosphereMode is null
+                && destination.type != EPlanetType.Gas;
             ReleaseNativeAscentInput(action);
             if (action.FlightDestinationContactAtGameTick < 0L)
             {
                 action.FlightDestinationContactAtGameTick = GameMain.gameTick;
             }
 
-            if (GameMain.gameTick > action.FlightDestinationContactAtGameTick + FlightLandingTimeoutTicks)
+            var landingReadiness = ordinarySolidLanding
+                ? NativeSolidLandingReadinessPolicy.Evaluate(
+                    destination.id,
+                    destination.loaded,
+                    destination.loading,
+                    localPlanet?.id,
+                    player.planetId)
+                : NativeSolidLandingReadinessState.Ready;
+
+            if (landingReadiness == NativeSolidLandingReadinessState.InvalidDestination)
             {
-                var message = action.Plan.GasAtmosphereMode == InterplanetaryGasFlightModes.Arrival
-                    ? $"Native flight on gas planet {destination.id} did not reach stable atmospheric Fly state within the bounded settling window."
-                    : $"Native landing on planet {destination.id} did not remain grounded within the bounded settling window; reload the bound pre-flight checkpoint before retrying.";
+                Fail(action, "Native landing could not prove a valid destination id; reload the bound pre-flight checkpoint before retrying.");
+                return;
+            }
+
+            if (landingReadiness == NativeSolidLandingReadinessState.ConflictingLocalPlanet)
+            {
+                Fail(action, $"Native landing reached the bound destination id {destination.id} while another ready local planet {localPlanet?.id} remained active; reload the bound pre-flight checkpoint before retrying.");
+                return;
+            }
+
+            if (NativeSolidLandingReadinessPolicy.IsContactWindowExpired(
+                    action.FlightDestinationContactAtGameTick,
+                    GameMain.gameTick,
+                    FlightLandingTimeoutTicks))
+            {
+                var message = ordinarySolidLanding && landingReadiness == NativeSolidLandingReadinessState.Pending
+                    ? $"Native landing on planet {destination.id} did not become an exact ready local planet within the bounded settling window; reload the bound pre-flight checkpoint before retrying."
+                    : action.Plan.GasAtmosphereMode == InterplanetaryGasFlightModes.Arrival
+                        ? $"Native flight on gas planet {destination.id} did not reach stable atmospheric Fly state within the bounded settling window."
+                        : $"Native landing on planet {destination.id} did not remain grounded within the bounded settling window; reload the bound pre-flight checkpoint before retrying.";
                 Fail(action, message);
+                return;
+            }
+
+            if (ordinarySolidLanding && landingReadiness == NativeSolidLandingReadinessState.Pending)
+            {
+                action.FlightStableLandingAtGameTick = -1L;
+                if (GameMain.gameTick % 300L == 0L)
+                {
+                    action.Message = $"Native landing contact on planet {destination.id} is waiting for the exact local planet and player binding inside the original {FlightLandingTimeoutTicks}-tick settling window.";
+                }
+
                 return;
             }
 
@@ -382,6 +423,12 @@ internal sealed partial class NormalGameActionCoordinator
             if (player.movementState == EMovementState.Drift)
             {
                 UpdateNativeShoreLanding(action, player, destination);
+                return;
+            }
+
+            if (player.movementState == EMovementState.Sail
+                && TryHandleNativeSolidLandingSail(action, player, destination))
+            {
                 return;
             }
         }

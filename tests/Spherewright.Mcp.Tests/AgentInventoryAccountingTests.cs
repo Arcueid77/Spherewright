@@ -64,6 +64,17 @@ public sealed class AgentInventoryAccountingTests
     }
 
     [Fact]
+    public void PackagedPlaybookKeepsNativeSolidLandingGateAndStableArrivalBounds()
+    {
+        var playbook = AgentPlaybookResources.GetOpeningMovementPlaybook().Text;
+        Assert.Contains("0.10.35.29659` ordinary same-star solid arrivals", playbook, StringComparison.Ordinal);
+        Assert.Contains("surface-relative speed `<75 m/s`", playbook, StringComparison.Ordinal);
+        Assert.Contains("through Native Sail energy use", playbook, StringComparison.Ordinal);
+        Assert.Contains("7200-tick contact limit and 600 consecutive grounded low-speed ticks", playbook, StringComparison.Ordinal);
+        Assert.Contains("does not alter gas-atmosphere or Voyager control", playbook, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PlayerToolDescriptionMakesExistingResearchAccountingDiscoverable()
     {
         var description = typeof(SpherewrightTools).GetMethod(nameof(SpherewrightTools.GetPlayerStateAsync))!
