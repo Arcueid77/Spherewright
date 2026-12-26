@@ -1,4 +1,5 @@
 using Spherewright.Bridge.Core.Safety;
+using Spherewright.Contracts.Actions;
 using UnityEngine;
 
 namespace Spherewright.Plugin.Game;
@@ -6,6 +7,65 @@ namespace Spherewright.Plugin.Game;
 internal sealed partial class NormalGameActionCoordinator
 {
     private const double NativeSolidLandingEnergyScale = 1.5d;
+
+    internal void CheckOrdinarySolidLandingNativeTickWatchdogOnMainThread()
+    {
+        foreach (var action in _actions.ActiveValues.ToArray())
+        {
+            if (!IsOrdinarySolidSailContactAtDestination(action)
+                || !NativeSolidLandingReadinessPolicy.IsNativeTickObserverLost(
+                    GameMain.isPaused,
+                    VoyagerNativeTickFresh,
+                    GameMain.gameTick,
+                    action.FlightLastControlGameTick))
+            {
+                continue;
+            }
+
+            Fail(action, "The post-Player.GameTick observer stopped advancing during Native solid-landing control; preserve this original flight action and reload its bound checkpoint before retrying.");
+        }
+    }
+
+    internal void UpdateOrdinarySolidLandingNativeTickOnMainThread()
+    {
+        foreach (var action in _actions.ActiveValues.ToArray())
+        {
+            if (!IsOrdinarySolidSailContactAtDestination(action)) continue;
+            try
+            {
+                UpdateActionOnMainThread(action);
+            }
+            catch (Exception exception)
+            {
+                Fail(action, "The original Native solid-landing control tick could not be proven after "
+                    + ActionStartDiagnostics.Describe(exception, typeof(NormalGameActionCoordinator))
+                    + "; preserve this flight action and reload its bound checkpoint before retrying.");
+            }
+        }
+
+        _actions.RefreshTerminals();
+    }
+
+    private bool IsOrdinarySolidSailContactAtDestination(ActionRecord action)
+    {
+        if (action.Terminal || action.ActionKind != NormalActionKinds.InterplanetaryFlight
+            || action.Plan.VoyagerBudget is not null || action.Plan.VoyagerReturnLeg
+            || action.Plan.StoppedSpaceHomeReturn is not null
+            || action.Plan.GasAtmosphereMode is not null)
+        {
+            return false;
+        }
+
+        var player = GameMain.mainPlayer;
+        var destination = GetEffectiveFlightDestination(action);
+        if (player?.controller is null || player.movementState != EMovementState.Sail
+            || destination is null || destination.type == EPlanetType.Gas)
+        {
+            return false;
+        }
+
+        return GameMain.localPlanet?.id == destination.id || player.planetId == destination.id;
+    }
 
     private bool TryHandleNativeSolidLandingSail(ActionRecord action, Player player, PlanetData destination)
     {
@@ -59,8 +119,8 @@ internal sealed partial class NormalGameActionCoordinator
         var bodyVelocity = destination.GetUniversalVelocityAtLocalPoint(GameMain.gameTime, localPoint);
         var nativeSurfaceRelativeVelocity = player.uVelocity - bodyVelocity;
         var localRelativeVelocity = Maths.QInvRotateLF(rotation, nativeSurfaceRelativeVelocity);
-        var localUp3 = player.position.normalized;
-        var localUp = new VectorLF3(localUp3.x, localUp3.y, localUp3.z);
+        var localUp = localPoint / centerDistance;
+        var nativeGravityLocal = Maths.QInvRotateLF(rotation, controller.universalGravity);
         var nativeSpeed = nativeSurfaceRelativeVelocity.magnitude;
         var nativeVerticalSpeed = controller.vertSpeed;
         var radialOutwardSpeed = Dot(localRelativeVelocity, localUp);
@@ -76,10 +136,14 @@ internal sealed partial class NormalGameActionCoordinator
             IsAtDestination = true,
             ExactNativeLocalPlanetBound = nativeEntryBranchAvailable,
             SurfaceAltitudeMeters = surfaceAltitude,
+            NativeCenterDistanceMeters = centerDistance,
             NativeSurfaceRelativeSpeedMetersPerSecond = nativeSpeed,
             NativeVerticalSpeedMetersPerSecond = nativeVerticalSpeed,
             NativeRadialOutwardSpeedMetersPerSecond = radialOutwardSpeed,
             NativeTangentialSpeedMetersPerSecond = tangentSpeed,
+            NativeSailInputAffinity = sail.input_aff_1,
+            NativeGravityMagnitudeMetersPerSecondSquared = controller.universalGravity.magnitude,
+            NativeRadialGravityMetersPerSecondSquared = Dot(nativeGravityLocal, localUp),
         });
 
         if (decision.BlockerCode is not null)
@@ -106,10 +170,9 @@ internal sealed partial class NormalGameActionCoordinator
         }
 
         var targetTangentDirection = tangentSpeed > 1e-6d ? tangentVelocity / tangentSpeed : VectorLF3.zero;
-        var targetLocalRelativeVelocity = localUp * decision.TargetRadialOutwardSpeedMetersPerSecond
-            + targetTangentDirection * decision.TargetTangentialSpeedMetersPerSecond;
-        var targetUniversalVelocity = bodyVelocity + Maths.QRotateLF(rotation, targetLocalRelativeVelocity);
-        var requestedDelta = targetUniversalVelocity - player.uVelocity;
+        var targetLocalDelta = localUp * decision.RequestedPaidRadialDeltaMetersPerSecond
+            + targetTangentDirection * decision.RequestedPaidTangentialDeltaMetersPerSecond;
+        var requestedDelta = Maths.QRotateLF(rotation, targetLocalDelta);
         var requestedDeltaMagnitude = requestedDelta.magnitude;
         if (!Finite(requestedDeltaMagnitude))
         {

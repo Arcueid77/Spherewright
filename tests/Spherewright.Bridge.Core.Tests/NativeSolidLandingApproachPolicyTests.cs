@@ -39,69 +39,147 @@ public sealed class NativeSolidLandingApproachPolicyTests
         Assert.False(result.NativeFlyEntryReady);
         Assert.True(result.ControlActive);
         Assert.Equal(-4d, result.TargetRadialOutwardSpeedMetersPerSecond);
-        Assert.Equal(20d, result.TargetTangentialSpeedMetersPerSecond);
-        Assert.Equal(84.3d * NativeSolidLandingApproachPolicy.ExistingBrakeFractionPerTick,
-            result.MaximumPaidVelocityChangePerTickMetersPerSecond, 10);
+        Assert.Equal(NativeSolidLandingApproachPolicy.TangentialSpeedTargetMetersPerSecond,
+            result.TargetTangentialSpeedMetersPerSecond);
+        Assert.InRange(result.MaximumPaidVelocityChangePerTickMetersPerSecond, 0d, 7d);
+        Assert.InRange(Math.Sqrt(Math.Pow(result.RequestedPaidRadialDeltaMetersPerSecond, 2)
+            + Math.Pow(result.RequestedPaidTangentialDeltaMetersPerSecond, 2)), 0d, 7d + 1e-9d);
         Assert.True(Math.Sqrt(Math.Pow(result.TargetRadialOutwardSpeedMetersPerSecond, 2)
             + Math.Pow(result.TargetTangentialSpeedMetersPerSecond, 2)) < 75d);
     }
 
     [Fact]
-    public void MultiTickPaidEnvelopeCanEnterStrictNativeFlyGateFromTheObservedNearSurfaceRegime()
+    public void EarlierLowTangentialEntryDoesNotSpendEnergyToAccelerateBeforeNativeOrbitPullReachesTheCap()
     {
-        var altitude = 4_094d;
-        var radialOutward = -50d;
-        var tangent = 691d;
-        var enteredNativeGate = false;
+        var result = NativeSolidLandingApproachPolicy.Evaluate(FactsAt(520d, -52.1d, 5.59910707166772d));
+
+        Assert.True(result.ControlActive);
+        Assert.Equal(0d, result.RequestedPaidTangentialDeltaMetersPerSecond);
+        Assert.NotEqual(0d, result.RequestedPaidRadialDeltaMetersPerSecond);
+        Assert.InRange(Math.Sqrt(result.RequestedPaidRadialDeltaMetersPerSecond
+            * result.RequestedPaidRadialDeltaMetersPerSecond
+            + result.RequestedPaidTangentialDeltaMetersPerSecond
+                * result.RequestedPaidTangentialDeltaMetersPerSecond), 0d, 7d + 1e-9d);
+    }
+
+    [Fact]
+    public void NativeOrbitPullRecreatesOldNearSurfaceSpeedPlateauAndPaidCompensationReachesFlyGate()
+    {
+        var oldAltitude = 31d;
+        var oldRadial = 0.3d;
+        var oldTangent = 84.3d;
+        for (var tick = 0; tick < 7_200; tick++)
+        {
+            ApplyNativeSailTick(ref oldAltitude, ref oldRadial, ref oldTangent);
+            ApplyPreviousSurfaceCorrection(oldAltitude, ref oldRadial, ref oldTangent);
+            oldAltitude = Math.Max(0d, oldAltitude + oldRadial
+                * NativeSolidLandingApproachPolicy.NativeGameTickSeconds);
+        }
+
+        Assert.InRange(oldTangent, 84.2d, 84.5d);
+        Assert.InRange(oldAltitude, 55d, 62d);
+        Assert.False(IsNativeFlyGateReady(oldAltitude, oldRadial, oldTangent));
+
+        var altitude = 31d;
+        var radial = 0.3d;
+        var tangent = 84.3d;
         var gateTick = -1;
         var radialAtGate = double.NaN;
         var tangentAtGate = double.NaN;
+        var largestPaidCorrection = 0d;
 
-        for (var tick = 0; tick < 7_200; tick++)
+        for (var tick = 1; tick <= 7_200; tick++)
         {
-            var speed = Math.Sqrt(radialOutward * radialOutward + tangent * tangent);
-            var facts = Facts();
-            facts.SurfaceAltitudeMeters = altitude;
-            facts.NativeSurfaceRelativeSpeedMetersPerSecond = speed;
-            facts.NativeVerticalSpeedMetersPerSecond = radialOutward;
-            facts.NativeRadialOutwardSpeedMetersPerSecond = radialOutward;
-            facts.NativeTangentialSpeedMetersPerSecond = Math.Abs(tangent);
-
+            ApplyNativeSailTick(ref altitude, ref radial, ref tangent);
+            var facts = FactsAt(altitude, radial, tangent);
             var result = NativeSolidLandingApproachPolicy.Evaluate(facts);
             Assert.Null(result.BlockerCode);
             if (result.NativeFlyEntryReady)
             {
-                enteredNativeGate = true;
                 gateTick = tick;
-                radialAtGate = radialOutward;
+                radialAtGate = radial;
                 tangentAtGate = tangent;
                 break;
             }
 
-            if (result.ControlActive)
-            {
-                var deltaRadial = result.TargetRadialOutwardSpeedMetersPerSecond - radialOutward;
-                var deltaTangent = result.TargetTangentialSpeedMetersPerSecond - tangent;
-                var requestedMagnitude = Math.Sqrt(deltaRadial * deltaRadial + deltaTangent * deltaTangent);
-                var appliedRatio = requestedMagnitude <= 1e-9d
-                    ? 0d
-                    : Math.Min(1d, result.MaximumPaidVelocityChangePerTickMetersPerSecond / requestedMagnitude);
-                // This models only fully paid, bounded Native velocity changes.
-                radialOutward += deltaRadial * appliedRatio;
-                tangent += deltaTangent * appliedRatio;
-            }
-
-            altitude = Math.Max(0d, altitude + radialOutward / 60d);
+            Assert.True(result.ControlActive);
+            var correction = Math.Sqrt(result.RequestedPaidRadialDeltaMetersPerSecond
+                * result.RequestedPaidRadialDeltaMetersPerSecond
+                + result.RequestedPaidTangentialDeltaMetersPerSecond
+                    * result.RequestedPaidTangentialDeltaMetersPerSecond);
+            Assert.InRange(correction, 0d, NativeSolidLandingApproachPolicy.NativeMaximumControlDeltaPerTickMetersPerSecond + 1e-9d);
+            largestPaidCorrection = Math.Max(largestPaidCorrection, correction);
+            // Exercise the paid-proof gate with a synthetic chargeable full-ratio
+            // sample. The Plugin separately calculates the live cost and calls
+            // Native UseSailEnergy; this physics fixture does not invent its coefficients.
+            Assert.True(NativeSolidLandingApproachPolicy.IsPaidStepProved(
+                requestedEnergyJoules: Math.Max(1d, correction),
+                nativePaymentRatio: 1d,
+                paidDeltaMagnitudeMetersPerSecond: correction,
+                maximumPaidDeltaMetersPerSecond: NativeSolidLandingApproachPolicy.NativeMaximumControlDeltaPerTickMetersPerSecond));
+            radial += result.RequestedPaidRadialDeltaMetersPerSecond;
+            tangent += result.RequestedPaidTangentialDeltaMetersPerSecond;
+            altitude = Math.Max(0d, altitude + radial
+                * NativeSolidLandingApproachPolicy.NativeGameTickSeconds);
         }
 
-        Assert.True(enteredNativeGate);
-        Assert.InRange(gateTick, 0, 7_199);
-        Assert.True(altitude < NativeSolidLandingApproachPolicy.FirstFlyEntryAltitudeMeters
-            || Math.Abs(radialAtGate) < NativeSolidLandingApproachPolicy.SecondFlyEntryVerticalSpeedMetersPerSecond);
-        Assert.True(Math.Sqrt(radialAtGate * radialAtGate + tangentAtGate * tangentAtGate)
-            < NativeSolidLandingApproachPolicy.SecondFlyEntrySpeedMetersPerSecond);
-        Assert.InRange(Math.Abs(radialAtGate), 0d, NativeSolidLandingApproachPolicy.FirstFlyEntryVerticalSpeedMetersPerSecond);
-        Assert.InRange(Math.Abs(tangentAtGate), 0d, NativeSolidLandingApproachPolicy.TangentialSpeedTargetMetersPerSecond + 0.01d);
+        Assert.InRange(gateTick, 1, 7_200);
+        Assert.InRange(largestPaidCorrection, 0d,
+            NativeSolidLandingApproachPolicy.NativeMaximumControlDeltaPerTickMetersPerSecond + 1e-9d);
+        Assert.True(IsNativeFlyGateReady(altitude, radialAtGate, tangentAtGate));
+        Assert.InRange(Math.Abs(radialAtGate), 0d,
+            NativeSolidLandingApproachPolicy.FirstFlyEntryVerticalSpeedMetersPerSecond);
+        Assert.InRange(tangentAtGate, 0d,
+            NativeSolidLandingApproachPolicy.TangentialSpeedTargetMetersPerSecond + 5d);
+    }
+
+    [Theory]
+    [InlineData(520d, -52.1d, 5.59910707166772d, 1_500, 2_700d)]
+    [InlineData(218d, -4.1d, 67.3d, 1_200, 2_000d)]
+    [InlineData(1_000d, -4.1d, 67.3d, 2_500, 2_700d)]
+    public void EarlierBoundedApproachEntrypointsReachFlyGateWithinOriginalContactWindow(
+        double startAltitude, double startRadial, double startTangential,
+        int maximumExpectedTicks, double maximumCumulativePaidDelta)
+    {
+        var altitude = startAltitude;
+        var radial = startRadial;
+        var tangent = startTangential;
+        var cumulativePaidDelta = 0d;
+        var gateTick = -1;
+
+        for (var tick = 1; tick <= ContactTimeoutTicks; tick++)
+        {
+            ApplyNativeSailTick(ref altitude, ref radial, ref tangent);
+            var result = NativeSolidLandingApproachPolicy.Evaluate(FactsAt(altitude, radial, tangent));
+            Assert.Null(result.BlockerCode);
+            if (result.NativeFlyEntryReady)
+            {
+                gateTick = tick;
+                break;
+            }
+
+            Assert.True(result.ControlActive);
+            var correction = Math.Sqrt(result.RequestedPaidRadialDeltaMetersPerSecond
+                * result.RequestedPaidRadialDeltaMetersPerSecond
+                + result.RequestedPaidTangentialDeltaMetersPerSecond
+                    * result.RequestedPaidTangentialDeltaMetersPerSecond);
+            Assert.InRange(correction, 0d,
+                NativeSolidLandingApproachPolicy.NativeMaximumControlDeltaPerTickMetersPerSecond + 1e-9d);
+            Assert.True(NativeSolidLandingApproachPolicy.IsPaidStepProved(
+                requestedEnergyJoules: Math.Max(1d, correction),
+                nativePaymentRatio: 1d,
+                paidDeltaMagnitudeMetersPerSecond: correction,
+                maximumPaidDeltaMetersPerSecond: NativeSolidLandingApproachPolicy.NativeMaximumControlDeltaPerTickMetersPerSecond));
+            cumulativePaidDelta += correction;
+            radial += result.RequestedPaidRadialDeltaMetersPerSecond;
+            tangent += result.RequestedPaidTangentialDeltaMetersPerSecond;
+            altitude = Math.Max(0d, altitude + radial
+                * NativeSolidLandingApproachPolicy.NativeGameTickSeconds);
+        }
+
+        Assert.InRange(gateTick, 1, maximumExpectedTicks);
+        Assert.InRange(cumulativePaidDelta, 0d, maximumCumulativePaidDelta);
+        Assert.True(IsNativeFlyGateReady(altitude, radial, tangent));
     }
 
     [Theory]
@@ -134,6 +212,11 @@ public sealed class NativeSolidLandingApproachPolicyTests
         var result = NativeSolidLandingApproachPolicy.Evaluate(unknown);
         Assert.Equal("native_solid_landing_geometry_unproved", result.BlockerCode);
         Assert.False(result.ControlActive);
+
+        var unknownNativeInput = Facts();
+        unknownNativeInput.NativeSailInputAffinity = double.NaN;
+        Assert.Equal("native_solid_landing_native_tick_model_unproved",
+            NativeSolidLandingApproachPolicy.Evaluate(unknownNativeInput).BlockerCode);
     }
 
     [Fact]
@@ -162,7 +245,7 @@ public sealed class NativeSolidLandingApproachPolicyTests
         var highResult = NativeSolidLandingApproachPolicy.Evaluate(high);
         Assert.True(highResult.ControlActive);
         Assert.True(highResult.MaximumPaidVelocityChangePerTickMetersPerSecond <= 7d);
-        Assert.InRange(highResult.MaximumPaidVelocityChangePerTickMetersPerSecond, 0d, 693d * 0.008d + 1e-9d);
+        Assert.InRange(highResult.MaximumPaidVelocityChangePerTickMetersPerSecond, 0d, 7d);
 
         var low = Facts();
         low.SurfaceAltitudeMeters = 40d;
@@ -172,7 +255,7 @@ public sealed class NativeSolidLandingApproachPolicyTests
         low.NativeTangentialSpeedMetersPerSecond = 0d;
         var lowResult = NativeSolidLandingApproachPolicy.Evaluate(low);
         Assert.True(lowResult.ControlActive);
-        Assert.Equal(0.25d, lowResult.MaximumPaidVelocityChangePerTickMetersPerSecond);
+        Assert.Equal(7d, lowResult.MaximumPaidVelocityChangePerTickMetersPerSecond);
     }
 
     [Fact]
@@ -224,6 +307,21 @@ public sealed class NativeSolidLandingApproachPolicyTests
     }
 
     [Fact]
+    public void NativeTickObserverWatchdogAllowsPauseAndOneTickHandoffButFailsWhenRunningObserverIsLost()
+    {
+        Assert.False(NativeSolidLandingReadinessPolicy.IsNativeTickObserverLost(
+            nativePaused: true, nativeTickFresh: false, currentGameTick: 103L, lastControlGameTick: 100L));
+        Assert.False(NativeSolidLandingReadinessPolicy.IsNativeTickObserverLost(
+            nativePaused: false, nativeTickFresh: true, currentGameTick: 103L, lastControlGameTick: 100L));
+        Assert.False(NativeSolidLandingReadinessPolicy.IsNativeTickObserverLost(
+            nativePaused: false, nativeTickFresh: false, currentGameTick: 101L, lastControlGameTick: 100L));
+        Assert.True(NativeSolidLandingReadinessPolicy.IsNativeTickObserverLost(
+            nativePaused: false, nativeTickFresh: false, currentGameTick: 102L, lastControlGameTick: 100L));
+        Assert.False(NativeSolidLandingReadinessPolicy.IsNativeTickObserverLost(
+            nativePaused: false, nativeTickFresh: false, currentGameTick: 99L, lastControlGameTick: 100L));
+    }
+
+    [Fact]
     public void AReadyForeignLocalPlanetIsNotTreatedAsATransientLoad()
     {
         Assert.Equal(NativeSolidLandingReadinessState.ConflictingLocalPlanet,
@@ -253,15 +351,89 @@ public sealed class NativeSolidLandingApproachPolicyTests
         Assert.False(result.NativeFlyEntryReady);
     }
 
-    private static NativeSolidLandingApproachFacts Facts() => new()
+    private static NativeSolidLandingApproachFacts Facts() => FactsAt(31d, 0d, 84.3d);
+
+    private static NativeSolidLandingApproachFacts FactsAt(double altitude, double radial, double tangent)
     {
-        IsOrdinarySolidArrival = true,
-        IsAtDestination = true,
-        ExactNativeLocalPlanetBound = true,
-        SurfaceAltitudeMeters = 31d,
-        NativeSurfaceRelativeSpeedMetersPerSecond = 84.3d,
-        NativeVerticalSpeedMetersPerSecond = 0d,
-        NativeRadialOutwardSpeedMetersPerSecond = 0d,
-        NativeTangentialSpeedMetersPerSecond = 84.3d,
-    };
+        const double radius = 20_000d;
+        const double sampleAltitude = 31d;
+        const double nativeOrbitTarget = 92.73d;
+        var centerDistance = radius + altitude;
+        var sampleCenterDistance = radius + sampleAltitude;
+        var sampleGravityMagnitude = nativeOrbitTarget * nativeOrbitTarget
+            / (sampleCenterDistance * NativeSolidLandingApproachPolicy.NativeOrbitSpeedScale);
+        var gravitationalParameter = sampleGravityMagnitude * sampleCenterDistance * sampleCenterDistance;
+        var gravityMagnitude = gravitationalParameter / (centerDistance * centerDistance);
+        var speed = Math.Sqrt(radial * radial + tangent * tangent);
+        return new NativeSolidLandingApproachFacts
+        {
+            IsOrdinarySolidArrival = true,
+            IsAtDestination = true,
+            ExactNativeLocalPlanetBound = true,
+            SurfaceAltitudeMeters = altitude,
+            NativeCenterDistanceMeters = centerDistance,
+            NativeSurfaceRelativeSpeedMetersPerSecond = speed,
+            NativeVerticalSpeedMetersPerSecond = radial,
+            NativeRadialOutwardSpeedMetersPerSecond = radial,
+            NativeTangentialSpeedMetersPerSecond = Math.Abs(tangent),
+            NativeSailInputAffinity = 0d,
+            NativeGravityMagnitudeMetersPerSecondSquared = gravityMagnitude,
+            NativeRadialGravityMetersPerSecondSquared = -gravityMagnitude,
+        };
+    }
+
+    private static void ApplyNativeSailTick(ref double altitude, ref double radial, ref double tangent)
+    {
+        const double radius = 20_000d;
+        const double sampleAltitude = 31d;
+        const double nativeOrbitTarget = 92.73d;
+        var centerDistance = radius + altitude;
+        var sampleCenterDistance = radius + sampleAltitude;
+        var sampleGravityMagnitude = nativeOrbitTarget * nativeOrbitTarget
+            / (sampleCenterDistance * NativeSolidLandingApproachPolicy.NativeOrbitSpeedScale);
+        var gravitationalParameter = sampleGravityMagnitude * sampleCenterDistance * sampleCenterDistance;
+        var gravityMagnitude = gravitationalParameter / (centerDistance * centerDistance);
+        var factor13 = Clamp01((600d - altitude) / 450d);
+        var factor14 = Clamp01((600d - altitude) / 300d);
+        var blend = factor13 * factor13 * NativeSolidLandingApproachPolicy.NativeOrbitBlendPerTick;
+        var orbitTarget = Math.Sqrt(gravityMagnitude * centerDistance
+            * NativeSolidLandingApproachPolicy.NativeOrbitSpeedScale);
+        var radialAltitudeTarget = altitude > 60d
+            ? (60d - altitude) * 0.01d
+            : (60d - altitude) * 0.5d;
+        radial = radial * (1d - blend) + radialAltitudeTarget * blend
+            - tangent * tangent / centerDistance * NativeSolidLandingApproachPolicy.NativeGameTickSeconds * factor14
+            - gravityMagnitude * NativeSolidLandingApproachPolicy.NativeGameTickSeconds;
+        tangent = tangent * (1d - blend) + orbitTarget * blend;
+    }
+
+    private static void ApplyPreviousSurfaceCorrection(double altitude, ref double radial, ref double tangent)
+    {
+        var targetRadial = -Math.Min(60d, Math.Max(4d, Math.Max(0d, altitude) * 0.1d));
+        var targetTangent = Math.Min(tangent, 20d);
+        var deltaRadial = targetRadial - radial;
+        var deltaTangent = targetTangent - tangent;
+        var magnitude = Math.Sqrt(deltaRadial * deltaRadial + deltaTangent * deltaTangent);
+        var nativeLimit = Math.Min(7d, Math.Max(0.25d,
+            Math.Sqrt(radial * radial + tangent * tangent) * 0.008d));
+        var ratio = magnitude > nativeLimit && magnitude > 1e-9d ? nativeLimit / magnitude : 1d;
+        radial += deltaRadial * ratio;
+        tangent += deltaTangent * ratio;
+    }
+
+    private static bool IsNativeFlyGateReady(double altitude, double radial, double tangent)
+    {
+        var speed = Math.Sqrt(radial * radial + tangent * tangent);
+        return altitude < NativeSolidLandingApproachPolicy.UnconditionalFlyEntryAltitudeMeters
+            || altitude < NativeSolidLandingApproachPolicy.FirstFlyEntryAltitudeMeters
+                && speed < NativeSolidLandingApproachPolicy.FirstFlyEntrySpeedMetersPerSecond
+                && Math.Abs(radial) < NativeSolidLandingApproachPolicy.FirstFlyEntryVerticalSpeedMetersPerSecond
+            || altitude < NativeSolidLandingApproachPolicy.SecondFlyEntryAltitudeMeters
+                && speed < NativeSolidLandingApproachPolicy.SecondFlyEntrySpeedMetersPerSecond
+                && Math.Abs(radial) < NativeSolidLandingApproachPolicy.SecondFlyEntryVerticalSpeedMetersPerSecond;
+    }
+
+    private static double Clamp01(double value) => Math.Max(0d, Math.Min(1d, value));
+
+    private const int ContactTimeoutTicks = 7_200;
 }

@@ -382,6 +382,7 @@ internal sealed class SpherewrightGameplay : IDisposable
             NormalActionCoordinator.VoyagerNativeTickAvailable = true;
             NormalActionCoordinator.VoyagerLastNativeTickObservedAtUtc = DateTimeOffset.UtcNow;
             NormalActionCoordinator.UpdateVoyagerNativeTickOnMainThread();
+            NormalActionCoordinator.UpdateOrdinarySolidLandingNativeTickOnMainThread();
             NormalActionCoordinator.UpdateStructuredConstructionNativeTickOnMainThread();
         }
         catch (Exception exception)

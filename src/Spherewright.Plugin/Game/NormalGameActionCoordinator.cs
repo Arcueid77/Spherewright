@@ -789,10 +789,15 @@ internal sealed partial class NormalGameActionCoordinator
         UpdateStoppedSpaceReturnWatchdog();
         CheckStructuredConstructionWatchdogOnMainThread();
         CheckVoyagerLocalWalkWatchdogOnMainThread();
+        CheckOrdinarySolidLandingNativeTickWatchdogOnMainThread();
         foreach (var action in _actions.ActiveValues.ToArray())
         {
+            if (action.Terminal) continue;
             // Voyager control runs at the audited native tick hook, never at render cadence.
             if (action.Plan.VoyagerBudget is not null || action.Plan.StoppedSpaceHomeReturn is not null || IsStructuredConstruction(action.Plan)) continue;
+            // Native solid-planet Sail landing corrections must run after Player.GameTick,
+            // otherwise DSP's near-planet orbit stabilizer may overwrite the paid step.
+            if (IsOrdinarySolidSailContactAtDestination(action)) continue;
             UpdateActionOnMainThread(action);
         }
         _actions.RefreshTerminals();
