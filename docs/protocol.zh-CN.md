@@ -420,7 +420,7 @@ Foundry 接收目标、速率、可选外部供给和显式配方、建筑选择
 
 逐对象状态：`not_submitted`、`submitting`、`pending_construction`、`completed`、`blocked`、`outcome_unknown`。批次成功暂停不等于全完成。受保护进度最多 4096 计划、64 MiB，创建前刷盘预写，之后持久化精确成本、身份、拓扑。汇总不提供新哈希；精确 build 读取先对账持久化新增完成才暴露。重启恢复回执而非令牌，只继续未提交工作。进行中的普通蓝图可用 `prepare_cancel_blueprint(pauseOnly=true)` 主动暂停，须核对 `plannedBlueprintPause=true`；默认取消也只停未来提交。两者均保留已有工作，待建无人机可继续完成；未知隔离写入。
 
-升级通过 `DoUpgradeObject` 仅支持制造台更高档或 `2011→2012`，绑定分拣器两真实连接、跨度、姿态、新配置和玩家状态。消耗完整新设备、返还旧设备，证明即时货物、增产点、拓扑、时序。制造台重置原生加工进度；基础分拣器按周期比例缩放。`upgradeReadback` 是即时证据，不是吞吐验收。 未知升级在原动作结果中提供首个失败的 `upgradeFailure.stage`，以及最多八组有界字段差异（`field`、`expected`、`actual`）。原动作的派发和写入隔离规则继续适用。 升级核销要求原进程内同帧派发和前后观测，并复核当前实体、货物、拓扑和背包。确证升级时完成原回执，确证未变更时记为 `action_failed`，证据不全时保留写入隔离。
+升级通过 `DoUpgradeObject` 支持制造台更高档、仅在实时 Native ItemProto 证据确认时支持精确的 `2309→2317` 化工厂配对，以及 `2011→2012`。化工厂配对绝不从配方推断：Native 必须证明 `canUpgrade`、双方 `Upgrades` 相同、`IsUpgradeOf`、精确 `GetGradeItem`、目标档位更高、两端均为 assembler prefab 且都报告原生 `Chemical` recipe type，并且目标已解锁。fresh prepare 与 commit 都会重做这些检查；缺少或不匹配的 Native 证据就拒绝该配对。分拣器还要求两端真实连接、跨度、姿态、新配置和玩家状态。消耗完整新设备、返还旧设备，证明即时货物、增产点、拓扑、时序。制造台重置原生加工进度；基础分拣器按周期比例缩放。`upgradeReadback` 是即时证据，不是吞吐验收。未知升级在原动作结果中提供首个失败的 `upgradeFailure.stage`，以及最多八组有界字段差异（`field`、`expected`、`actual`）。原动作的派发和写入隔离规则继续适用。升级核销要求原进程内同帧派发和前后观测，并复核当前实体、货物、拓扑和背包。确证升级时完成原回执，确证未变更时记为 `action_failed`，证据不全时保留写入隔离。
 
 普通移动将 `ordinaryMoveStateHash` 作为 `expectedPlayerStateHash`，升级使用 `upgradePlayerStateHash`。两者绑定动作所需玩家状态，手搓进度和背包变化不改变该绑定。动作绑定仍匹配时，两秒内也可使用最近一次公开观察的原玩家哈希。升级重新检查目标设备库存和退件空间，并串行处理冲突动作。被动漂移、步行预览及原生导航继续使用各自原有绑定。
 

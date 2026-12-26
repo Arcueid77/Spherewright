@@ -296,7 +296,7 @@ Foundry 或蓝图预检返回 `site.power` 时，读取覆盖、分量预算及�
 
 Foundry 材料读取不可执行。机器网格通过不含物流、电力设施和持续供应。显式蓝图组合绑定原 `foundryIntent`、其带物品/方向/对象索引/原生槽的 `boundaryPorts`、精确阶段数、全成本依赖、逐物品流和自由边界。读取 `construction.canPrepare`、全部 blocker、`blueprintSite.power` 中的独立原生电力及额定 `transportBudget`。`transportCapacityVerified` 仍 false，阻塞分配可低于需求。基础 2011/2012 跨度额定不是实测吞吐，堆叠 2013 阻塞此组合。将相同代码、选址、`blueprintSite.assessmentHash`、意图，以及作为 `expectedFoundryPlanHash` 的 `construction.planHash` 用于既有有限 prepare/commit；完整图、成本、电力、运输规则重新检查。恢复只提供 `resumeBuildId` 与新的进度/玩家哈希，不能替换代码、选址或意图，剩余电力不重复计完成对象。
 
-升级仅公布的制造台更高档或普通 2011→2012，需一整台目标设备和返还空间。分拣器两条真实连接必须双向，不能只看缓存目标。原生 STT 不是游戏 tick：`max(10000,inserterSttRaw*span)`；基础理想周期 `max(4,ceil(2*STT/10000))` 是额定，不是实测。制造台进度重置，分拣器比例缩放。保留即时 `upgradeReadback` 和物品 delta，新读取实际结果 ID、产线、电力、流量。不能重放成功建造修调用器断言。
+升级仅公布有 Native 证据的制造台更高档、精确 `2309→2317` 化工厂配对或普通 `2011→2012`。化工厂必须由实时 Native ItemProto 证明 `canUpgrade`、双方 `Upgrades` 相同、`IsUpgradeOf`、精确 `GetGradeItem`、目标档位更高、两端均为 assembler prefab 且都报告原生 `Chemical` recipe type，并且目标已解锁；仅有配方不能证明可升级。fresh prepare 与 commit 会重复校验，Native 证据缺失或不匹配时拒绝。需一整台目标设备和返还空间。分拣器两条真实连接必须双向，不能只看缓存目标。原生 STT 不是游戏 tick：`max(10000,inserterSttRaw*span)`；基础理想周期 `max(4,ceil(2*STT/10000))` 是额定，不是实测。制造台进度重置，分拣器比例缩放。保留即时 `upgradeReadback` 和物品 delta，新读取实际结果 ID、产线、电力、流量。不能重放成功建造修调用器断言。
 
 分拣器时序按档位区分：`inserter` 的 `progressRequired` 是原生 STT，**不是已过游戏 tick**。与同物品目录的 `inserterSttRaw`、`inserterGrade` 对照；支持跨度 1–3 的原生 STT 为 `max(10000, inserterSttRaw * span)`。已验证目录中，普通 2011 基础值 200000、跨度 3 得 600000；高速 2012 基础值 100000、跨度 3 得 300000。不能把高速枚举套普通分拣器，也不能仅以此值诊断停滞。基本单物品档满电理想周期为 `max(4, ceil(2 * STT / 10000))` 游戏 tick（普通跨度 3 为 120），不是实测吞吐。缺料、输出阻塞、电力均可降低实际速率；仍须核对原生终态、材料、精确双向端点、过滤、实际功率和流量。调用器后检在原生成功后失败时，保留原 action 并唯一读回完成对象；**绝不能重放成功建造**来修复断言。
 

@@ -2266,6 +2266,22 @@ public sealed partial class SpherewrightToolsTests
     }
 
     [Fact]
+    public void UpgradeToolsDiscloseExactNativeGatedChemicalPlantPair()
+    {
+        var services = new ServiceCollection();
+        services.AddMcpServer().WithToolsFromAssembly(typeof(SpherewrightTools).Assembly);
+        using var provider = services.BuildServiceProvider();
+        var tools = provider.GetServices<McpServerTool>().Select(t => t.ProtocolTool).ToArray();
+        var prepare = tools.Single(t => t.Name == "spherewright_prepare_upgrade");
+        Assert.Contains("2309→2317", prepare.Description, StringComparison.Ordinal);
+        Assert.Contains("live Native ItemProto evidence", prepare.Description, StringComparison.Ordinal);
+        Assert.Contains("GetGradeItem", prepare.Description, StringComparison.Ordinal);
+        var commit = tools.Single(t => t.Name == "spherewright_commit_upgrade");
+        Assert.Contains("2309→2317", commit.Description, StringComparison.Ordinal);
+        Assert.Contains("Native family", commit.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task FoundryPlan_MapsOptionalBoundedSiteAndRemainsDiscoverableReadOnly()
     {
         var client = new FakeBridgeClient(SuccessResult());
@@ -2365,6 +2381,9 @@ public sealed partial class SpherewrightToolsTests
 
         Assert.Contains(AgentPlaybookResources.OpeningMovementUri, commitNewGame.ProtocolTool.Description, StringComparison.Ordinal);
         Assert.Equal(AgentPlaybookResources.OpeningMovementUri, playbookDescriptor.Uri);
+        var embeddedPlaybook = AgentPlaybookResources.GetOpeningMovementPlaybook().Text;
+        Assert.Contains("2309→2317", embeddedPlaybook, StringComparison.Ordinal);
+        Assert.Contains("Recipe existence alone does not prove the chemical pair", embeddedPlaybook, StringComparison.Ordinal);
     }
 
     [Theory]

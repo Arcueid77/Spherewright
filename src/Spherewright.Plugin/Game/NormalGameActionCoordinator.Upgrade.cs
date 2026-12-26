@@ -78,7 +78,7 @@ internal sealed partial class NormalGameActionCoordinator
         var isAssembler = target.ComponentKind == "assembler";
         if (target.ObjectKind != FactoryObjectKinds.Entity || (!isAssembler && target.ComponentKind != "inserter")
             || source?.prefabDesc is null || destination?.prefabDesc is null)
-            return UpgradeError(BridgeErrorCodes.InvalidRequest, "Only completed ordinary manufacturing assemblers and Mk.I to Mk.II sorters are supported.");
+            return UpgradeError(BridgeErrorCodes.InvalidRequest, "Only completed Native-supported assemblers, the exact chemically compatible 2309→2317 pair when Native confirms it, and Mk.I to Mk.II sorters are supported.");
         var nativeFamily = source.canUpgrade && source.Upgrades is not null && destination.Upgrades is not null
             && source.Upgrades.SequenceEqual(destination.Upgrades) && destination.IsUpgradeOf(source)
             && source.GetGradeItem(destination.Grade)?.ID == destination.ID
@@ -87,6 +87,11 @@ internal sealed partial class NormalGameActionCoordinator
                     && source.prefabDesc.assemblerRecipeType == destination.prefabDesc.assemblerRecipeType
                 : source.prefabDesc.isInserter && destination.prefabDesc.isInserter
                     && source.Grade == 1 && destination.Grade == 2);
+        if (source.ID == 2309 && destination.ID == 2317)
+            nativeFamily &= BuildingUpgradePolicy.HasChemicalPlantNativeTypeEvidence(source.ID, destination.ID,
+                source.prefabDesc.isAssembler, (int)source.prefabDesc.assemblerRecipeType,
+                destination.prefabDesc.isAssembler, (int)destination.prefabDesc.assemblerRecipeType,
+                (int)ERecipeType.Chemical);
         var available = player.Inventory.Where(i => i.ItemId == targetItemId).Sum(i => i.Count)
             + (player.InHandItem?.ItemId == targetItemId ? player.InHandItem.Count : 0);
         var code = BuildingUpgradePolicy.Validate(source.ID, destination.ID, nativeFamily,

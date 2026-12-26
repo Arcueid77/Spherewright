@@ -10,6 +10,11 @@ public sealed class BuildingUpgradePolicyTests
     [Theory]
     [InlineData(2303, 2304, true, 1, 2, true, 1, 1, null)]
     [InlineData(2303, 2305, true, 1, 3, true, 1, 1, null)]
+    [InlineData(2309, 2317, true, 1, 2, true, 1, 1, null)]
+    [InlineData(2309, 2317, false, 1, 2, true, 1, 1, BridgeErrorCodes.InvalidRequest)]
+    [InlineData(2317, 2309, true, 2, 1, true, 1, 1, BridgeErrorCodes.InvalidRequest)]
+    [InlineData(2309, 2304, true, 1, 2, true, 1, 1, BridgeErrorCodes.InvalidRequest)]
+    [InlineData(2303, 2317, true, 1, 2, true, 1, 1, BridgeErrorCodes.InvalidRequest)]
     [InlineData(2303, 2303, true, 1, 1, true, 1, 1, BridgeErrorCodes.InvalidRequest)]
     [InlineData(2304, 2303, true, 2, 1, true, 1, 1, BridgeErrorCodes.InvalidRequest)]
     [InlineData(2303, 2304, false, 1, 2, true, 1, 1, BridgeErrorCodes.InvalidRequest)]
@@ -48,6 +53,62 @@ public sealed class BuildingUpgradePolicyTests
         before.Progress = 100;
         var after = Entity(10, 2304);
         Assert.True(BuildingUpgradePolicy.ProvesPreservation(before, after, 2304));
+    }
+
+    [Fact]
+    public void ChemicalPlantPairIsExactAndUsesAssemblerPreservationChecks()
+    {
+        Assert.True(BuildingUpgradePolicy.SupportsItem(2309));
+        Assert.False(BuildingUpgradePolicy.SupportsItem(2317));
+        Assert.True(BuildingUpgradePolicy.SupportsPair(2309, 2317));
+        Assert.False(BuildingUpgradePolicy.SupportsPair(2317, 2309));
+        Assert.False(BuildingUpgradePolicy.SupportsPair(2309, 2304));
+        var before = Entity(90, 2309);
+        before.Progress = 4200;
+        var after = Entity(91, 2317);
+        Assert.True(BuildingUpgradePolicy.ProvesPreservation(before, after, 2317));
+        after.RecipeId++;
+        Assert.False(BuildingUpgradePolicy.ProvesPreservation(before, after, 2317));
+    }
+
+    [Theory]
+    [InlineData("component")]
+    [InlineData("buffer-count")]
+    [InlineData("buffer-inc")]
+    [InlineData("recipe")]
+    public void ChemicalPlantPairReadbackRejectsUnpreservedAssemblerState(string change)
+    {
+        var before = Entity(90, 2309);
+        before.Progress = 4200;
+        var after = Entity(91, 2317);
+        switch (change)
+        {
+            case "component": after.ComponentKind = "inserter"; break;
+            case "buffer-count": after.Buffers[0].Count++; break;
+            case "buffer-inc": after.Buffers[0].Inc++; break;
+            case "recipe": after.RecipeId++; break;
+        }
+        Assert.False(BuildingUpgradePolicy.ProvesPreservation(before, after, 2317));
+    }
+
+    [Theory]
+    [InlineData(true, 7, true, 7, true)]
+    [InlineData(false, 7, true, 7, false)]
+    [InlineData(true, 7, false, 7, false)]
+    [InlineData(true, 6, true, 7, false)]
+    [InlineData(true, 7, true, 6, false)]
+    public void ChemicalPlantPairRequiresBothNativeChemicalAssemblerDescriptors(bool sourceAssembler,
+        int sourceRecipeType, bool targetAssembler, int targetRecipeType, bool expected) =>
+        Assert.Equal(expected, BuildingUpgradePolicy.HasChemicalPlantNativeTypeEvidence(2309, 2317,
+            sourceAssembler, sourceRecipeType, targetAssembler, targetRecipeType, chemicalRecipeType: 7));
+
+    [Fact]
+    public void ChemicalNativeDescriptorGateDoesNotOpenOtherPairs()
+    {
+        Assert.False(BuildingUpgradePolicy.HasChemicalPlantNativeTypeEvidence(2303, 2317,
+            true, 7, true, 7, chemicalRecipeType: 7));
+        Assert.False(BuildingUpgradePolicy.HasChemicalPlantNativeTypeEvidence(2317, 2309,
+            true, 7, true, 7, chemicalRecipeType: 7));
     }
 
     [Theory]

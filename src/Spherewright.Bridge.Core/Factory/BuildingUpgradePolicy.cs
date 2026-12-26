@@ -8,12 +8,22 @@ namespace Spherewright.Bridge.Core.Factory;
 /// <summary>Fail-closed first native upgrade slice; this is not a generic proto replacement.</summary>
 public static class BuildingUpgradePolicy
 {
-    public static bool SupportsItem(int itemId) => IsAssembler(itemId) || itemId == 2011 || itemId == 2012;
+    public static bool SupportsItem(int itemId) => IsAssembler(itemId) || itemId == 2309
+        || itemId == 2011 || itemId == 2012;
 
     public static bool IsAssembler(int itemId) => itemId == 2303 || itemId == 2304 || itemId == 2305;
 
     public static bool SupportsPair(int source, int target) =>
-        (IsAssembler(source) && IsAssembler(target)) || (source == 2011 && target == 2012);
+        (IsAssembler(source) && IsAssembler(target)) || (source == 2309 && target == 2317)
+        || (source == 2011 && target == 2012);
+
+    private static bool IsUpgradeAssemblerItem(int itemId) => IsAssembler(itemId) || itemId is 2309 or 2317;
+
+    public static bool HasChemicalPlantNativeTypeEvidence(int sourceItemId, int targetItemId,
+        bool sourceIsAssembler, int sourceRecipeType, bool targetIsAssembler, int targetRecipeType,
+        int chemicalRecipeType) => sourceItemId == 2309 && targetItemId == 2317
+        && sourceIsAssembler && targetIsAssembler
+        && sourceRecipeType == chemicalRecipeType && targetRecipeType == chemicalRecipeType;
 
     public static string? Validate(int sourceItemId, int targetItemId, bool nativeSameFamily,
         int sourceGrade, int targetGrade, bool unlocked, int availableCount, int emptyPackageSlots)
@@ -90,7 +100,7 @@ public static class BuildingUpgradePolicy
         check.Equal("itemId", targetItemId, after.ItemId);
         if (requireUpgrade) check.Equal("supportedPair", true, SupportsPair(before.ItemId, targetItemId));
         else check.Equal("objectId", before.ObjectId, after.ObjectId);
-        var kind = IsAssembler(before.ItemId) ? "assembler" : "inserter";
+        var kind = IsUpgradeAssemblerItem(before.ItemId) ? "assembler" : "inserter";
         check.Equal("sourceComponentKind", kind, before.ComponentKind);
         check.Equal("resultComponentKind", kind, after.ComponentKind);
         check.Equal("recipeId", before.RecipeId, after.RecipeId);
