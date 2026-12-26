@@ -10,7 +10,7 @@ Plugin、MCP、Contracts 和 Bridge.Core 构成一个版本强耦合的 monorepo
 
 | 项目 | 当前状态 |
 | --- | --- |
-| 最新正式版本 | [`v0.6.2`](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)，适用 DSP `0.10.35.29151` 与 BepInEx `5.4.17.0` |
+| 维护版本 | [v0.6.3](docs/release-notes/v0.6.3.zh-CN.md)，适用 DSP `0.10.35.29151` 与 BepInEx `5.4.17.0` |
 | 0.6 Ascension开发 | 源码已补充有界戴森拓扑/进度及射线接收器实际电力观察，见[原生研究](docs/research/game-api-dyson-state.zh-CN.md) |
 | Voyager 基线 | 原三项条款已在各自源码范围内验收，同源交审双包保留于 Lab |
 | 首帆/首枚运载火箭扩展 | 2026-11-06 记录有界实机验收：外星当地制造、4 帆真实入云、1 枚火箭抵达并增加 1 个原生结构点、辅料送达及普通保存/冷恢复续接 |
@@ -18,7 +18,7 @@ Plugin、MCP、Contracts 和 Bridge.Core 构成一个版本强耦合的 monorepo
 | 叠放实现源码 | `19cd5eb505ffd30f4832f3bfbf0ced9ddad4a889`，9模型/19有向组合、分层仓储筛选及真实合堆。其两种实现包布局分别通过冷恢复，47成员和完整背包保持 |
 | 0.5 发布 | GitHub标签及6个附件已正式发布，回下载字节核对通过。发布源码在已实测实现上仅增加8份Markdown变更。2026-11-11的Thunderstore公开页已列出0.5.0 |
 
-[v0.6.2 发行页](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)提供手动 ZIP、Thunderstore 布局 ZIP、校验和及源码清单。直接安装请使用手动包。 [维护版说明](docs/release-notes/v0.6.2.zh-CN.md)。[Thunderstore页面](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
+从 [GitHub Releases](https://github.com/Arcueid77/Spherewright/releases) 选择 v0.6.3 手动包或 Thunderstore 布局包，并核对 SHA-256。升级时同时更换 Plugin 和 MCP。[安装与升级](docs/release-installation.zh-CN.md) · [更新说明](docs/release-notes/v0.6.3.zh-CN.md) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
 
 未验证的新版 DSP 需要在 Agent 对话中单独批准本次检测到的精确版本，可随时撤销。请使用独立的游戏目录和存档目录，只用新档或副本。
 

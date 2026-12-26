@@ -4,7 +4,7 @@
 
 ## Choose a version and layout
 
-For Windows x64 on DSP `0.10.35.29151` and BepInEx `5.4.17.0`, get the matching manual ZIP, Thunderstore-layout ZIP and checksums from the [v0.6.2 release](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2). See the [maintenance notes](release-notes/v0.6.2.md) for the source and qualification scope.
+v0.6.3 targets Windows x64, DSP `0.10.35.29151` and BepInEx `5.4.17.0`. Choose the manual or Thunderstore ZIP from [Releases](https://github.com/Arcueid77/Spherewright/releases) and verify the matching SHA-256. See the [release notes](release-notes/v0.6.3.md).
 
 Choose a version from the [official Releases](https://github.com/Arcueid77/Spherewright/releases) or a reviewed local archive. The package manifest identifies that build's version, source commit and payload hashes; use the matching checksum record. Historical production-acceptance source `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` and its original ZIP hashes are recorded in [validation](validation/v0.4.0.md). The separate 2026-10-17 package-callability source is `e018b7f45c70f5fe029418cad987af794b5cb9bf`; those historical packages retain their own source identity.
 
@@ -24,6 +24,12 @@ Two layouts provide the same gameplay/MCP capabilities:
 | `Spherewright-<version>-thunderstore.zip` | standard Thunderstore layout, identifier `Arcueid_77-Spherewright` | single-file executable alongside the Plugin |
 
 End users need no source checkout or .NET SDK. Keep Plugin, MCP and shared assemblies from one build. Exit DSP and stop the connected MCP process before installation; never overwrite loaded DLLs.
+
+## Upgrading from 0.6.2
+
+1. Save normally and exit DSP. Stop the old MCP server. Back up the saves, BepInEx configuration and protected runtime directory including the journal. Keep credentials out of the package.
+2. For manual installs, extract all of `Spherewright-0.6.3-win-x64.zip`, run its `install.ps1` against the same game directory and point the Agent to the returned MCP executable. With a mod manager, update both components in the same profile and avoid duplicate Plugin copies.
+3. Start DSP. Check that BepInEx loads Spherewright 0.6.3, MCP initializes as `0.6.3.0` and `spherewright_get_status` reports the expected connection and game build. Existing configuration, saves and MCP calls need no conversion. Upgrading Spherewright never migrates a game save automatically.
 
 ## Manual package
 
@@ -67,7 +73,7 @@ This feature requires a build with the `ApprovedTrialGameVersion` setting. Use m
 
 Compatibility remains unverified. `AllowWrites` and `AllowUserSaveImport` keep their existing values.
 
-Trial approval grants no migration. An incompatible dependency or unrecognized save layout can still prevent operation. A trial Save uses a fresh native file. Replacing a verified owned primary or returning to the menu with a verified LastExit retains the previous file as a unique `.trial-*.bak` sibling. Rejected staged files may remain as `.unverified`. Keep enough space for these copies. DSP's own automatic saves and manual exits remain under game control.
+Trial approval grants no general migration. The only researched trial migration is the exact expired-primary `0.10.35.29151→0.10.35.29659` path; it needs a separate fresh `reauthorize_expired_primary` prepare and a later explicit confirmation for its disclosed digest. Do not infer this confirmation from the Native trial prompt. An incompatible dependency or unrecognized save layout can still prevent operation. A trial Save uses a fresh native file. Replacing a verified owned primary or returning to the menu with a verified LastExit retains the previous file as a unique `.trial-*.bak` sibling. Rejected staged files may remain as `.unverified`. Keep enough space for these copies. DSP's own automatic saves and manual exits remain under game control. See the [exact-pair research](research/game-api-version-0.10.35.29659.md).
 
 ## Begin a session
 

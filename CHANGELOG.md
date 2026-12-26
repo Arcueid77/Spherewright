@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.6.3 — Maintenance
+
+- Allow one-way migration of an expired owned primary from 29151 to 29659 with separate trial and migration confirmations. Verify the first backup and preserve proven completed blueprint and flight records.
+- Add an optional 1800-tick local navigation limit while retaining the 3600-tick default. Strengthen navigation release and vein burial checks.
+- Index input sorters by destination to avoid repeated scans during factory diagnostics. [Release notes](docs/release-notes/v0.6.3.md)
+
 ## 0.6.2 — Maintenance
 
 - Approve or revoke an unverified DSP trial for one exact version through the Agent. Keep separate save directories and use new worlds or copies.

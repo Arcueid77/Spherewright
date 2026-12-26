@@ -4,7 +4,7 @@
 
 ## 选择版本与包布局
 
-Windows x64 上使用 DSP `0.10.35.29151` 和 BepInEx `5.4.17.0` 时，可从 [v0.6.2 发行页](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)取得相同版本的手动包、Thunderstore 布局包和校验和。验证范围见[维护版说明](release-notes/v0.6.2.zh-CN.md)。
+v0.6.3 适用于 Windows x64、DSP `0.10.35.29151` 和 BepInEx `5.4.17.0`。从[发行页](https://github.com/Arcueid77/Spherewright/releases)选择手动包或 Thunderstore 布局包，核对相应的 SHA-256。参阅[更新说明](release-notes/v0.6.3.zh-CN.md)。
 
 从[官方发行](https://github.com/Arcueid77/Spherewright/releases)或已审核本地包选择版本。包清单记录该构建的版本、源码提交与 payload hash，并应使用配套校验和记录。历史生产验收源码 `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` 及其原 ZIP hash 见[验收](validation/v0.4.0.zh-CN.md)。另行记录的 2026-10-17 包调用验收源码为 `e018b7f45c70f5fe029418cad987af794b5cb9bf`；这些历史包保留各自源码身份。
 
@@ -24,6 +24,12 @@ Windows x64 上使用 DSP `0.10.35.29151` 和 BepInEx `5.4.17.0` 时，可从 [v
 | `Spherewright-<version>-thunderstore.zip` | 标准 Thunderstore 布局，标识为 `Arcueid_77-Spherewright` | 单文件程序，与 Plugin 一起安装 |
 
 用户不需要源码或 .NET SDK。Plugin、MCP 与共享程序集必须来自同一构建。安装前退出 DSP 并停止相连 MCP 进程，禁止覆盖已加载 DLL。
+
+## 从 0.6.2 升级
+
+1. 正常保存并退出 DSP，停止旧 MCP。备份存档目录、BepInEx 配置、受保护的运行目录和日志。不要把凭据放进安装包。
+2. 手动安装请完整解压 `Spherewright-0.6.3-win-x64.zip`，对原游戏目录运行包内的 `install.ps1`，把 Agent 指向安装结果中的新 MCP 路径。使用模组管理器时，在原配置中一起更新 Plugin 和 MCP，避免重复加载。
+3. 启动游戏，确认 BepInEx 加载 Spherewright 0.6.3，MCP 初始化返回 `0.6.3.0`，再调用 `spherewright_get_status` 核对连接和游戏版本。原有配置、存档和 MCP 调用无需改写。升级插件不会自动迁移游戏存档。
 
 ## 手动包
 
@@ -67,7 +73,7 @@ BepInEx/plugins/Arcueid_77-Spherewright/Spherewright.Mcp.exe
 
 批准后兼容性仍未验证。`AllowWrites` 和 `AllowUserSaveImport` 保持原值。
 
-批准试跑不授权跨版本迁移。依赖接口不兼容或存档格式无法识别时，相关操作仍可能被拦截。试跑时先由游戏写入新文件。替换已核验的自有主存档或返回主菜单前，会将已核验的原主存档或 LastExit 保留为同目录下唯一的 `.trial-*.bak` 备份。校验失败的临时文件可能保留为 `.unverified`。请给这些副本留足磁盘空间。DSP 自行触发的自动保存和玩家手动退出仍由游戏控制。
+批准试跑不授权一般的跨版本迁移。唯一已研究的试跑迁移是精确过期主档 `0.10.35.29151→0.10.35.29659`；它还需要单独的 fresh `reauthorize_expired_primary` prepare，以及之后对披露 digest 的明确确认。不得从 Native 试跑提示推断此确认。依赖接口不兼容或存档格式无法识别时，相关操作仍可能被拦截。试跑时先由游戏写入新文件。替换已核验的自有主存档或返回主菜单前，会将已核验的原主存档或 LastExit 保留为同目录下唯一的 `.trial-*.bak` 备份。校验失败的临时文件可能保留为 `.unverified`。请给这些副本留足磁盘空间。DSP 自行触发的自动保存和玩家手动退出仍由游戏控制。详见[精确版本对研究](research/game-api-version-0.10.35.29659.zh-CN.md)。
 
 ## 开始会话
 

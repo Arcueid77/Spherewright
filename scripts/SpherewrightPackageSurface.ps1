@@ -20,6 +20,30 @@ function Assert-SpherewrightNoCodeViewRecord {
     }
 }
 
+# Verify the PE resources for both apphosts as well as the managed libraries.
+# The SDK stamps the commit into ProductVersion / AssemblyInformationalVersion.
+function Assert-SpherewrightReleaseVersions {
+    param(
+        [Parameter(Mandatory)][string[]]$Paths,
+        [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$')][string]$Version,
+        [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Commit
+    )
+    $numeric = ($Version -split '-', 2)[0] + '.0'
+    foreach ($path in $Paths) {
+        $file = [IO.Path]::GetFullPath($path)
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
+        if ($info.ProductVersion -cne "$Version+$Commit" -or $info.FileVersion -cne $numeric) {
+            throw "Product version or source mismatch in $([IO.Path]::GetFileName($file))."
+        }
+        if ([IO.Path]::GetExtension($file) -ieq '.dll') {
+            $assembly = [Reflection.AssemblyName]::GetAssemblyName($file)
+            if ($assembly.Version.ToString() -cne $numeric -or $assembly.Name -cne [IO.Path]::GetFileNameWithoutExtension($file)) {
+                throw "Assembly identity mismatch in $([IO.Path]::GetFileName($file))."
+            }
+        }
+    }
+}
+
 # Protocol-only checks. No Bridge request or gameplay action is sent by this policy.
 function Assert-SpherewrightPackageSurface {
     param(
@@ -363,6 +387,21 @@ function Assert-SpherewrightPackageSurface {
             if ($ResourcePlaybook.IndexOf($rule,[StringComparison]::Ordinal) -lt 0) {
                 throw "The Ascension playbook lacks $rule."
             }
+        }
+    }
+    if ($Version.Major -eq 0 -and $Version.Minor -eq 6 -and $Version.Build -eq 3) {
+        if ($Tools.Count -ne 77 -or $Resources.Count -ne 1 -or
+            $toolNames -cnotcontains 'spherewright_decide_game_version_trial') {
+            throw 'The 0.6.3 release requires 77 tools including trial consent and one playbook.'
+        }
+        $move = @($Tools | Where-Object name -CEQ 'spherewright_prepare_move')
+        if ($move.Count -ne 1) { throw 'The move tool is missing.' }
+        $schema = $move[0].inputSchema
+        $types = @($schema.properties.nativeNavigationMaximumGameTicks.type)
+        if ($types -cnotcontains 'integer' -or @($types | Where-Object { $_ -cnotin 'integer','null' }).Count -gt 0 -or
+            $schema.required -ccontains 'nativeNavigationMaximumGameTicks' -or
+            !$ResourcePlaybook.Contains('nativeNavigationMaximumGameTicks')) {
+            throw 'Missing or incompatible optional native navigation limit.'
         }
     }
     if ($Version.Major -eq 0 -and $Version.Minor -eq 4) {

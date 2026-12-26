@@ -92,6 +92,10 @@ try {
     Assert-SpherewrightNoCodeViewRecord -AssemblyPaths $productAssemblies
 
     $executable = Join-Path $packageRoot 'mcp\Spherewright.Mcp.exe'
+    $mcpAssemblies = @('Spherewright.Mcp.dll', 'Spherewright.Contracts.dll', 'Spherewright.Bridge.Core.dll') |
+        ForEach-Object { Join-Path $packageRoot ('mcp/' + $_) }
+    Assert-SpherewrightNoCodeViewRecord -AssemblyPaths $mcpAssemblies
+    Assert-SpherewrightReleaseVersions -Paths ($productAssemblies + $mcpAssemblies + $executable) -Version $manifest.version -Commit $manifest.sourceCommit
     $packagedPlaybookPath = Join-Path $packageRoot 'AGENT-PLAYBOOK.md'
     if (-not (Test-Path -LiteralPath $packagedPlaybookPath -PathType Leaf)) {
         throw 'The packaged Agent playbook is missing.'

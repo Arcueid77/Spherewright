@@ -10,7 +10,7 @@ Spherewright connects an external Agent to **Dyson Sphere Program** through MCP.
 
 Supported native version is DSP `0.10.35.29151` with BepInEx `5.4.17`. The exact source commit and every payload hash are recorded in `spherewright-manifest.json`. Install the Plugin and MCP from one build.
 
-A newer, unverified DSP version requires explicit approval in the Agent conversation for that exact build. Use an isolated game and save directory with a new world or copies. You can revoke approval at any time.
+A newer, unverified DSP version requires explicit approval in the Agent conversation for that exact build. Use an isolated game and save directory with a new world or copies. You can revoke approval at any time. Moving an expired owned primary from 29151 to the 29659 trial also requires a separate confirmation for the prepared save.
 
 - Observe production, power, logistics, research and exploration-visible star systems. Plan finite routes and factories with explicit materials, energy and return reserves.
 - Perform bounded ordinary interstellar travel, Native warper supply, local construction, station configuration and logistics observation through fresh prepare/commit actions.
@@ -21,7 +21,7 @@ A newer, unverified DSP version requires explicit approval in the Agent conversa
 - Diagnose stalled walking and request bounded tokenless short-route geometry previews. Execute each segment through a separate fresh ordinary move.
 - Resume the exact owned world with durable Journal continuity, original-action reconciliation and progress protection.
 
-The 0.6 interface exposes 76 tools and one Markdown playbook resource. In one owned save, normal production and launches completed a 150-structure / 224-cell shell; its topology and daylight receiver output were checked again after cold recovery. The [scoped live record](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md) identifies the tested runtime, sampling intervals and remaining limitations. Package, installed-runtime and gameplay evidence retain their own source scopes.
+The {{VERSION}} interface exposes 77 tools and one Markdown playbook resource. In one owned save, normal production and launches completed a 150-structure / 224-cell shell; its topology and daylight receiver output were checked again after cold recovery. The [scoped live record](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md) identifies the tested runtime, sampling intervals and remaining limitations. Package, installed-runtime and gameplay evidence retain their own source scopes.
 
 Supported gameplay is single-player peaceful mode. Local acceptance used an owned non-sandbox1× world. Dark Fog/combat, multiplayer/Nebula, another computer, a separate Mod Manager/r2modman profile and installation transaction-crash restoration remain outside the verified scope.
 
@@ -37,7 +37,7 @@ A new owned world uses the normal peaceful, non-sandbox1× flow. Importing a pla
 
 Every write requires its fresh applicable Native plan. Keep the original accepted action ID and reconcile its terminal result before issuing dependent work. Materials, research, power, drones, game time and return reserves remain ordinary gameplay constraints. Historical failures and unknowns retain their original receipts.
 
-[Installation](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-installation.md) · [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md) · [Releases](https://github.com/Arcueid77/Spherewright/releases) · [Source and issues](https://github.com/Arcueid77/Spherewright). MIT licensed.
+[Installation](https://github.com/Arcueid77/Spherewright/blob/v0.6.3/docs/release-installation.md) · [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.3/docs/release-notes/v0.6.3.md) · [Releases](https://github.com/Arcueid77/Spherewright/releases) · [Source and issues](https://github.com/Arcueid77/Spherewright). MIT licensed.
 
 ## 中文
 
@@ -47,7 +47,7 @@ Spherewright 通过 MCP 将外部 Agent 接入**《戴森球计划》**。此 Wi
 
 支持 DSP `0.10.35.29151` 和 BepInEx `5.4.17`。准确源码提交及各程序文件校验值记录在 `spherewright-manifest.json`，Plugin 与 MCP 须来自同一构建。
 
-未验证的新版 DSP 需要在 Agent 对话中单独批准本次检测到的精确版本，可随时撤销。请使用独立的游戏目录和存档目录，只用新档或副本。
+未验证的新版 DSP 需要在 Agent 对话中单独批准本次检测到的精确版本，可随时撤销。请使用独立的游戏目录和存档目录，只用新档或副本。把过期自有主档从 29151 迁移到试跑版 29659 还需单独核对并确认本次迁移。
 
 - 观察生产、供电、物流、科研及原生探索可见恒星，按明确物料、能源及返航储备规划有限航线和工厂。
 - 通过新鲜 prepare/commit 执行有限正常跨星航行、原生翘曲器补给、当地施工、物流站配置及运输观察。
@@ -58,7 +58,7 @@ Spherewright 通过 MCP 将外部 Agent 接入**《戴森球计划》**。此 Wi
 - 诊断行走卡住，获取有界、无令牌的短路线几何预览，每段通过独立新鲜普通移动执行。
 - 以持久 Journal、原动作核销及进度保护恢复准确 owned 世界。
 
-0.6 接口提供 76 个工具和 1 份 Markdown 指南资源。在一个自有存档中，正常生产和发射完成了 150 结构点、224 壳面单元，并在冷恢复后复核了拓扑及日照下接收功率。[实机记录](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md)列明实际运行版本、采样区间及剩余限制；包体、实装和玩法证据分别适用于各自源码范围。
+{{VERSION}} 接口提供 77 个工具和 1 份 Markdown 指南资源。在一个自有存档中，正常生产和发射完成了 150 结构点、224 壳面单元，并在冷恢复后复核了拓扑及日照下接收功率。[实机记录](https://github.com/Arcueid77/Spherewright-Lab/blob/47580368d44f0d033072be5911bc366009c7c000/scenarios/v0.6-ascension/acceptance-2026-11-20.md)列明实际运行版本、采样区间及剩余限制；包体、实装和玩法证据分别适用于各自源码范围。
 
 支持单人和平模式，本机验收使用 owned、非沙盒1×世界。黑雾战斗、多人/Nebula、另一台计算机、独立 Mod Manager/r2modman profile 和安装事务崩溃恢复仍在已验证范围之外。
 
@@ -74,4 +74,4 @@ Spherewright 通过 MCP 将外部 Agent 接入**《戴森球计划》**。此 Wi
 
 每笔写入使用新鲜、适用的原生方案。保留原接受动作 ID，先核销其终态，再执行依赖步骤。物料、科研、电力、无人机、游戏时间及返航储备均沿正常玩法约束。历史失败和 unknown 保留原回执。
 
-[安装](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-installation.zh-CN.md) · [发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.zh-CN.md) · [发行下载](https://github.com/Arcueid77/Spherewright/releases) · [源码与反馈](https://github.com/Arcueid77/Spherewright)。MIT 许可。
+[安装](https://github.com/Arcueid77/Spherewright/blob/v0.6.3/docs/release-installation.zh-CN.md) · [发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.3/docs/release-notes/v0.6.3.zh-CN.md) · [发行下载](https://github.com/Arcueid77/Spherewright/releases) · [源码与反馈](https://github.com/Arcueid77/Spherewright)。MIT 许可。

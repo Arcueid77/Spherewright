@@ -159,6 +159,9 @@ try {
     $productAssemblies = @('Spherewright.Plugin.dll', 'Spherewright.Contracts.dll', 'Spherewright.Bridge.Core.dll') |
         ForEach-Object { Join-Path $smokeRoot ('plugins/' + $_) }
     Assert-SpherewrightNoCodeViewRecord -AssemblyPaths $productAssemblies
+    if ($sourceManifest.productVersion -cne $ExpectedVersion) { throw 'Thunderstore product version mismatch.' }
+    $appHost = Join-Path $smokeRoot 'plugins/Spherewright.Mcp.exe'
+    Assert-SpherewrightReleaseVersions -Paths ($productAssemblies + $appHost) -Version $ExpectedVersion -Commit $sourceManifest.sourceCommit
 
     $blockedNames = @('Assembly-CSharp.dll', 'UnityEngine.dll', '0Harmony.dll', 'BepInEx.dll', 'BepInEx.Core.dll')
     $blockedPayload = @(

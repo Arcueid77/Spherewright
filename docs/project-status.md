@@ -2,6 +2,8 @@
 
 [English](project-status.md) · [简体中文](project-status.zh-CN.md)
 
+**0.6.3 maintenance.** This branch retains 77 MCP tools and one playbook resource. DSP 29151 remains the supported target. Trial admission for 29659 and migration of an expired owned primary require separate confirmation. See [changes](release-notes/v0.6.3.md) and [installation and upgrades](release-installation.md). The entries below describe their respective builds.
+
 **Proportionate remote-work timing.** Finite local action wall patience now accommodates naturally slow game ticks without extending the original work-tick limit or consuming the protected return/cleanup wall reserve. Tests cover slow progress, the unchanged tick boundary and return-time clamp. This source change is not live acceptance.
 
 **Ascension design binding correction.** Fractional node coordinates now bind their exact single-precision bits rather than runtime-specific float display text. A classic Windows/.NET serialized-plan regression and the current-runtime echo verify the same binding while retaining exact request, cost and Native checks. This is source validation; coherent installation and live verification remain separate.
