@@ -33,6 +33,7 @@ internal sealed partial class GameSessionTracker : IDisposable
     private OwnedWorldResumeTicket? _pendingJournalResumeTicket;
     private OwnedSaveRecoveryLease? _resumeSourceLease;
     private OwnedSaveRecoveryLease? _resumePrimaryLease;
+    private TrialSaveMigrationBinding? _trialPrimaryMigrationBinding;
     private IDisposable? _reauthorizationJournalLease;
     private DateTimeOffset _resumeSourceLeaseAcquiredAtUtc;
     private string? _resumeAdoptionError;
@@ -77,6 +78,10 @@ internal sealed partial class GameSessionTracker : IDisposable
     // Original consumed planned-restart watermark, not the later automatic resave.
     // Null for new/imported/manual worlds, legacy tickets and checkpoint/quarantine reloads.
     public long? ConfirmedPlannedResumeMinimumGameTick { get; private set; }
+
+    internal TrialSaveMigrationBinding? TrialPrimaryMigrationBinding =>
+        _trialPrimaryMigrationBinding?.MatchesSession(_sessionId, _gameVersion, _ownedSaveName) == true
+            ? _trialPrimaryMigrationBinding : null;
 
     public string WriteHealth => _writeHealth;
 
@@ -208,6 +213,7 @@ internal sealed partial class GameSessionTracker : IDisposable
                 _currentFlightCheckpointId = null;
                 _currentSessionLoadedFromFlightCheckpoint = false;
                 _pendingJournalResumeTicket = null;
+                _trialPrimaryMigrationBinding = null;
                 CurrentOwnedSessionStartedAsNewGame = false;
             }
 
@@ -390,6 +396,18 @@ internal sealed partial class GameSessionTracker : IDisposable
         {
             ConfirmSavedWorldOpenJournal(ticket, checkpoint);
             return;
+        }
+        if (OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(ticket.GameVersion, _gameVersion)
+            && _resumeSourceLease is { } migrationSource
+            && migrationSource.Prefix.GameVersion == ticket.GameVersion
+            && migrationSource.Prefix.GameTick == ticket.MinimumGameTick
+            && migrationSource.Prefix.MatchesExpectedIdentity
+            && !string.IsNullOrWhiteSpace(_ownedSaveName)
+            && !string.IsNullOrWhiteSpace(_sessionId))
+        {
+            _trialPrimaryMigrationBinding = new TrialSaveMigrationBinding(
+                ticket.GameVersion, _gameVersion, migrationSource.Fingerprint,
+                migrationSource.Prefix.GameTick, _ownedSaveName!, _sessionId!);
         }
         _resumeTickets.Consume(ticket.ResumeToken);
         ConfirmedPlannedResumeMinimumGameTick = _pendingRemoteResumeEvidence is null && string.IsNullOrWhiteSpace(ticket.QuarantineActionId)

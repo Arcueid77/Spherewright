@@ -71,8 +71,30 @@ public sealed class NativeSurfaceNavigationPolicyTests
         => Assert.Equal(expected, NativeSurfaceNavigationPolicy.CanFund(100, 50, 200, 1000, core, loaded, floor));
 
     [Theory]
+    [InlineData(3600, 3600000, true)]
+    [InlineData(1800, 1800000, true)]
+    [InlineData(1800, 1799999, false)]
+    [InlineData(3600, 3599999, false)]
+    public void EachSupportedWindowRequiresItsEntireEnergyBudget(long maximumTicks, double loaded, bool expected)
+        => Assert.Equal(expected, NativeSurfaceNavigationPolicy.CanFund(100, 50, 200, 1000, 2000, loaded, 0, maximumTicks));
+
+    [Fact]
+    public void ShortWindowKeepsTheFullLandingReserveAndCapsWorkAtNineHundredTicks()
+    {
+        Assert.Equal(900, NativeSurfaceNavigationPolicy.MaximumWorkGameTicks(1800));
+        Assert.Equal(2700, NativeSurfaceNavigationPolicy.MaximumWorkGameTicks(3600));
+        Assert.Null(NativeSurfaceNavigationPolicy.MaximumWorkGameTicks(1801));
+
+        var atCap = Arrived();
+        atCap.NativeGameTicks = 1800;
+        Assert.True(NativeSurfaceNavigationPolicy.HasArrived(atCap, 4, 1800));
+        atCap.NativeGameTicks = 1801;
+        Assert.False(NativeSurfaceNavigationPolicy.HasArrived(atCap, 4, 1800));
+    }
+
+    [Theory]
     [InlineData("drift")][InlineData("preview")][InlineData("points")][InlineData("hash")]
-    [InlineData("tolerance")]
+    [InlineData("tolerance")][InlineData("window_preview")][InlineData("window_drift")]
     public void MixedModesCannotAcquireANavigationToken(string fault)
     {
         var request = Request();
@@ -81,7 +103,42 @@ public sealed class NativeSurfaceNavigationPolicyTests
         if (fault == "points") request.WalkingPreviewPoints = new();
         if (fault == "hash") request.ExpectedWalkingGeometryHash = "synthetic";
         if (fault == "tolerance") request.ArrivalTolerance = 1.5f;
+        if (fault == "window_preview") { request.NativeNavigationMaximumGameTicks = 1800; request.PreviewWalkingRoute = true; }
+        if (fault == "window_drift") { request.NativeNavigationMaximumGameTicks = 1800; request.AllowPassiveDrift = true; }
         Assert.NotNull(NativeSurfaceNavigationPolicy.ValidateRequest(request));
+    }
+
+    [Theory]
+    [InlineData(1800, true)] [InlineData(3600, true)]
+    [InlineData(0, false)] [InlineData(900, false)] [InlineData(1801, false)] [InlineData(7200, false)]
+    public void OnlyExplicitSupportedNativeWindowsAreAccepted(long maximumTicks, bool expected)
+    {
+        var request = Request();
+        request.NativeNavigationMaximumGameTicks = maximumTicks;
+        Assert.Equal(expected, NativeSurfaceNavigationPolicy.ValidateRequest(request) is null);
+        Assert.Equal(maximumTicks, NativeSurfaceNavigationPolicy.ResolveMaximumGameTicks(request));
+    }
+
+    [Fact]
+    public void OmittedWindowRetainsTheOriginalThreeThousandSixHundredTickDefault()
+    {
+        var request = Request();
+        Assert.Null(request.NativeNavigationMaximumGameTicks);
+        Assert.Equal(3600, NativeSurfaceNavigationPolicy.ResolveMaximumGameTicks(request));
+        Assert.True(NativeSurfaceNavigationPolicy.ConfirmsEcho("synthetic", request, Prepared(request)));
+    }
+
+    [Fact]
+    public void AWindowCannotBeSelectedForOrdinaryMovementOrCancellation()
+    {
+        var ordinary = new PrepareMoveRequest { NativeNavigationMaximumGameTicks = 1800 };
+        Assert.NotNull(NativeSurfaceNavigationPolicy.ValidateRequest(ordinary));
+        Assert.False(NavigationCancellationPolicy.Valid(new PrepareMoveRequest
+        {
+            UserConfirmedInConversation = true, CancelNavigationChallenge = Guid.NewGuid().ToString("N"),
+            NativeNavigationMaximumGameTicks = 1800, PlanetId = 104, ExpectedPlayerStateHash = "player",
+            Target = new() { X = 200 },
+        }));
     }
 
     [Fact]
@@ -114,6 +171,42 @@ public sealed class NativeSurfaceNavigationPolicyTests
     }
 
     [Fact]
+    public void AChangedRequestedWindowCannotReuseTheOldPlan()
+    {
+        var request = Request();
+        var prepared = Prepared(request);
+        request.NativeNavigationMaximumGameTicks = 1800;
+        Assert.False(NativeSurfaceNavigationPolicy.ConfirmsEcho("synthetic", request, prepared));
+    }
+
+    [Fact]
+    public void AChangedPlanWindowCannotReuseItsOldHashOrDefaultRequest()
+    {
+        var request = Request();
+        var prepared = Prepared(request);
+        prepared.NativeSurfaceNavigation!.MaximumGameTicks = 1800;
+        prepared.NativeSurfaceNavigation.RequiredLoadedEnergyJoules = 1800000;
+        prepared.NativeSurfaceNavigation.BindingHash = NativeSurfaceNavigationPolicy.Hash("synthetic",
+            prepared.NativeSurfaceNavigation.PlayerActionStateHash, prepared.NativeSurfaceNavigation);
+        prepared.ExpectedStateHash = prepared.NativeSurfaceNavigation.BindingHash;
+        Assert.False(NativeSurfaceNavigationPolicy.ConfirmsEcho("synthetic", request, prepared));
+    }
+
+    [Fact]
+    public void ShortWindowEchoBindsFullBudgetAndItsSelectedMaximum()
+    {
+        var request = Request();
+        request.NativeNavigationMaximumGameTicks = 1800;
+        var prepared = Prepared(request, 1800);
+        Assert.True(NativeSurfaceNavigationPolicy.ConfirmsEcho("synthetic", request, prepared));
+        prepared.NativeSurfaceNavigation!.RequiredLoadedEnergyJoules = 1799999;
+        prepared.NativeSurfaceNavigation.BindingHash = NativeSurfaceNavigationPolicy.Hash("synthetic",
+            prepared.NativeSurfaceNavigation.PlayerActionStateHash, prepared.NativeSurfaceNavigation);
+        prepared.ExpectedStateHash = prepared.NativeSurfaceNavigation.BindingHash;
+        Assert.False(NativeSurfaceNavigationPolicy.ConfirmsEcho("synthetic", request, prepared));
+    }
+
+    [Fact]
     public void LegacyWalkArgumentsKeepTheirExistingAdmission()
     {
         var request = new PrepareMoveRequest { ArrivalTolerance = 1.5f };
@@ -126,15 +219,16 @@ public sealed class NativeSurfaceNavigationPolicyTests
         UseNativeNavigation = true, PlanetId = 104, ArrivalTolerance = 4, Target = new() { X = 200 },
     };
 
-    private static PreparedNormalAction Prepared(PrepareMoveRequest request)
+    private static PreparedNormalAction Prepared(PrepareMoveRequest request, long? maximumGameTicks = null)
     {
+        var maximum = maximumGameTicks ?? NativeSurfaceNavigationPolicy.ResolveMaximumGameTicks(request);
         var plan = new NativeSurfaceNavigationPlan
         {
             SessionId = "synthetic", PlanetId = request.PlanetId, PlayerActionStateHash = "synthetic-action",
             Target = new() { X = request.Target.X }, ArrivalToleranceMetres = request.ArrivalTolerance,
             ArcDistanceMetres = 100, NativeFlyThresholdMetres = 50, NativeSailThresholdMetres = 200,
-            MaximumGameTicks = 3600, LandingReserveGameTicks = 900,
-            EnergyUpperPerTickJoules = 1000, RequiredLoadedEnergyJoules = 3600000,
+            MaximumGameTicks = maximum, LandingReserveGameTicks = 900,
+            EnergyUpperPerTickJoules = 1000, RequiredLoadedEnergyJoules = maximum * 1000,
         };
         plan.BindingHash = NativeSurfaceNavigationPolicy.Hash(plan.SessionId, plan.PlayerActionStateHash, plan);
         return new() { Prepared = true, CommitAllowedNow = true, PlanToken = "synthetic-token",

@@ -4,13 +4,21 @@ using Spherewright.Contracts.Journals;
 
 namespace Spherewright.Bridge.Core.Safety;
 
-/// <summary>Retain completed receipts across proven 29131→29145→29151 journal links; never resume unproven work.</summary>
+/// <summary>Retain completed receipts only across verified journal links. Never resume unproven work.</summary>
 public static class BlueprintProgressVersionPolicy
 {
     public static bool CanRetainCompletedHistory(string storedVersion, string runtimeVersion,
         string sessionId, string journalId, GameplayJournalSnapshot? journal,
-        IReadOnlyList<BlueprintBuildState>? builds)
+        IReadOnlyList<BlueprintBuildState>? builds) =>
+        CanRetainCompletedHistory(storedVersion, runtimeVersion, sessionId, journalId, journal, builds, null);
+
+    public static bool CanRetainCompletedHistory(string storedVersion, string runtimeVersion,
+        string sessionId, string journalId, GameplayJournalSnapshot? journal,
+        IReadOnlyList<BlueprintBuildState>? builds, GameVersionAdmission? admission)
     {
+        // A recorded transition is evidence of history only. It cannot enable a trial by itself.
+        if (runtimeVersion == OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion
+            && (admission is not { IsTrial: true } || admission.GameVersion != runtimeVersion)) return false;
         if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(journalId)
             || journal is null || journal.SessionId != sessionId || journal.JournalId != journalId
             || journal.CurrentGameVersion != runtimeVersion || journal.PersistencePending
@@ -46,5 +54,6 @@ public static class BlueprintProgressVersionPolicy
         (source == OwnedWorldVersionCompatibilityPolicy.LatestPatchVersion
             && target == OwnedWorldVersionCompatibilityPolicy.NextPatchVersion)
         || (source == OwnedWorldVersionCompatibilityPolicy.NextPatchVersion
-            && target == OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion);
+            && target == OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion)
+        || OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(source, target);
 }

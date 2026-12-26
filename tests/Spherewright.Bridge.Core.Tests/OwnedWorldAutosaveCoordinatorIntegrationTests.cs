@@ -467,6 +467,102 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         Assert.Equal(handoffTicket, File.ReadAllBytes(fixture.TicketReplicaPath(true)));
     }
 
+    [Fact]
+    public void Expired29151PrimaryPreflightsItsSixthJournalTransitionUnderTheExactTrialGate()
+    {
+        using var fixture = new Fixture(PrimaryExpiredMode, trialMigration: true);
+        var primary = File.ReadAllBytes(fixture.PrimaryPath);
+        var journal = File.ReadAllBytes(fixture.JournalPath);
+        var plan = fixture.Prepare();
+
+        Assert.Equal("0.10.35.29151", plan.SourceGameVersion);
+        Assert.Equal(OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion, plan.TargetGameVersion);
+        Assert.Equal(OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion, plan.TrialGameVersion);
+        Assert.Equal(SavedTick, plan.CandidateGameTick);
+        Assert.True(plan.ExactEmbeddedIdentityVerified);
+        Assert.True(plan.UserConfirmationRequired);
+        Assert.False(plan.CommitAllowedNow);
+        Assert.True(OwnedWorldReauthorizationPolicy.HasMatchingEcho(plan));
+        Assert.True(fixture.HasExpiredProvenance());
+        Assert.Equal(0, DSPGame.LoadCalls);
+        Assert.Equal(primary, File.ReadAllBytes(fixture.PrimaryPath));
+        Assert.Equal(journal, File.ReadAllBytes(fixture.JournalPath));
+
+        var originalTicket = File.ReadAllText(fixture.TicketReplicaPath(false));
+        var request = fixture.Confirmed(plan);
+        DSPGame.BeforeLoad = () => fixture.AssertDurableConsumption(originalTicket, request.ConfirmationDigest);
+        var result = fixture.Coordinator.CommitOnMainThread(request);
+
+        Assert.True(result.Success, result.Error?.Message);
+        Assert.Equal(1, DSPGame.LoadCalls);
+        Assert.Equal(Identity, DSPGame.LoadedName);
+        Assert.Equal("0.10.35.29151", fixture.Sessions.SourceLease!.Prefix.GameVersion);
+        Assert.Equal(SavedTick, fixture.Sessions.SourceLease.Prefix.GameTick);
+        Assert.NotNull(fixture.Sessions.JournalLease);
+    }
+
+    [Fact]
+    public void Expired29151PrimaryRefusesBeforeConsumptionWhenSixthJournalTransitionCannotBeAppended()
+    {
+        using var fixture = new Fixture(PrimaryExpiredMode, trialMigration: true);
+        var journal = PluginJson.Deserialize<GameplayJournalDocument>(File.ReadAllText(fixture.JournalPath))!;
+        journal.VersionTransitions[^1].AdoptedAtGameTick = SavedTick;
+        File.WriteAllText(fixture.JournalPath, PluginJson.Serialize(journal));
+        var primary = File.ReadAllBytes(fixture.PrimaryPath);
+        var ticket = File.ReadAllBytes(fixture.TicketReplicaPath(false));
+        var changedJournal = File.ReadAllBytes(fixture.JournalPath);
+
+        var result = fixture.Coordinator.PrepareOnMainThread(fixture.Request());
+
+        Assert.False(result.Success);
+        Assert.Contains("cannot record its next supported version transition", result.Error!.Message);
+        Assert.True(fixture.HasExpiredProvenance());
+        Assert.Equal(0, DSPGame.LoadCalls);
+        Assert.Equal(primary, File.ReadAllBytes(fixture.PrimaryPath));
+        Assert.Equal(ticket, File.ReadAllBytes(fixture.TicketReplicaPath(false)));
+        Assert.Equal(changedJournal, File.ReadAllBytes(fixture.JournalPath));
+    }
+
+    [Fact]
+    public void Expired29151PrimaryRefusesBeforeConsumptionWhenSixthTransitionExceedsTheJournalByteLimit()
+    {
+        using var fixture = new Fixture(PrimaryExpiredMode, trialMigration: true);
+        var journal = PluginJson.Deserialize<GameplayJournalDocument>(File.ReadAllText(fixture.JournalPath))!;
+        var transition = new GameplayJournalVersionTransition
+        {
+            FromGameVersion = "0.10.35.29151",
+            ToGameVersion = OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion,
+            AdoptedAtGameTick = SavedTick,
+            DurableThroughSequence = 2,
+            RecordedAtUtc = DateTimeOffset.UtcNow.ToString("O"),
+        };
+        var initialBytes = Encoding.UTF8.GetByteCount(PluginJson.Serialize(journal));
+        journal.VersionTransitions.Add(transition);
+        var transitionBytes = Encoding.UTF8.GetByteCount(PluginJson.Serialize(journal)) - initialBytes;
+        journal.VersionTransitions.RemoveAt(journal.VersionTransitions.Count - 1);
+        var padding = OwnedWorldResumeTicketStore.MaximumReauthorizationJournalBytes
+            - initialBytes - Math.Max(1, transitionBytes / 2);
+        Assert.True(padding > 0);
+        journal.Entries[0].Name = new string('x', padding);
+        var existingJson = PluginJson.Serialize(journal);
+        Assert.True(Encoding.UTF8.GetByteCount(existingJson)
+            <= OwnedWorldResumeTicketStore.MaximumReauthorizationJournalBytes);
+        journal.VersionTransitions.Add(transition);
+        Assert.True(Encoding.UTF8.GetByteCount(PluginJson.Serialize(journal))
+            > OwnedWorldResumeTicketStore.MaximumReauthorizationJournalBytes);
+        journal.VersionTransitions.RemoveAt(journal.VersionTransitions.Count - 1);
+        File.WriteAllText(fixture.JournalPath, existingJson);
+        var ticket = File.ReadAllBytes(fixture.TicketReplicaPath(false));
+
+        var result = fixture.Coordinator.PrepareOnMainThread(fixture.Request());
+
+        Assert.False(result.Success);
+        Assert.Contains("cannot record its next supported version transition", result.Error!.Message);
+        Assert.True(fixture.HasExpiredProvenance());
+        Assert.Equal(0, DSPGame.LoadCalls);
+        Assert.Equal(ticket, File.ReadAllBytes(fixture.TicketReplicaPath(false)));
+    }
+
     [Theory]
     [InlineData("missing-confirmation")]
     [InlineData("wrong-digest")]
@@ -641,8 +737,9 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         internal string Mode { get; }
         private readonly bool _latestMigration;
         private readonly bool _currentNativeMigration;
+        private readonly bool _trialMigration;
         private readonly int? _trialBuild;
-        private string SourceVersion => _trialBuild.HasValue ? $"0.10.35.{_trialBuild}" : _currentNativeMigration ? "0.10.35.29145"
+        private string SourceVersion => _trialBuild.HasValue ? $"0.10.35.{_trialBuild}" : _trialMigration ? "0.10.35.29151" : _currentNativeMigration ? "0.10.35.29145"
             : Mode == MigrationMode ? (_latestMigration ? "0.10.35.29131" : "0.10.35.29104") : Version;
         private string _runtimeVersion = Version;
         internal OwnedWorldResumeTicketStore Store { get; private set; } = null!;
@@ -650,11 +747,15 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         internal GameSessionTracker Sessions { get; } = new();
         internal OwnedWorldResumeCoordinator Coordinator { get; }
 
-        internal Fixture(string mode = ExpiredMode, bool latestMigration = false, bool currentNativeMigration = false, int? trialBuild = null)
+        internal Fixture(string mode = ExpiredMode, bool latestMigration = false, bool currentNativeMigration = false,
+            int? trialBuild = null, bool trialMigration = false)
         {
-            if (currentNativeMigration && (mode != PrimaryExpiredMode || latestMigration))
+            if (currentNativeMigration && (mode != PrimaryExpiredMode || latestMigration || trialMigration))
                 throw new InvalidOperationException("The current-native fixture represents only exact expired-primary provenance.");
+            if (trialMigration && (mode != PrimaryExpiredMode || latestMigration || trialBuild.HasValue))
+                throw new InvalidOperationException("The trial migration fixture represents only the exact expired-primary pair.");
             _trialBuild = trialBuild;
+            _trialMigration = trialMigration;
             Mode = mode;
             _latestMigration = latestMigration;
             _currentNativeMigration = currentNativeMigration;
@@ -688,11 +789,12 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
                 ticket.ExpiresAtUtc = expiresAt;
                 File.WriteAllText(path, PluginJson.Serialize(ticket));
             }
-            if (_currentNativeMigration) _runtimeVersion = "0.10.35.29151";
+            if (_trialMigration) _runtimeVersion = OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion;
+            else if (_currentNativeMigration) _runtimeVersion = "0.10.35.29151";
             else if (Mode == MigrationMode) _runtimeVersion = _latestMigration ? "0.10.35.29145" : "0.10.35.29131";
             ReopenStore();
-            WriteSave(CandidatePath, Identity, CandidateTick, _trialBuild ?? 29088);
-            WriteSave(PrimaryPath, Identity, SavedTick, _currentNativeMigration ? 29145 : Mode == MigrationMode ? (_latestMigration ? 29131 : 29104) : _trialBuild ?? 29088);
+            WriteSave(CandidatePath, Identity, CandidateTick, _trialMigration ? 29659 : _trialBuild ?? 29088);
+            WriteSave(PrimaryPath, Identity, SavedTick, _trialMigration ? 29151 : _currentNativeMigration ? 29145 : Mode == MigrationMode ? (_latestMigration ? 29131 : 29104) : _trialBuild ?? 29088);
             Coordinator = NewCoordinator();
         }
 
@@ -710,7 +812,8 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         }
 
         internal void ReopenStore() => Store = new(Runtime, Handoff, "synthetic-bridge", _runtimeVersion, new ManualLogSource(),
-            _trialBuild.HasValue ? GameVersionAdmission.Evaluate(_runtimeVersion, SourceVersion) : null);
+            _trialBuild.HasValue || _trialMigration ? GameVersionAdmission.Evaluate(_runtimeVersion,
+                _trialMigration ? OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion : SourceVersion) : null);
         internal OwnedWorldResumeCoordinator NewCoordinator() => new(true, 60, 10, 16, Sessions, Store);
         internal bool HasActiveProvenance() => Store.TryGetFixedAutosaveProvenance(Token, out _, out _, out _);
         internal bool HasExpiredProvenance() => Store.TryGetExpiredPrimaryProvenance(Token, out _, out _, out _);
@@ -757,7 +860,7 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
                 var tombstonePath = Assert.Single(Directory.GetFiles(directory, "owned-world-resume-consumed-*.json"));
                 var tombstone = PluginJson.Deserialize<OwnedWorldResumeConsumptionTombstone>(File.ReadAllText(tombstonePath))!;
                 Assert.Equal(1, tombstone.Version);
-                Assert.Equal("0.10.35.29145", tombstone.GameVersion);
+                Assert.Equal(SourceVersion, tombstone.GameVersion);
             }
         }
         internal void WriteJournal(string creationMarker)
@@ -766,8 +869,20 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
             File.WriteAllText(JournalPath, PluginJson.Serialize(new GameplayJournalDocument
             {
                 Version = 1, JournalId = JournalId, OwnedSaveIdentityHash = JournalId,
-                GameVersion = _currentNativeMigration || _latestMigration ? "0.10.34.28529" : SourceVersion,
-                VersionTransitions = _currentNativeMigration ? new()
+                GameVersion = _trialMigration || _currentNativeMigration || _latestMigration ? "0.10.34.28529" : SourceVersion,
+                VersionTransitions = _trialMigration ? new()
+                {
+                    new() { FromGameVersion = "0.10.34.28529", ToGameVersion = "0.10.35.29088",
+                        AdoptedAtGameTick = SavedTick - 5, DurableThroughSequence = 2, RecordedAtUtc = "2026-09-24T00:00:00Z" },
+                    new() { FromGameVersion = "0.10.35.29088", ToGameVersion = "0.10.35.29104",
+                        AdoptedAtGameTick = SavedTick - 4, DurableThroughSequence = 2, RecordedAtUtc = "2026-09-29T00:00:00Z" },
+                    new() { FromGameVersion = "0.10.35.29104", ToGameVersion = "0.10.35.29131",
+                        AdoptedAtGameTick = SavedTick - 3, DurableThroughSequence = 2, RecordedAtUtc = "2026-10-13T00:00:00Z" },
+                    new() { FromGameVersion = "0.10.35.29131", ToGameVersion = "0.10.35.29145",
+                        AdoptedAtGameTick = SavedTick - 2, DurableThroughSequence = 2, RecordedAtUtc = "2026-10-15T00:00:00Z" },
+                    new() { FromGameVersion = "0.10.35.29145", ToGameVersion = "0.10.35.29151",
+                        AdoptedAtGameTick = SavedTick - 1, DurableThroughSequence = 2, RecordedAtUtc = "2026-10-17T00:00:00Z" },
+                } : _currentNativeMigration ? new()
                 {
                     new() { FromGameVersion = "0.10.34.28529", ToGameVersion = "0.10.35.29088",
                         AdoptedAtGameTick = SavedTick - 4, DurableThroughSequence = 2, RecordedAtUtc = "2026-09-24T00:00:00Z" },

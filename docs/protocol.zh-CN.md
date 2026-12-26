@@ -3,7 +3,7 @@
 
 [English](protocol.md) | [简体中文](protocol.zh-CN.md)
 
-支持试跑的开发构建通过已认证的 `spherewright_get_status` 返回 `gameVersionStatus`（`supported`、`blocked` 或 `trial`）和可选的 `compatibilityNotice`。旧版插件可能不含这两个字段。未批准时游戏请求在分派前返回 `UNSUPPORTED_GAME_VERSION`，缺少必要接口可返回 `BRIDGE_NOT_READY`。状态查询只读。符合试跑条件时，`trialPrompt` 要求 Agent 主动询问并等待用户明确同意。`spherewright_decide_game_version_trial` 使用 `gameVersion`、`decision`（`approve` 或 `revoke`）、`trialDecisionToken`、`userConfirmedInConversation=true`。[批准和撤销](release-installation.zh-CN.md#手动批准新版-dsp-试跑)即时生效。一次性令牌绑定当前插件进程、精确版本和决定方向，十分钟后失效（`trialDecisionExpiresAtUtc`）。用户拒绝或未回答就停止。
+支持试跑的开发构建通过已认证的 `spherewright_get_status` 返回 `gameVersionStatus`（`supported`、`blocked` 或 `trial`）和可选的 `compatibilityNotice`。旧版插件可能不含这两个字段。未批准时游戏请求在分派前返回 `UNSUPPORTED_GAME_VERSION`，缺少必要接口可返回 `BRIDGE_NOT_READY`。状态查询只读。符合试跑条件时，`trialPrompt` 要求 Agent 主动询问并等待用户明确同意。`spherewright_decide_game_version_trial` 使用 `gameVersion`、`decision`（`approve` 或 `revoke`）、`trialDecisionToken`、`userConfirmedInConversation=true`。[批准和撤销](release-installation.zh-CN.md#手动批准新版-dsp-试跑)即时生效。一次性令牌绑定当前插件进程、精确版本和决定方向，十分钟后失效（`trialDecisionExpiresAtUtc`）。用户拒绝或未回答就停止。试跑批准不代表重新授权同意；精确过期主档 `29151→29659` 还需 fresh prepare 和之后针对 digest 的明确确认。
 
 受管采集指令在既有原生缺能宽限期后停止时，原动作返回 `failureKind=mecha_power_starved`。原终态仍为失败，并可能保留部分库存增量；该原因只供新鲜独立核销，不授权重放或推断成功。旧回执可以没有该原因。此源码变更不代表实机验收。
 
@@ -512,7 +512,7 @@ Native Import 可将 double 宇宙坐标逆投影为 float 本地位置；普通
 
 原生加载前绑定固定源与当前主档的完整文件证据、精确同版本 owned/和平身份、原 Journal 及已成功 checkpoint/journey 来源；任何不可变恢复窗口授权须先持久化，再持久消费受保护凭据。成功 checkpoint 只作证据，绝不是加载源，也不伪造旧 `ActionRecord`。精确新 Native GameLoader 在 frame10 已完成且禁用的 `onLoadComplete` 同步回调，须在 Begin/InitLogic 后、首个 player(601) tick 前绑定新 Native logic，证明 owned 身份、原 Journal 与闭合 bootstrap 包络。在实时证明的运行前提下，bootstrap 要求核心至少2P、loaded 能量至少为受保护返程底线加2P；队列及可能无人机派发须闭合，独立护盾/激光扣费须被排除或由同一已证明的 P 覆盖。充能只使用新加载世界中自然运行的 Native GenerateEnergy，绝不 Resume 原隔离世界。该预检不伪称 Native tick 可用，也不发布 idle owner；证明未决禁止自动主档重存及本地/结构化写入。真实 Native pre-player(501) 须逐 tick 守护 bootstrap，只有某次证明原完整 strict13（核心至少13P、loaded 至少为原受保护返程底线加13P，以及原 tick/墙钟/翘曲器门）后，才可准入 idle owner、释放租约并允许重存，紧邻重存前仍须再核严格条件。原返航核心最低值仍是独立 fresh 返航起飞门，不追加为恢复接管条件。可行性须依 P/g 及 fresh 预算判定，不保证自然充能、后续 Move、任务或返程完成，也不降门或续预算。事后 Update 或轮询不能补首 tick 证明。充能在声明的 tick/墙钟任一上限先到时停止，且仍受原五分钟总接管上限约束；进入充能或更换 Host 均不重开。失败只暂停精确 owned 世界并隔离，不证明物理空闲，也不授予自动 Resume、Load 或重放。保留原 UTC 原件、最大/已花/返程预留 tick 及核心/loaded/翘曲器底线；原剩余储备不足则拒绝。
 
-恢复模式、证据 1–6、精确候选、下限、确认、租约、消耗、迁移见[安全模型](safety-model.zh-CN.md#protected-recovery-and-version-changes)。有效迁移只允许 `29104→29131`/5 或 `29131→29145`/6，过期主模式只允许已研究有向链，包括 `29145→29151` 和经过证明的直达 `29088→29151`。Journal 最多五次持久转换，只记录真实接管并保留全部旧链，默认仍限同版本。不增加选择器、回退、ticket 编辑或消耗后自动重放。
+恢复模式、证据 1–6、精确候选、下限、确认、租约、消耗、迁移见[安全模型](safety-model.zh-CN.md#protected-recovery-and-version-changes)。有效迁移只允许 `29104→29131`/5 或 `29131→29145`/6，过期主模式只允许已研究有向链，包括 `29145→29151`、经过证明的直达 `29088→29151` 及精确试跑 `29151→29659`。Journal 最多六次持久转换；第六次仅属于精确过期主档试跑对。它只记录真实接管并保留全部旧链，默认仍限同版本。不增加选择器、回退、ticket 编辑或消耗后自动重放。
 
 飞行 commit 先验证独立内部检查点。只恢复匹配失败或中断飞行，稳定到达或覆盖主进度会使能力退役。过渡时 `NO_LOCAL_PLANET` 不允许再飞行或加载。
 
@@ -603,7 +603,7 @@ Move 地表预览是观察，不是寻路，180/600 tick 失败指导禁止重�
 
 可选 `swarmOrbits` 观察覆盖现有普通原生轨道池、保留轨道30、半径边界及太阳帆数量；为null表示无法证明完整绑定。`prepare_configure_building(mode=dyson-swarm-orbit, entityId=0, recipeId=0)` 绑定其 `stateHash` 和一个类型化 `dysonSwarmOrbit` 请求。方案披露原生调整后的准确半径、旋转、向上向量及下一个槽位；`previewOnly` 无令牌。一次普通提交调用 `DysonSwarm.NewOrbit` 并记录 `dysonSwarmOrbitReadback`，含调用边界及 `exactNewOrbitVerified`、`existingOrbitsAndSailCountsPreserved` 和 `inventoryPreserved`。此操作不编辑/删除已有轨道、不创建太阳帆，也不证明发射或发电。
 
-既有移动动作族支持显式 `useNativeNavigation=true`，要求arrivalTolerance3..5、owned当前星球及已关闭旅程，起点可为接地停稳角色或具有新鲜有界观察的低速Drift/Fly角色。`nativeSurfaceNavigation`绑定当前原生阈值、完整3600tick能耗窗口和900tick储备，`nativeSurfaceNavigationReadback`核对实际Fly、地表投影抵达及原任务释放，并分别报告Walk/Drift/Fly及接地观察。提交前参阅[普通导航流程](agent-playbook.zh-CN.md#原生行星导航)。
+既有移动动作族支持显式 `useNativeNavigation=true`，要求arrivalTolerance3..5、owned当前星球及已关闭旅程，起点可为接地停稳角色或具有新鲜有界观察的低速Drift/Fly角色。可选参数 `nativeNavigationMaximumGameTicks` 仅在启用原生导航时接受1800或3600，省略时保持3600默认值。1800模式仍保留900tick落地储备，最多执行900tick导航工作，但计划仍要求完整1800tick能耗。选定上限、完整能耗和储备都绑定在`nativeSurfaceNavigation`及其计划哈希中，抵达和释放回读也按同一上限核对。不支持的值或混合参数会在调用Plugin准备前拒绝。两个窗口之间不会自动降档。`nativeSurfaceNavigationReadback`核对实际Fly、地表投影抵达及原任务释放，并分别报告Walk/Drift/Fly及接地观察。1800tick模式已有合成策略测试，但尚无实机Native试跑证明。提交前参阅[普通导航流程](agent-playbook.zh-CN.md#原生行星导航)。
 
 可选 `get_dyson_state.designPreview`绑定所选单层hash及至多64个有序步骤，使用请求内负数ID，返回独立原生几何/成本计算、可空火箭/太阳帆总需求、当前应力就绪值且无token。`prepare_configure_building(mode=dyson-structure, entityId=0, recipeId=0)`接受单个类型化 `dysonStructure`，通过 `expectedFactoryStateHash`绑定该层 `designStateHash`。节点、框架及3..32节点壳面请求具有互斥参数。可选 `previewOnly`请求返回单项已检查成本且无token。可执行请求须有 `plannedDysonStructure`、请求绑定hash及新鲜原生几何/科技/原型/分配证明。普通 `commit_configure_building`执行单次原操作，`dysonStructureReadback`保留方案/对象身份、调用边界、容量增量、已有进度和背包证明。后续对象使用新鲜prepare及前序实际回读。详见[设计流程](agent-playbook.zh-CN.md#ascension设计与建造)。
 

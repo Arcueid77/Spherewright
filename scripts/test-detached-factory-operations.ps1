@@ -32,6 +32,37 @@ foreach ($path in @(
 }
 
 $flags = [Reflection.BindingFlags]'Static, NonPublic'
+# Exercise the real navigation serializer without calling the Unity logger or issuing player orders.
+$released = $assembly.GetType('Spherewright.Plugin.Game.NavigationOffer', $true).GetMethod('Released', $flags)
+$route = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([PlayerNavigation])
+$route.navigating = $true
+$route.useFly = $true
+$route.naviAstroId = 101
+$route.naviTarget = [VectorLF3]::new(0, 200, 0)
+$buffer = [IO.MemoryStream]::new()
+$writer = [IO.BinaryWriter]::new($buffer)
+$reader = [IO.BinaryReader]::new($buffer)
+try {
+    $route.Export($writer)
+    $writer.Flush()
+    $buffer.Position = 0
+    $restored = [Runtime.CompilerServices.RuntimeHelpers]::GetUninitializedObject([PlayerNavigation])
+    $restored.Import($reader)
+    if (!$restored.hasTask -or !$restored.navigating -or !$restored.useFly -or
+        $restored.naviAstroId -ne 101 -or $restored.naviTarget.y -ne 200 -or
+        $released.Invoke($null, @($restored))) { throw 'Unexpected navigation round-trip.' }
+    $restored.navigating = $false
+    $restored.naviAstroId = 0
+    $restored.naviTarget = [VectorLF3]::zero
+    if ($restored.hasTask -or $released.Invoke($null, @($restored))) { throw 'A residual flight flag was accepted.' }
+    $restored.useFly = $false
+    if (!$released.Invoke($null, @($restored))) { throw 'The cleared task was rejected.' }
+} finally {
+    $writer.Dispose()
+    $reader.Dispose()
+    $buffer.Dispose()
+}
+
 $coordinator = $assembly.GetType('Spherewright.Plugin.Game.NormalGameActionCoordinator', $true)
 if (!$coordinator.GetMethod('KnownFoundationInterface', $flags).Invoke($null, @())) {
     throw 'Unknown one-tile reform API.'
@@ -165,15 +196,36 @@ foreach ($row in $plan.AffectedVeins) {
 }
 if (!$verify.Invoke($null, @($factory, $plan))) { throw 'Matching simulated positions were rejected.' }
 $vein = $factory.veinPool[1]
+$vein.minerId2 = 19
+$factory.veinPool[1] = $vein
+if ($verify.Invoke($null, @($factory, $plan))) { throw 'An inconsistent miner binding was accepted.' }
+$vein.minerId2 = 0
+$factory.veinPool[1] = $vein
+$chunk = $physics.colChunks[$vein.colliderId -shr 20]
+$slot = $vein.colliderId -band 1048575
+$entry = $chunk.colliderPool[$slot]
+$originalPosition = $entry.pos
+foreach ($y in 152.0, ([float]::NaN)) {
+    $entry.pos = [UnityEngine.Vector3]::new(0, $y, 0)
+    $chunk.colliderPool[$slot] = $entry
+    if ($verify.Invoke($null, @($factory, $plan))) { throw 'A shifted or non-finite buried collider was accepted.' }
+}
+$entry.pos = $originalPosition
+$chunk.colliderPool[$slot] = $entry
+if (!$verify.Invoke($null, @($factory, $plan))) { throw 'Restoring the native collider did not restore the proof.' }
 $vein.amount--
 $factory.veinPool[1] = $vein
 if ($verify.Invoke($null, @($factory, $plan))) { throw 'Lost ore was accepted.' }
 
 [pscustomobject]@{
+    NavigationRoundTrip = $true
+    RejectedResidualFlightFlag = $true
     SplitterTransitions = $transitions
     AffectedVeins = $plan.AffectedVeins.Count
     RejectedActiveMiner = $true
     RejectedMissingBurial = $true
+    RejectedMinerBinding = $true
+    RejectedInvalidBurialCollider = $true
     RejectedOreLoss = $true
     InGame = $false
 }

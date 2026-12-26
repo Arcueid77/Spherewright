@@ -156,6 +156,13 @@ internal sealed partial class NormalGameActionCoordinator
             return false;
         }
 
+        if (_flightCheckpoints.HasReadOnlyPriorVersionVoyagerHistory
+            && !_flightCheckpoints.TryArchivePriorVersionVoyagerHistoryForNewFlight(out var archiveRejection))
+        {
+            Fail(action, "Native launch was not started because the completed prior-version Voyager history could not be safely preserved: " + archiveRejection);
+            return false;
+        }
+
         try
         {
             var ticket = _flightCheckpoints.CreateDraft(

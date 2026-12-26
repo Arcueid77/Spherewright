@@ -32,7 +32,8 @@ internal sealed partial class NormalGameActionCoordinator
             && factory is not null && TryObserveOwnedConstructionDrones(factory, player.mecha.constructionModule, out var idle, out _) && idle;
         var rejection = ProtectedMainMenuReturn.ReadinessBlocker(otherActionActive, gameReady,
             pausedPreservation, GameMain.isPaused, physicallyIdle);
-        rejection ??= TrialSave.CheckLastExit(_flightCheckpoints.Admission, _sessions.OwnedSaveName, preserve: false);
+        rejection ??= TrialSave.CheckLastExit(_flightCheckpoints.Admission, _sessions.OwnedSaveName,
+            preserve: false, migrationBinding: _sessions.TrialPrimaryMigrationBinding);
         return rejection is null ? null : Stale(rejection);
     }
 
@@ -59,7 +60,8 @@ internal sealed partial class NormalGameActionCoordinator
                 if (!file.Prefix.MatchesExpectedIdentity || file.Prefix.GameTick != tick || tick != GameMain.gameTick
                     || file.Prefix.GameVersion != _sessions.CurrentNativeGameVersion || !file.Prefix.Peaceful
                     || MainMenuIdleBlocker(action, action.Plan.SavePreservation is not null) is not null) return false;
-                action.TrialExitError = TrialSave.CheckLastExit(_flightCheckpoints.Admission, action.Plan.SaveOwnedName, preserve: true);
+                action.TrialExitError = TrialSave.CheckLastExit(_flightCheckpoints.Admission, action.Plan.SaveOwnedName,
+                    preserve: true, migrationBinding: _sessions.TrialPrimaryMigrationBinding);
                 return action.TrialExitError is null;
             },
             () =>

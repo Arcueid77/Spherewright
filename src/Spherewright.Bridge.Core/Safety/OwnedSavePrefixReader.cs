@@ -29,7 +29,10 @@ public static class OwnedSavePrefixReader
         error.Data[PublicReason] as string ?? (error is EndOfStreamException ? "Truncated DSP save prefix." : error.GetType().Name);
 
     public static OwnedSavePrefixEvidence Read(Stream stream, string expectedOwnedIdentity,
-        GameVersionAdmission? admission = null)
+        GameVersionAdmission? admission = null) => Read(stream, expectedOwnedIdentity, admission, false);
+
+    public static OwnedSavePrefixEvidence Read(Stream stream, string expectedOwnedIdentity,
+        GameVersionAdmission? admission, bool allowTrialMigrationSource)
     {
         if (stream is null) throw new ArgumentNullException(nameof(stream));
         if (!stream.CanRead || !stream.CanSeek || stream.Position != 0)
@@ -83,14 +86,21 @@ public static class OwnedSavePrefixReader
             var descriptorVersion = reader.ReadInt32();
             var gameVersion = string.Join(".", version.Select(value => value.ToString(CultureInfo.InvariantCulture)));
             // The build must match separately from the exact layout tuple.
-            // No access to the legacy migration source while on a trial.
-            if (admission is { Allowed: false } || trial && admission!.GameVersion != gameVersion)
+            // A trial reads a prior build only as an explicitly requested, exact migration source.
+            var exactTrialMigrationSource = trial && allowTrialMigrationSource
+                && OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(gameVersion, admission!.GameVersion);
+            if (admission is { Allowed: false }
+                || trial && admission!.GameVersion != gameVersion && !exactTrialMigrationSource)
                 throw Unsupported($"The DSP save version {gameVersion} does not match the admitted runtime. Trial migration is unavailable.");
             var legacy = !trial && gameVersion == OwnedWorldVersionCompatibilityPolicy.SourceVersion
                 && patchVersion == 22 && descriptorVersion == 9;
-            var current = header == 7 && (trial || OwnedWorldVersionCompatibilityPolicy.IsResearchedTarget(gameVersion))
+            var genericTrialLayout = trial && admission!.GameVersion != OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion;
+            var current = header == 7 && (genericTrialLayout
+                    || !trial && OwnedWorldVersionCompatibilityPolicy.IsResearchedTarget(gameVersion)
+                    || exactTrialMigrationSource)
                 && patchVersion == 23 && descriptorVersion == 10;
-            var environment = trial && header == 8 && patchVersion == 23 && descriptorVersion == 11;
+            var environment = trial && admission!.GameVersion == gameVersion
+                && header == 8 && patchVersion == 23 && descriptorVersion == 11;
             if (!legacy && !current && !environment)
                 throw Unsupported($"Unsupported DSP save layout for {gameVersion} (header {header}, GameData {dataVersion}, patch {patchVersion}, GameDesc {descriptorVersion}).");
             return new OwnedSavePrefixEvidence(

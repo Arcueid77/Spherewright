@@ -235,6 +235,168 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         finally { GameMain.gameTick = oldTick; }
     }
 
+    [Fact]
+    public void TrialExpiredPrimaryMigrationRetainsOriginalBindingAcrossReplaceSecondSaveAndMenuReturn()
+    {
+        using var f = new Fixture(PrimaryExpiredMode, trialMigration: true);
+        var admission = f.Store.Admission;
+        var oldName = GameMain.gameName;
+        var oldTick = GameMain.gameTick;
+        var oldSave = GameSave.FlightStartSave;
+        var oldCalls = GameSave.FlightStartSaveCalls;
+        WriteTrialWorld(f.PrimaryPath, SavedTick, 29151, 7, 123);
+        var sourceBytes = File.ReadAllBytes(f.PrimaryPath);
+        var sourceWriteTime = File.GetLastWriteTimeUtc(f.PrimaryPath);
+        var nativeCalls = 0;
+        try
+        {
+            TrialSaveMigrationBinding binding;
+            using (var source = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, admission,
+                allowTrialMigrationSource: true))
+            {
+                binding = new TrialSaveMigrationBinding(source.Prefix.GameVersion,
+                    OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion, source.Fingerprint,
+                    source.Prefix.GameTick, Identity, "synthetic-migration-session");
+
+                var stagedProbePath = GameSave.SavePath("synthetic-trial-migration-probe");
+                WriteTrialWorld(stagedProbePath, CandidateTick, 29659, 8, 123);
+                using (var stagedProbe = OwnedSaveRecoveryLease.Open(stagedProbePath, Identity, admission))
+                {
+                    Assert.Equal(OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion, stagedProbe.Prefix.GameVersion);
+                    Assert.Equal(CandidateTick, stagedProbe.Prefix.GameTick);
+                    Assert.True(stagedProbe.Prefix.Peaceful);
+                    Assert.True(source.Prefix.Peaceful);
+                    Assert.True(source.Prefix.MatchesExpectedIdentity);
+                    Assert.True(stagedProbe.Prefix.MatchesExpectedIdentity);
+                    Assert.Equal(
+                        Convert.ToHexString(sourceBytes.AsSpan((int)source.Prefix.PrefixEnd, 44)),
+                        Convert.ToHexString(File.ReadAllBytes(stagedProbePath).AsSpan((int)stagedProbe.Prefix.PrefixEnd, 44)));
+                    Assert.True(stagedProbe.HasSameNativeWorldIdentityForTrialMigration(source));
+                }
+                File.Delete(stagedProbePath);
+            }
+
+            GameMain.gameName = Identity;
+            GameMain.gameTick = CandidateTick;
+            GameSave.FlightStartSave = name =>
+            {
+                nativeCalls++;
+                WriteTrialWorld(GameSave.SavePath(name), CandidateTick, 29659, 8, 123);
+                return true;
+            };
+            Assert.True(TrialSave.Save(admission, Identity, Identity, replaceOwnedPrimary: true,
+                out var firstNativeSave, binding));
+            Assert.True(firstNativeSave);
+            Assert.Equal(1, nativeCalls);
+            Assert.True(binding.PrimaryReplaced);
+            var originalBackup = Assert.IsType<string>(binding.OriginalSourceBackupPath);
+            Assert.Equal(sourceBytes, File.ReadAllBytes(originalBackup));
+            Assert.Equal(sourceWriteTime, File.GetLastWriteTimeUtc(originalBackup));
+            using (var reopenedSource = OwnedSaveRecoveryLease.Open(originalBackup, Identity, admission,
+                allowTrialMigrationSource: true))
+            {
+                Assert.True(binding.MatchesSource(reopenedSource, Identity));
+                Assert.Equal(binding.SourceFingerprint, reopenedSource.Fingerprint);
+            }
+            using (var migrated = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, admission))
+            {
+                Assert.Equal(OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion, migrated.Prefix.GameVersion);
+                Assert.Equal(CandidateTick, migrated.Prefix.GameTick);
+                using var original = OwnedSaveRecoveryLease.Open(originalBackup, Identity, admission,
+                    allowTrialMigrationSource: true);
+                Assert.True(migrated.HasSameNativeWorldIdentityForTrialMigration(original));
+            }
+
+            // Once promoted, the current primary uses its ordinary strict same-version save path.
+            GameMain.gameTick = CandidateTick + 1;
+            GameSave.FlightStartSave = name =>
+            {
+                nativeCalls++;
+                WriteTrialWorld(GameSave.SavePath(name), CandidateTick + 1, 29659, 8, 123);
+                return true;
+            };
+            Assert.True(TrialSave.Save(admission, Identity, Identity, replaceOwnedPrimary: true, out _));
+            Assert.Equal(2, nativeCalls);
+
+            // The old LastExit remains usable only while the exact adopted source is retained and bound.
+            var lastExitPath = GameSave.SavePath(GameSave.LastExit);
+            WriteTrialWorld(lastExitPath, SavedTick, 29151, 7, 123);
+            var lastExitBytes = File.ReadAllBytes(lastExitPath);
+            Assert.NotNull(TrialSave.CheckLastExit(admission, Identity, preserve: true, migrationBinding: null));
+            Assert.Equal(lastExitBytes, File.ReadAllBytes(lastExitPath));
+            var lastExitBackupPattern = Path.GetFileName(lastExitPath) + ".trial-*.bak";
+            Assert.Empty(Directory.GetFiles(GameSave.Root, lastExitBackupPattern));
+            Assert.Null(TrialSave.CheckLastExit(admission, Identity, preserve: true, migrationBinding: binding));
+            Assert.Equal(lastExitBytes, File.ReadAllBytes(lastExitPath));
+            Assert.Equal(lastExitBytes, File.ReadAllBytes(Assert.Single(
+                Directory.GetFiles(GameSave.Root, lastExitBackupPattern))));
+        }
+        finally
+        {
+            GameMain.gameName = oldName;
+            GameMain.gameTick = oldTick;
+            GameSave.FlightStartSave = oldSave;
+            GameSave.FlightStartSaveCalls = oldCalls;
+        }
+    }
+
+    [Theory]
+    [InlineData("unbound")]
+    [InlineData("changed-source")]
+    [InlineData("newer-source")]
+    public void TrialExpiredPrimaryMigrationRefusesUnboundChangedOrNewerSource(string scenario)
+    {
+        using var f = new Fixture(PrimaryExpiredMode, trialMigration: true);
+        var admission = f.Store.Admission;
+        var oldName = GameMain.gameName;
+        var oldTick = GameMain.gameTick;
+        var oldSave = GameSave.FlightStartSave;
+        var oldCalls = GameSave.FlightStartSaveCalls;
+        var nativeCalls = 0;
+        try
+        {
+            GameMain.gameName = Identity;
+            GameMain.gameTick = CandidateTick;
+            var sourceTick = scenario == "newer-source" ? CandidateTick + 1 : SavedTick;
+            WriteTrialWorld(f.PrimaryPath, sourceTick, 29151, 7, 123);
+            TrialSaveMigrationBinding? binding = null;
+            if (scenario != "unbound")
+            {
+                using var source = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, admission,
+                    allowTrialMigrationSource: true);
+                binding = new TrialSaveMigrationBinding(source.Prefix.GameVersion,
+                    OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion, source.Fingerprint,
+                    source.Prefix.GameTick, Identity, "synthetic-migration-session");
+            }
+
+            if (scenario == "changed-source")
+                WriteTrialWorld(f.PrimaryPath, SavedTick, 29151, 7, 124);
+            var original = File.ReadAllBytes(f.PrimaryPath);
+            GameSave.FlightStartSave = name =>
+            {
+                nativeCalls++;
+                WriteTrialWorld(GameSave.SavePath(name), CandidateTick, 29659, 8, 123);
+                return true;
+            };
+
+            var error = Record.Exception(() => TrialSave.Save(admission, Identity, Identity,
+                replaceOwnedPrimary: true, out _, binding));
+            Assert.NotNull(error);
+            Assert.True(error is IOException or InvalidDataException, error.ToString());
+            Assert.Equal(0, nativeCalls);
+            Assert.Equal(original, File.ReadAllBytes(f.PrimaryPath));
+            Assert.Empty(Directory.GetFiles(GameSave.Root, "*.bak"));
+            Assert.Empty(Directory.GetFiles(GameSave.Root, "Spherewright-Trial-*.dsv"));
+        }
+        finally
+        {
+            GameMain.gameName = oldName;
+            GameMain.gameTick = oldTick;
+            GameSave.FlightStartSave = oldSave;
+            GameSave.FlightStartSaveCalls = oldCalls;
+        }
+    }
+
     private static void WriteTrialWorld(string path, long tick, int build, int header, int seed)
     {
         using var bytes = OwnedSavePrefixReaderTests.Fixture(identity: Identity, versionPatch: 35,
@@ -242,7 +404,7 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         bytes.Position = bytes.Length - 4;
         using var writer = new BinaryWriter(bytes);
         writer.Write(DateTime.UnixEpoch.Ticks);
-        foreach (var value in new[] { 0, 10, 35, build, 20200403, seed, 64, 0, 1 }) writer.Write(value);
+        foreach (var value in new[] { 0, 10, 35, 1, 20200403, seed, 64, 0, 1 }) writer.Write(value);
         bytes.Position = header == 8 ? 37 : 36;
         writer.Write(tick);
         bytes.Position = 6;

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using BepInEx.Logging;
 using Spherewright.Bridge.Core.Safety;
+using Spherewright.Contracts.Journals;
 using Spherewright.Plugin.Game;
 using Spherewright.Plugin.Security;
 using Spherewright.Plugin.Transport;
@@ -13,6 +14,7 @@ internal sealed partial class OwnedWorldResumeTicketStore
 {
     internal GameVersionAdmission Admission { get; }
     public string CurrentGameVersion => _gameVersion;
+    internal const int MaximumReauthorizationJournalBytes = 16 * 1024 * 1024;
     private const int TicketVersion = 1;
     private readonly string _ticketPath;
     private readonly string _handoffTicketPath;
@@ -246,7 +248,7 @@ internal sealed partial class OwnedWorldResumeTicketStore
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (var reader = new StreamReader(stream, Encoding.UTF8, true))
             {
-                if (requireExactCheckpoint && stream.Length > 16L * 1024 * 1024)
+                if (requireExactCheckpoint && stream.Length > MaximumReauthorizationJournalBytes)
                     throw new IOException("Journal exceeds the bounded reauthorization limit.");
                 json = reader.ReadToEnd();
             }
@@ -736,6 +738,81 @@ internal sealed partial class OwnedWorldResumeTicketStore
             return stream;
         }
         catch { stream.Dispose(); throw; }
+    }
+
+    // Refuse before write-ahead consumption if the exact expired-primary Journal
+    // cannot durably append the real next adoption while staying within the same
+    // bounded format accepted by reauthorization reads.
+    public bool CanAppendExpiredPrimaryJournalTransition(OwnedWorldResumeTicket ticket,
+        string expectedProvenance, long adoptedAtGameTick)
+    {
+        if (ticket?.GameplayJournalCheckpoint is not { } checkpoint || adoptedAtGameTick < 0
+            || string.IsNullOrWhiteSpace(expectedProvenance)
+            || ticket.GameVersion == _gameVersion
+            || !OwnedWorldVersionCompatibilityPolicy.IsSupportedMigration(ticket.GameVersion, _gameVersion)
+            || !TryGetExpiredPrimaryProvenance(ticket.ResumeToken, out var currentTicket,
+                out var currentProvenance, out _)
+            || currentTicket is null
+            || !FixedTimeEquals(expectedProvenance, currentProvenance)
+            || !string.Equals(PluginJson.Serialize(ticket), PluginJson.Serialize(currentTicket), StringComparison.Ordinal))
+            return false;
+
+        try
+        {
+            var identityHash = GameplayJournalIdentity.HashOwnedSaveIdentity(ticket.OwnedSaveName);
+            var path = Path.Combine(_runtimeDirectory, "journals", $"gameplay-{identityHash}.json");
+            string json;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var reader = new StreamReader(stream, Encoding.UTF8, true))
+            {
+                if (stream.Length > MaximumReauthorizationJournalBytes) return false;
+                json = reader.ReadToEnd();
+            }
+
+            var document = PluginJson.Deserialize<GameplayJournalDocument>(json);
+            if (document is null || document.Version != 1
+                || !string.Equals(document.JournalId, identityHash, StringComparison.Ordinal)
+                || !string.Equals(document.OwnedSaveIdentityHash, identityHash, StringComparison.Ordinal)
+                || document.Entries is null || document.VersionTransitions is null
+                || document.Entries.Any(entry => entry is null)
+                || !GameplayJournalContinuityPolicy.HasContinuousSequence(
+                    document.Entries.Select(entry => entry.Sequence).ToArray())
+                || !OwnedWorldVersionCompatibilityPolicy.JournalMatches(document.GameVersion,
+                    document.VersionTransitions, document.Entries.Count, ticket.GameVersion)
+                || !GameplayJournalContinuityPolicy.MatchesCheckpoint(
+                    checkpoint.JournalId,
+                    checkpoint.TrackingMode,
+                    checkpoint.HistoricalCoverageComplete,
+                    checkpoint.TrackingStartedAtGameTick,
+                    checkpoint.MinimumDurableThroughSequence,
+                    document.JournalId,
+                    document.TrackingMode,
+                    document.HistoricalCoverageComplete,
+                    document.TrackingStartedAtGameTick,
+                    document.Entries.Select(entry => entry.Sequence).ToArray())
+                || document.Entries.Count != checkpoint.MinimumDurableThroughSequence)
+                return false;
+
+            var transition = new GameplayJournalVersionTransition
+            {
+                FromGameVersion = ticket.GameVersion,
+                ToGameVersion = _gameVersion,
+                AdoptedAtGameTick = adoptedAtGameTick,
+                DurableThroughSequence = checkpoint.MinimumDurableThroughSequence,
+                RecordedAtUtc = DateTimeOffset.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            };
+            if (!OwnedWorldVersionCompatibilityPolicy.CanAppendTransition(document.GameVersion,
+                document.VersionTransitions, document.Entries.Count, ticket.GameVersion, _gameVersion, transition))
+                return false;
+
+            document.VersionTransitions.Add(transition);
+            return Encoding.UTF8.GetByteCount(PluginJson.Serialize(document)) <= MaximumReauthorizationJournalBytes;
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+            || exception is ArgumentException || exception is Newtonsoft.Json.JsonException)
+        {
+            return false;
+        }
     }
 
     private IReadOnlyList<string> CaptureReplicaTokens()

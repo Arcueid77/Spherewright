@@ -7,6 +7,7 @@ public static class NavigationCancellationPolicy
     public static bool Valid(PrepareMoveRequest r) => r.UserConfirmedInConversation
         && Guid.TryParseExact(r.CancelNavigationChallenge, "N", out _)
         && !r.UseNativeNavigation && !r.PreviewWalkingRoute && !r.AllowPassiveDrift
+        && r.NativeNavigationMaximumGameTicks is null
         && r.ExpectedWalkingGeometryHash is null && r.WalkingPreviewPoints is null
         && r.ArrivalTolerance == 0f && r.PlanetId > 0 && !string.IsNullOrWhiteSpace(r.ExpectedPlayerStateHash)
         && r.Target is { } t && Finite(t.X) && Finite(t.Y) && Finite(t.Z)

@@ -12,6 +12,8 @@ internal sealed partial class FlightCheckpointStore
 {
     private VoyagerJourneyRecord? _voyagerJourney;
     private bool _voyagerJourneyHardReadError;
+    private bool _voyagerJourneyHistoricalReadOnly;
+    internal bool HasReadOnlyPriorVersionVoyagerHistory => _voyagerJourneyHistoricalReadOnly;
     public string? VoyagerJourneyLoadError { get; private set; }
     public VoyagerJourneyRecord? VoyagerJourney => _voyagerJourney is null ? null
         : PluginJson.Deserialize<VoyagerJourneyRecord>(PluginJson.Serialize(_voyagerJourney));
@@ -26,9 +28,16 @@ internal sealed partial class FlightCheckpointStore
         bool failedLandingAdmissionProof = false)
     {
         rejection = string.Empty;
+        var replacingArchivedHistory = _voyagerJourneyHistoricalReadOnly;
         if (_voyagerJourneyHardReadError)
         {
             rejection = "Preserve the unreadable original journey; a fresh record cannot overwrite its unknown reserve.";
+            return false;
+        }
+        if (replacingArchivedHistory && _voyagerJourney is not null
+            && record.JourneyId == _voyagerJourney.JourneyId)
+        {
+            rejection = "The completed prior-version Voyager history is read-only and cannot be replaced or extended.";
             return false;
         }
         if (!ValidVoyagerJourney(record))
@@ -36,6 +45,7 @@ internal sealed partial class FlightCheckpointStore
             rejection = "The exact finite Voyager journey/reserve identity is incomplete.";
             return false;
         }
+        if (replacingArchivedHistory && !CanReplaceArchivedTrialHistory(record, out rejection)) return false;
         var temporary = Path.Combine(Path.GetDirectoryName(_ticketPath)!, ".voyager-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
@@ -59,6 +69,7 @@ internal sealed partial class FlightCheckpointStore
             if (File.Exists(VoyagerJourneyPath)) File.Replace(temporary, VoyagerJourneyPath, null, true);
             else File.Move(temporary, VoyagerJourneyPath);
             _voyagerJourney = PluginJson.Deserialize<VoyagerJourneyRecord>(PluginJson.Serialize(record));
+            _voyagerJourneyHistoricalReadOnly = false;
             VoyagerJourneyLoadError = null;
             return true;
         }
@@ -222,12 +233,15 @@ internal sealed partial class FlightCheckpointStore
 
     private VoyagerJourneyRecord ReadVoyagerRecord()
     {
-        using var stream = new FileStream(VoyagerJourneyPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > 65536) throw new InvalidDataException("Journey record exceeds its finite bound.");
-        using var reader = new StreamReader(stream, Encoding.UTF8, true);
-        var record = PluginJson.Deserialize<VoyagerJourneyRecord>(reader.ReadToEnd());
-        if (!ValidVoyagerJourney(record)) throw new InvalidDataException("Journey identity is invalid.");
-        return record!;
+        var bytes = ReadBoundedVoyagerEvidenceFile(VoyagerJourneyPath, 65536, "Journey record");
+        var record = DeserializeVoyagerEvidence<VoyagerJourneyRecord>(bytes);
+        if (ValidVoyagerJourney(record)) return record!;
+        if (IsReadOnlyCompletedTrialHistory(record, bytes))
+        {
+            _voyagerJourneyHistoricalReadOnly = true;
+            return record!;
+        }
+        throw new InvalidDataException("Journey identity is invalid.");
     }
 
     private static bool ValidVoyagerTransition(VoyagerJourneyRecord? old, VoyagerJourneyRecord next, bool exactRecovery,
@@ -271,9 +285,12 @@ internal sealed partial class FlightCheckpointStore
             && ((old.Phase != "completed" && old.Phase != "recovered_closed") || next.Phase == old.Phase);
     }
 
-    private bool ValidVoyagerJourney(VoyagerJourneyRecord? r) => r is not null && r.Version == 1
+    private bool ValidVoyagerJourney(VoyagerJourneyRecord? r) => ValidVoyagerJourneyStructure(r)
+        && r!.GameVersion == _gameVersion;
+
+    private static bool ValidVoyagerJourneyStructure(VoyagerJourneyRecord? r) => r is not null && r.Version == 1
         && Guid.TryParse(r.JourneyId, out _) && !string.IsNullOrWhiteSpace(r.OwnedSaveName)
-        && r.GameVersion == _gameVersion && r.HomePlanetId > 0 && r.HomeStarId > 0 && r.DestinationStarId > 0
+        && !string.IsNullOrWhiteSpace(r.GameVersion) && r.HomePlanetId > 0 && r.HomeStarId > 0 && r.DestinationStarId > 0
         && r.HomeStarId != r.DestinationStarId
         && r.PlannedSurfaceWorkGameTicks >= 0
         && r.PlannedSurfaceWorkGameTicks <= VoyagerRecoveryWindowPolicy.MaximumAdditionalVoyagerGameTicks
