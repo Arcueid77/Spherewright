@@ -957,6 +957,10 @@ public sealed partial class SpherewrightToolsTests
             recoveryMode, typeof(System.ComponentModel.DescriptionAttribute))!).Description;
         Assert.Contains("reauthorize_fixed_autosave0", recoveryModeDescription);
         Assert.Contains("evidence version4", recoveryModeDescription);
+        Assert.Contains($"{OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion} to {OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion}", recoveryModeDescription);
+        Assert.Contains("sixth transition", recoveryModeDescription);
+        Assert.Contains("separate confirmation after prepare", recoveryModeDescription);
+        Assert.DoesNotContain("five-transition limit", recoveryModeDescription);
         var expectedTick = prepare.GetParameters().Single(parameter => parameter.Name == "expectedRecoveryGameTick");
         var expectedTickDescription = ((System.ComponentModel.DescriptionAttribute)Attribute.GetCustomAttribute(
             expectedTick, typeof(System.ComponentModel.DescriptionAttribute))!).Description;
