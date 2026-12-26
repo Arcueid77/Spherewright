@@ -67,30 +67,32 @@ public sealed class NativeSurfaceNavigationHashCompatibilityTests
                 Add-Type -Path $ContractsPath
                 Add-Type -Path $CorePath
                 Add-Type -Path $NewtonsoftPath
-                $plan=New-Object Spherewright.Contracts.Actions.NativeSurfaceNavigationPlan
-                $plan.PlanetId=402
-                $plan.SessionId='synthetic-cross-runtime-session'
-                $plan.PlayerActionStateHash='synthetic-player-action'
-                $plan.Target.X=[single]123.456789
-                $plan.Target.Y=[single]-98.7654321
-                $plan.Target.Z=[single]45.6789123
-                $plan.ArcDistanceMetres=[double]100.123456789123456
-                $plan.NativeFlyThresholdMetres=50
-                $plan.NativeSailThresholdMetres=200
-                $plan.ArrivalToleranceMetres=4
-                $plan.MaximumGameTicks=3600
-                $plan.LandingReserveGameTicks=900
-                $plan.EnergyUpperPerTickJoules=[double]123456.789123456
-                $plan.RequiredLoadedEnergyJoules=$plan.EnergyUpperPerTickJoules*3600
-                $plan.BindingHash=[Spherewright.Bridge.Core.Safety.NativeSurfaceNavigationPolicy]::Hash($plan.SessionId,$plan.PlayerActionStateHash,$plan)
-                $prepared=New-Object Spherewright.Contracts.Actions.PreparedNormalAction
-                $prepared.Prepared=$true
-                $prepared.CommitAllowedNow=$true
-                $prepared.PlanToken='synthetic-classic-token'
-                $prepared.ActionKind='move'
-                $prepared.ExpectedStateHash=$plan.BindingHash
-                $prepared.NativeSurfaceNavigation=$plan
-                [Console]::WriteLine([Newtonsoft.Json.JsonConvert]::SerializeObject($prepared))
+                foreach ($ticks in @(3600,1800)) {
+                    $plan=New-Object Spherewright.Contracts.Actions.NativeSurfaceNavigationPlan
+                    $plan.PlanetId=402
+                    $plan.SessionId='synthetic-cross-runtime-session'
+                    $plan.PlayerActionStateHash='synthetic-player-action'
+                    $plan.Target.X=[single]123.456789
+                    $plan.Target.Y=[single]-98.7654321
+                    $plan.Target.Z=[single]45.6789123
+                    $plan.ArcDistanceMetres=[double]100.123456789123456
+                    $plan.NativeFlyThresholdMetres=50
+                    $plan.NativeSailThresholdMetres=200
+                    $plan.ArrivalToleranceMetres=4
+                    $plan.MaximumGameTicks=$ticks
+                    $plan.LandingReserveGameTicks=900
+                    $plan.EnergyUpperPerTickJoules=[double]123456.789123456
+                    $plan.RequiredLoadedEnergyJoules=$plan.EnergyUpperPerTickJoules*$ticks
+                    $plan.BindingHash=[Spherewright.Bridge.Core.Safety.NativeSurfaceNavigationPolicy]::Hash($plan.SessionId,$plan.PlayerActionStateHash,$plan)
+                    $prepared=New-Object Spherewright.Contracts.Actions.PreparedNormalAction
+                    $prepared.Prepared=$true
+                    $prepared.CommitAllowedNow=$true
+                    $prepared.PlanToken='synthetic-classic-token'
+                    $prepared.ActionKind='move'
+                    $prepared.ExpectedStateHash=$plan.BindingHash
+                    $prepared.NativeSurfaceNavigation=$plan
+                    [Console]::WriteLine([Newtonsoft.Json.JsonConvert]::SerializeObject($prepared))
+                }
                 """);
             var start = new ProcessStartInfo("powershell.exe")
             {
@@ -99,7 +101,7 @@ public sealed class NativeSurfaceNavigationHashCompatibilityTests
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
-            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-File", script,
+            foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
                 "-ContractsPath", typeof(NativeSurfaceNavigationPlan).Assembly.Location,
                 "-CorePath", typeof(NativeSurfaceNavigationPolicy).Assembly.Location,
                 "-NewtonsoftPath", Path.Combine(AppContext.BaseDirectory, "classic-runtime", "Newtonsoft.Json.dll") })
@@ -113,9 +115,12 @@ public sealed class NativeSurfaceNavigationHashCompatibilityTests
                 Assert.Fail("The owned classic-runtime hash probe exceeded its finite timeout.");
             }
             Assert.True(process.ExitCode == 0, await stderr);
-            var prepared = JsonSerializer.Deserialize<PreparedNormalAction>(await stdout,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            Assert.Equal(ExpectedHash, prepared!.NativeSurfaceNavigation!.BindingHash);
+            var preparedPlans = (await stdout).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => JsonSerializer.Deserialize<PreparedNormalAction>(line,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true })).ToArray();
+            Assert.Equal(2, preparedPlans.Length);
+            var prepared = preparedPlans[0]!;
+            Assert.Equal(ExpectedHash, prepared.NativeSurfaceNavigation!.BindingHash);
             var plan = Plan();
             var request = new PrepareMoveRequest
             {
@@ -125,6 +130,16 @@ public sealed class NativeSurfaceNavigationHashCompatibilityTests
                 ArrivalTolerance = plan.ArrivalToleranceMetres,
             };
             Assert.True(NativeSurfaceNavigationPolicy.ConfirmsEcho(plan.SessionId, request, prepared));
+            var shortPlan = preparedPlans[1]!;
+            var shortRequest = new PrepareMoveRequest
+            {
+                PlanetId = plan.PlanetId,
+                UseNativeNavigation = true,
+                NativeNavigationMaximumGameTicks = NativeSurfaceNavigationPolicy.ShortMaximumGameTicks,
+                Target = plan.Target,
+                ArrivalTolerance = plan.ArrivalToleranceMetres,
+            };
+            Assert.True(NativeSurfaceNavigationPolicy.ConfirmsEcho(plan.SessionId, shortRequest, shortPlan));
         }
         finally
         {

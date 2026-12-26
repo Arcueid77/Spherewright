@@ -5,11 +5,16 @@ namespace Spherewright.Bridge.Core.Safety;
 public static class NativeSurfaceNavigationPolicy
 {
     public const long MaximumGameTicks = 3600;
+    public const long ShortMaximumGameTicks = 1800;
     public const long LandingReserveGameTicks = 900;
 
     public static string? ValidateRequest(PrepareMoveRequest request)
     {
-        if (!request.UseNativeNavigation) return null;
+        if (!request.UseNativeNavigation)
+            return request.NativeNavigationMaximumGameTicks is null
+                ? null : "nativeNavigationMaximumGameTicks requires useNativeNavigation=true.";
+        if (request.NativeNavigationMaximumGameTicks is { } requestedMaximum && !IsSupportedMaximumGameTicks(requestedMaximum))
+            return "Native navigation maximum must be exactly 1800 or 3600 game ticks.";
         if (request.AllowPassiveDrift || request.PreviewWalkingRoute || request.WalkingPreviewPoints is not null
             || request.ExpectedWalkingGeometryHash is not null || !Finite(request.ArrivalTolerance)
             || request.ArrivalTolerance < 3 || request.ArrivalTolerance > 5 || request.Target is null
@@ -18,19 +23,31 @@ public static class NativeSurfaceNavigationPolicy
         return null;
     }
 
+    public static long ResolveMaximumGameTicks(PrepareMoveRequest request) =>
+        request.NativeNavigationMaximumGameTicks ?? MaximumGameTicks;
+
+    public static bool IsSupportedMaximumGameTicks(long maximumGameTicks) =>
+        maximumGameTicks is ShortMaximumGameTicks or MaximumGameTicks;
+
+    public static long? MaximumWorkGameTicks(long maximumGameTicks) =>
+        IsSupportedMaximumGameTicks(maximumGameTicks) ? maximumGameTicks - LandingReserveGameTicks : null;
+
     public static bool CanFund(double arc, double flyThreshold, double sailThreshold, double perTick,
-        double core, double loaded, double floor)
+        double core, double loaded, double floor, long maximumGameTicks = MaximumGameTicks)
         => new[] { arc, flyThreshold, sailThreshold, perTick, core, loaded, floor }.All(Finite)
+            && IsSupportedMaximumGameTicks(maximumGameTicks)
             && flyThreshold >= 20 && sailThreshold > flyThreshold && arc > flyThreshold
             && arc > 20 && arc <= Math.Min(500, sailThreshold) && perTick > 0 && floor >= 0
-            && core >= perTick * 2 && loaded >= floor + perTick * MaximumGameTicks
-            && Finite(floor + perTick * MaximumGameTicks);
+            && core >= perTick * 2 && loaded >= floor + perTick * maximumGameTicks
+            && Finite(floor + perTick * maximumGameTicks);
 
-    public static bool HasArrived(NativeSurfaceNavigationReadback readback, float tolerance)
+    public static bool HasArrived(NativeSurfaceNavigationReadback readback, float tolerance,
+        long maximumGameTicks = MaximumGameTicks)
         => readback.EvidenceVersion == 1 && readback.NativeNavigationStarted && readback.NativeFlyObserved
             && readback.NativeArrivalObserved && readback.NativeNavigationReleased
             && readback.MovementState is "Walk" or "Drift" or "Fly"
-            && readback.NativeGameTicks >= 0 && readback.NativeGameTicks <= MaximumGameTicks
+            && IsSupportedMaximumGameTicks(maximumGameTicks)
+            && readback.NativeGameTicks >= 0 && readback.NativeGameTicks <= maximumGameTicks
             && Finite(tolerance) && tolerance >= 3 && tolerance <= 5
             && readback.FinalSurfaceDistanceMetres is { } distance && Finite(distance)
             && distance >= 0 && distance <= tolerance;
@@ -45,11 +62,12 @@ public static class NativeSurfaceNavigationPolicy
     public static bool ConfirmsEcho(string sessionId, PrepareMoveRequest request, PreparedNormalAction? prepared)
     {
         var plan = prepared?.NativeSurfaceNavigation;
+        var maximumGameTicks = ResolveMaximumGameTicks(request);
         if (ValidateRequest(request) is not null || !request.UseNativeNavigation || plan is null || plan.Target is null
             || prepared is not { Prepared: true, CommitAllowedNow: true } || prepared.ActionKind != NormalActionKinds.Move
             || string.IsNullOrEmpty(prepared.PlanToken) || prepared.CommitBlockers is null || prepared.CommitBlockers.Count != 0
             || plan.EvidenceVersion != 1 || plan.NativeOperation != "PlayerNavigation.Navigate"
-            || plan.PlanetId != request.PlanetId || plan.MaximumGameTicks != MaximumGameTicks
+            || plan.PlanetId != request.PlanetId || plan.MaximumGameTicks != maximumGameTicks
             || plan.SessionId != sessionId || string.IsNullOrEmpty(plan.PlayerActionStateHash)
             || plan.LandingReserveGameTicks != LandingReserveGameTicks || plan.ArrivalToleranceMetres != request.ArrivalTolerance
             || plan.BindingHash != prepared.ExpectedStateHash || string.IsNullOrEmpty(plan.BindingHash)
@@ -62,10 +80,10 @@ public static class NativeSurfaceNavigationPolicy
         var error = Math.Sqrt(Math.Pow(requested.X / a - plan.Target.X / b, 2)
             + Math.Pow(requested.Y / a - plan.Target.Y / b, 2) + Math.Pow(requested.Z / a - plan.Target.Z / b, 2)) * b;
         return error <= .01 && plan.EnergyUpperPerTickJoules > 0
-            && plan.RequiredLoadedEnergyJoules == plan.ProtectedEnergyFloorJoules + plan.EnergyUpperPerTickJoules * MaximumGameTicks
+            && plan.RequiredLoadedEnergyJoules == plan.ProtectedEnergyFloorJoules + plan.EnergyUpperPerTickJoules * maximumGameTicks
             && CanFund(plan.ArcDistanceMetres, plan.NativeFlyThresholdMetres, plan.NativeSailThresholdMetres,
                 plan.EnergyUpperPerTickJoules, plan.EnergyUpperPerTickJoules * 2,
-                plan.RequiredLoadedEnergyJoules, plan.ProtectedEnergyFloorJoules);
+                plan.RequiredLoadedEnergyJoules, plan.ProtectedEnergyFloorJoules, maximumGameTicks);
     }
 
     private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);

@@ -1503,10 +1503,12 @@ public static partial class SpherewrightTools
         CancellationToken cancellationToken = default,
         [Description("Read-only bounded walking preview for an idle grounded player, with goal within16m. Returns native physics-pool geometry, observed compound body dimensions, bounded candidate waypoints and per-segment clearance. MCP planning stays outside Unity. Candidate and final surface samples bind one geometry hash. No token or player order is returned. Partial/unknown geometry or surface coverage remains partial; actual motion still requires separate fresh ordinary moves.")]
         bool previewWalkingRoute = false,
-        [Description("Opt-in Native same-planet navigation through PlayerNavigation.Navigate. Requires an owned local grounded player or released low-speed Drift/Fly bound to a fresh two-second inspection, unlocked thruster, no active journey, no existing navigation/order, arrivalTolerance3..5 and distance above the current Native fly threshold through the sail threshold (at most500m). The Plugin preserves current thresholds and proves complete energy funding. Require nativeSurfaceNavigation evidence before committing once. Completion proves Native Fly, surface-projected arrival and release of the original navigation task. Read finalSurfaceDistanceMetres, movementState and nativeDescentRequested. Normal descent and water drift may continue through a fresh movement action.")]
+        [Description("Opt-in Native same-planet navigation through PlayerNavigation.Navigate. Requires an owned local grounded player or released low-speed Drift/Fly bound to a fresh two-second inspection, unlocked thruster, no active journey, no existing navigation/order, arrivalTolerance3..5 and distance above the current Native fly threshold through the sail threshold (at most500m). The Plugin preserves current thresholds and proves complete energy funding. Require nativeSurfaceNavigation evidence before committing once. Completion proves Native Fly, surface-projected arrival and release of the original navigation task. Read finalSurfaceDistanceMetres, movementState and nativeDescentRequested. Normal descent and water drift may continue through a fresh movement action. Optional nativeNavigationMaximumGameTicks accepts only 1800 or 3600 when useNativeNavigation=true. Omitted means 3600. 1800 reserves 900 ticks for landing and allows at most 900 ticks of navigation work, while still requiring energy for the full 1800-tick window. No automatic fallback.")]
         bool useNativeNavigation = false,
         [Description("Only after explicit user consent to cancel this unowned local navigation. Copy cancelChallenge and exact target from get_player_state.")] string? cancelNavigationChallenge = null,
-        [Description("True only if the user explicitly agreed in this conversation to stop that exact route. Never infer approval.")] bool userConfirmedInConversation = false)
+        [Description("True only if the user explicitly agreed in this conversation to stop that exact route. Never infer approval.")] bool userConfirmedInConversation = false,
+        [Description("Optional Native navigation total game-tick cap. Only 1800 or 3600 is accepted, and only with useNativeNavigation=true. Omitted retains 3600. The 1800 option reserves 900 ticks for landing and requires full 1800-tick energy funding.")]
+        long? nativeNavigationMaximumGameTicks = null)
     {
         var request = new PrepareMoveRequest
         {
@@ -1516,6 +1518,7 @@ public static partial class SpherewrightTools
             StateHashVersion = stateHashVersion, AllowPassiveDrift = allowPassiveDrift,
             PreviewWalkingRoute = previewWalkingRoute,
             UseNativeNavigation = useNativeNavigation,
+            NativeNavigationMaximumGameTicks = nativeNavigationMaximumGameTicks,
         };
         if (cancelNavigationChallenge is not null || userConfirmedInConversation)
         {

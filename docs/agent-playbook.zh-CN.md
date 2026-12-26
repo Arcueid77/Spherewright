@@ -751,7 +751,7 @@ Move/Harvest失败可在原失败tick保留`movementDiagnostics`。合读位置�
 
 普通仓储转移与手搓可在本地Drift或低速Fly、无移动指令时保留新鲜服务器观察。`moveStateBinding`披露原始两秒观察、0.05m位移和0.15m/s速度界。库存、手持物、燃料状态、存活、容量和会话继续绑定，提交时重新核对转移距离。未接受的过期拒绝后，可重新观察并准备新方案。
 
-对已关闭旅程中的owned本地接地角色，或具有新鲜服务器有界观察且控制已释放的低速Drift/Fly角色，`spherewright_prepare_move(useNativeNavigation=true, arrivalTolerance=3..5)`选择游戏普通行星导航器。先重新读取角色hash，声明当前星球上接近当前径向高度或地表的目标。漂浮起点保留原始两秒观察、0.05m位移及0.15m/s速度界。原生阈值决定可用距离，须超过Fly阈值及20m，并保持在Sail阈值及500m以内。核对 `nativeSurfaceNavigation`的准确请求/会话绑定、当前阈值、完整3600tick能耗预算及900tick储备，并使用匹配Plugin/MCP及已解锁推进器。
+对已关闭旅程中的owned本地接地角色，或具有新鲜服务器有界观察且控制已释放的低速Drift/Fly角色，`spherewright_prepare_move(useNativeNavigation=true, arrivalTolerance=3..5)`选择游戏普通行星导航器。先重新读取角色hash，声明当前星球上接近当前径向高度或地表的目标。漂浮起点保留原始两秒观察、0.05m位移及0.15m/s速度界。原生阈值决定可用距离，须超过Fly阈值及20m，并保持在Sail阈值及500m以内。省略`nativeNavigationMaximumGameTicks`保留3600tick默认值，也可显式选择1800或3600。1800模式保留900tick落地储备并将导航工作最多限制为900tick，仍须证明完整1800tick能耗。核对`nativeSurfaceNavigation`及其哈希中的选定上限、完整能耗、储备、请求/会话绑定和当前阈值。不支持的值或混合参数会在Plugin准备前拒绝，不会自动降档。1800模式已有策略测试，尚无实机Native试跑证明。使用匹配Plugin/MCP及已解锁推进器。
 
 完整观测的队列配方解锁及原生戴森节点纬度科研可保留正常矩阵缓冲，并将科研工作计入导航能源预算。纬度科研要求唯一原生函数26、有限且大于0至90度的增量，以及0完成物品奖励。已观测的空配方解锁数组属于完整元数据。准备拒绝保留具体工作或充能前提。启动无人机施工、手搓或修改科研设置前，等待原导航任务释放并终结。
 

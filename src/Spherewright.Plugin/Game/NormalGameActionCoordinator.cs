@@ -58,6 +58,8 @@ internal sealed partial class NormalGameActionCoordinator
     {
         if (request.CancelNavigationChallenge is not null || request.UserConfirmedInConversation)
             return PrepareNavigationCancel(requestedSessionId, request);
+        var nativeNavigationError = NativeSurfaceNavigationPolicy.ValidateRequest(request);
+        if (nativeNavigationError is not null) return InvalidPlan(nativeNavigationError);
         var previewError = WalkingRoutePlanner.ValidateRequest(request);
         if (previewError is not null) return InvalidPlan(previewError);
         var common = ValidatePrepareCommon(requestedSessionId, request.PlanetId, request.StateHashVersion);

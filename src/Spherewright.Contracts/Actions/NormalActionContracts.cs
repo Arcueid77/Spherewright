@@ -139,6 +139,7 @@ public sealed class PrepareMoveRequest
     public string? CancelNavigationChallenge { get; set; }
     public bool UserConfirmedInConversation { get; set; }
     public bool UseNativeNavigation { get; set; }
+    public long? NativeNavigationMaximumGameTicks { get; set; }
     public bool PreviewWalkingRoute { get; set; }
     public string? ExpectedWalkingGeometryHash { get; set; }
     public List<Vector3Snapshot>? WalkingPreviewPoints { get; set; }

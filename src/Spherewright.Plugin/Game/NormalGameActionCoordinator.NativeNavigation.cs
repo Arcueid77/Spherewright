@@ -19,7 +19,7 @@ internal sealed partial class NormalGameActionCoordinator
             return GameCallResult<PreparedNormalAction>.Failed(captured.Error!);
         var binding = captured.Value;
         var result = AddPreparedPlan(NormalActionPlanPayload.ForNativeNavigation(binding), session,
-            NativeSurfaceNavigationPolicy.MaximumGameTicks,
+            binding.Plan.MaximumGameTicks,
             "Native planetary navigation observes Fly, surface-projected arrival and release of its task on the same owned planet. Normal flight or water drift may continue.");
         if (result.Value is not null)
         {
@@ -73,12 +73,13 @@ internal sealed partial class NormalGameActionCoordinator
                 Mathf.Abs(requested.magnitude - planet.realRadius)) > 8)
             return NavigationFailed("native_navigation_surface_target_required");
         var target = expected is null ? requested.normalized * player.position.magnitude : ToVector(expected.Plan.Target);
+        var maximumGameTicks = NativeSurfaceNavigationPolicy.ResolveMaximumGameTicks(request);
         var arc = PlayerNavigation.SphericalDistance(player.position, target, planet.realRadius, false);
         var energy = CaptureNavigationTickCost(player, out var costBlocker);
         if (!energy.HasValue) return NavigationFailed(costBlocker!);
         var loadedEnergy = CalculateAvailableFlightEnergy(player.mecha);
         if (!NativeSurfaceNavigationPolicy.CanFund(arc, nav.flyThreshold, nav.sailThreshold,
-            energy.Value, player.mecha.coreEnergy, loadedEnergy, 0))
+            energy.Value, player.mecha.coreEnergy, loadedEnergy, 0, maximumGameTicks))
             return NavigationFailed(FormattableString.Invariant(
                 $"native_navigation_threshold_or_complete_energy_budget_unproved (arc={arc:R}, fly={nav.flyThreshold:R}, sail={nav.sailThreshold:R}, joulesPerTick={energy.Value:R}, coreJoules={player.mecha.coreEnergy:R}, loadedJoules={loadedEnergy:R})"));
         if (expected is not null)
@@ -87,6 +88,7 @@ internal sealed partial class NormalGameActionCoordinator
                 || !ReferenceEquals(planet, expected.Planet) || !ReferenceEquals(controller, expected.Controller)
                 || !ReferenceEquals(nav, expected.Navigation) || !ReferenceEquals(player.mecha, expected.Mecha)
                 || nav.flyThreshold != expected.Plan.NativeFlyThresholdMetres || nav.sailThreshold != expected.Plan.NativeSailThresholdMetres
+                || maximumGameTicks != expected.Plan.MaximumGameTicks
                 || energy.Value > expected.Plan.EnergyUpperPerTickJoules
                 || loadedEnergy < expected.Plan.RequiredLoadedEnergyJoules)
                 return NavigationFailed("native_navigation_bound_threshold_or_funding_changed");
@@ -97,10 +99,10 @@ internal sealed partial class NormalGameActionCoordinator
             PlanetId = request.PlanetId, SessionId = sessionId, PlayerActionStateHash = actionHash,
             Target = Snapshot(target), ArcDistanceMetres = arc,
             NativeFlyThresholdMetres = nav.flyThreshold, NativeSailThresholdMetres = nav.sailThreshold,
-            ArrivalToleranceMetres = request.ArrivalTolerance, MaximumGameTicks = NativeSurfaceNavigationPolicy.MaximumGameTicks,
+            ArrivalToleranceMetres = request.ArrivalTolerance, MaximumGameTicks = maximumGameTicks,
             LandingReserveGameTicks = NativeSurfaceNavigationPolicy.LandingReserveGameTicks,
             EnergyUpperPerTickJoules = energy.Value,
-            RequiredLoadedEnergyJoules = energy.Value * NativeSurfaceNavigationPolicy.MaximumGameTicks,
+            RequiredLoadedEnergyJoules = energy.Value * maximumGameTicks,
         };
         plan.BindingHash = NativeSurfaceNavigationPolicy.Hash(sessionId, actionHash, plan);
         return GameCallResult<NativeNavigationBinding>.Succeeded(new NativeNavigationBinding
@@ -175,6 +177,7 @@ internal sealed partial class NormalGameActionCoordinator
         {
             PlanetId = payload.PlanetId, UseNativeNavigation = true, Target = expected.Plan.Target,
             ArrivalTolerance = expected.Plan.ArrivalToleranceMetres,
+            NativeNavigationMaximumGameTicks = expected.Plan.MaximumGameTicks,
         }, expected);
         return captured.Success && captured.Value is { } actual && actual.Plan.BindingHash == expected.Plan.BindingHash
             && ReferenceEquals(actual.World, expected.World) && ReferenceEquals(actual.Player, expected.Player)
@@ -291,11 +294,12 @@ internal sealed partial class NormalGameActionCoordinator
             else
             {
                 var cost = CaptureNavigationTickCost(player, out _);
+                var maximumWorkGameTicks = NativeSurfaceNavigationPolicy.MaximumWorkGameTicks(binding.Plan.MaximumGameTicks);
                 if (!player.mecha.constructionModule.allDronesIdle
                     || !cost.HasValue || cost.Value > binding.Plan.EnergyUpperPerTickJoules * (1 + 1e-8)
                     || player.mecha.coreEnergy < binding.Plan.EnergyUpperPerTickJoules * 2
                     || CalculateAvailableFlightEnergy(player.mecha) < binding.Plan.EnergyUpperPerTickJoules * binding.Plan.LandingReserveGameTicks
-                    || readback.NativeGameTicks >= binding.Plan.MaximumGameTicks - binding.Plan.LandingReserveGameTicks
+                    || maximumWorkGameTicks is null || readback.NativeGameTicks >= maximumWorkGameTicks.Value
                     || DateTimeOffset.UtcNow >= action.NavigationDeadline.AddSeconds(-30))
                     BeginNativeNavigationRelease(action, "The bounded navigation work or energy allowance ended.");
             }
@@ -313,7 +317,8 @@ internal sealed partial class NormalGameActionCoordinator
                 player.controller.actionFly.targetAltitude = 1f;
                 readback.NativeDescentRequested = true;
             }
-            if (action.NavigationFailure is null && NativeSurfaceNavigationPolicy.HasArrived(readback, action.Plan.ArrivalTolerance))
+            if (action.NavigationFailure is null && NativeSurfaceNavigationPolicy.HasArrived(readback,
+                action.Plan.ArrivalTolerance, binding.Plan.MaximumGameTicks))
                 Complete(action, "Native planetary navigation arrived and released its original task. Normal movement may continue on this planet.");
             else
                 Fail(action, action.NavigationFailure ?? "Native navigation released its task without the declared surface-arrival proof.");
