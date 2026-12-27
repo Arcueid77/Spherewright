@@ -18,7 +18,7 @@ Plugin, MCP, Contracts and Bridge.Core form one version-coupled monorepo. [Spher
 | Stacking implementation source | `19cd5eb505ffd30f4832f3bfbf0ced9ddad4a889`, with9 models/19 directed pairs, warehouse-layer filters and real piler aggregation. Both implementation layouts passed cold continuation with47 members and the complete backpack preserved |
 | 0.5 publication | GitHub tag and six release assets are published and downloaded-byte-verified. The release source adds eight Markdown files to the live-accepted implementation. Thunderstore publicly lists0.5.0 on2026-11-11 |
 
-Choose the v0.6.3 manual or Thunderstore ZIP from [GitHub Releases](https://github.com/Arcueid77/Spherewright/releases) and check its SHA-256. Update the Plugin and MCP together. [Installation and upgrades](docs/release-installation.md) · [Release notes](docs/release-notes/v0.6.3.md) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
+Choose the v0.6.3 manual or Thunderstore ZIP from [GitHub Releases](https://github.com/Arcueid77/Spherewright/releases) and check its SHA-256. Update the Plugin and MCP together to get the bundled `System.Text.Json` 10.0.16 security fix. [Installation and upgrades](docs/release-installation.md) · [Release notes](docs/release-notes/v0.6.3.md) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
 
 A newer, unverified DSP version requires explicit approval in the Agent conversation for that exact build. Use an isolated game and save directory with a new world or copies. You can revoke approval at any time.
 

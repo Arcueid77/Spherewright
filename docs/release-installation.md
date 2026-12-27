@@ -27,6 +27,8 @@ End users need no source checkout or .NET SDK. Keep Plugin, MCP and shared assem
 
 ## Upgrading from 0.6.2
 
+Both packages ship a self-contained MCP server with `System.Text.Json` 10.0.16. Updating the system .NET runtime alone leaves the old copy in place.
+
 1. Save normally and exit DSP. Stop the old MCP server. Back up the saves, BepInEx configuration and protected runtime directory including the journal. Keep credentials out of the package.
 2. For manual installs, extract all of `Spherewright-0.6.3-win-x64.zip`, run its `install.ps1` against the same game directory and point the Agent to the returned MCP executable. With a mod manager, update both components in the same profile and avoid duplicate Plugin copies.
 3. Start DSP. Check that BepInEx loads Spherewright 0.6.3, MCP initializes as `0.6.3.0` and `spherewright_get_status` reports the expected connection and game build. Existing configuration, saves and MCP calls need no conversion. Upgrading Spherewright never migrates a game save automatically.

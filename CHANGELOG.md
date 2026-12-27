@@ -4,6 +4,7 @@
 
 ## 0.6.3 — Maintenance
 
+- Update the MCP server bundled in both packages to `System.Text.Json` 10.0.16 for CVE-2026-128145 and CVE-2026-136570.
 - Allow one-way migration of an expired owned primary from 29151 to 29659 with separate trial and migration confirmations. Verify the first backup and preserve proven completed blueprint and flight records.
 - Add an optional 1800-tick local navigation limit while retaining the 3600-tick default. Strengthen navigation release and vein burial checks.
 - Index input sorters by destination to avoid repeated scans during factory diagnostics. [Release notes](docs/release-notes/v0.6.3.md)

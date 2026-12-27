@@ -15,6 +15,7 @@
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="System.IO.FileSystem.AccessControl" />
+    <PackageReference Include="System.Text.Json" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="..\..\docs\agent-playbook.md"

@@ -18,7 +18,7 @@ Plugin、MCP、Contracts 和 Bridge.Core 构成一个版本强耦合的 monorepo
 | 叠放实现源码 | `19cd5eb505ffd30f4832f3bfbf0ced9ddad4a889`，9模型/19有向组合、分层仓储筛选及真实合堆。其两种实现包布局分别通过冷恢复，47成员和完整背包保持 |
 | 0.5 发布 | GitHub标签及6个附件已正式发布，回下载字节核对通过。发布源码在已实测实现上仅增加8份Markdown变更。2026-11-11的Thunderstore公开页已列出0.5.0 |
 
-从 [GitHub Releases](https://github.com/Arcueid77/Spherewright/releases) 选择 v0.6.3 手动包或 Thunderstore 布局包，并核对 SHA-256。升级时同时更换 Plugin 和 MCP。[安装与升级](docs/release-installation.zh-CN.md) · [更新说明](docs/release-notes/v0.6.3.zh-CN.md) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
+从 [GitHub Releases](https://github.com/Arcueid77/Spherewright/releases) 选择 v0.6.3 手动包或 Thunderstore 布局包，并核对 SHA-256。升级时请同时更换 Plugin 和 MCP，以应用包内 `System.Text.Json` 10.0.16 的安全修复。[安装与升级](docs/release-installation.zh-CN.md) · [更新说明](docs/release-notes/v0.6.3.zh-CN.md) · [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)
 
 未验证的新版 DSP 需要在 Agent 对话中单独批准本次检测到的精确版本，可随时撤销。请使用独立的游戏目录和存档目录，只用新档或副本。
 

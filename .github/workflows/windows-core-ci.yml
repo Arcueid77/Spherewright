@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - "0.6.3"
   pull_request:
     branches:
       - main
+      - "0.6.3"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +31,7 @@ jobs:
           cache: true
           cache-dependency-path: '**/packages.lock.json'
 
-      - name: Restore locked dependencies
+      - name: Restore and audit locked dependencies including transitive packages
         run: dotnet restore Spherewright.Core.slnf --locked-mode
 
       - name: Build Core solution

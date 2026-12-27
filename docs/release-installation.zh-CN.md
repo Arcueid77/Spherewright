@@ -27,6 +27,8 @@ v0.6.3 适用于 Windows x64、DSP `0.10.35.29151` 和 BepInEx `5.4.17.0`。从[
 
 ## 从 0.6.2 升级
 
+两种发布包的自包含 MCP 都内置 `System.Text.Json` 10.0.16。仅更新系统 .NET 运行时无法替换旧包内的依赖。
+
 1. 正常保存并退出 DSP，停止旧 MCP。备份存档目录、BepInEx 配置、受保护的运行目录和日志。不要把凭据放进安装包。
 2. 手动安装请完整解压 `Spherewright-0.6.3-win-x64.zip`，对原游戏目录运行包内的 `install.ps1`，把 Agent 指向安装结果中的新 MCP 路径。使用模组管理器时，在原配置中一起更新 Plugin 和 MCP，避免重复加载。
 3. 启动游戏，确认 BepInEx 加载 Spherewright 0.6.3，MCP 初始化返回 `0.6.3.0`，再调用 `spherewright_get_status` 核对连接和游戏版本。原有配置、存档和 MCP 调用无需改写。升级插件不会自动迁移游戏存档。
