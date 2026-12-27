@@ -357,4 +357,45 @@ foreach ($suffix in @('supply_mecha_warpers','voyager_flight','cancel_voyager_fl
 foreach($rule in @('spherewright_prepare_supply_mecha_warpers','mechaWarperSupplyReadback','nativeReturnedSuccess','readbackComplete','spherewright_prepare_voyager_flight','spherewright_commit_voyager_flight','spherewright_prepare_cancel_voyager_flight','spherewright_commit_cancel_voyager_flight','returnCoreEnergyMinimumJoules','maximumWarpGameTicksPerLeg')){
     Assert-Rejects { Test-VoyagerSurface @(New-TestVoyagerSurface) ($voyagerPlaybook.Replace($rule,'')) } 'Voyager playbook lacks';$cases++
 }
-[pscustomobject]@{passed=$cases;failed=0;scope='offline 0.4/0.5 package surface policy only; no game or ZIP validation'} | ConvertTo-Json
+$currentPlaybook = $voyagerPlaybook + ' spherewright_get_dyson_state generatedEnergyPerTick capacityEnergyPerTick receiverCoverageComplete nativeNavigationMaximumGameTicks'
+function New-TestCurrentSurface {
+    $tools = @(New-TestVoyagerSurface)
+    $schema = ($tools | Where-Object name -CEQ 'spherewright_prepare_move').inputSchema
+    $schema | Add-Member -NotePropertyName required -NotePropertyValue @('sessionId')
+    $schema.properties | Add-Member -NotePropertyName nativeNavigationMaximumGameTicks -NotePropertyValue ([pscustomobject]@{type=@('integer','null')})
+    $tools
+    $fields = [ordered]@{sessionId=[pscustomobject]@{type='string'}}
+    foreach ($name in @('planetId','layerId','stateHashVersion')) { $fields[$name]=[pscustomobject]@{type='integer'} }
+    [pscustomobject]@{name='spherewright_get_dyson_state';description='READ-ONLY tokenless executable=false commitAllowedNow=false'
+        annotations=[pscustomobject]@{readOnlyHint=$true;destructiveHint=$false;idempotentHint=$true;openWorldHint=$false}
+        inputSchema=[pscustomobject]@{type='object';properties=[pscustomobject]$fields}}
+    foreach ($name in @('decide_game_version_trial','preview_same_session_surface_recovery','prepare_return_to_main_menu',
+        'commit_return_to_main_menu','inspect_factory_component')) { [pscustomobject]@{name="spherewright_$name"} }
+}
+function Test-CurrentSurface([object[]]$Surface, [string]$Text=$currentPlaybook, [object[]]$ResourceList=$resources) {
+    Assert-SpherewrightPackageSurface -Version '0.7.0' -Tools $Surface -Resources $ResourceList -PackagedPlaybook $Text -ResourcePlaybook $Text
+}
+$current = @(New-TestCurrentSurface)
+Test-CurrentSurface $current; $cases++
+foreach ($name in @('decide_game_version_trial','preview_same_session_surface_recovery','inspect_factory_component','prepare_move')) {
+    $caseTools = @(New-TestCurrentSurface)
+    ($caseTools | Where-Object name -CEQ "spherewright_$name").name = 'spherewright_unexpected_tool'
+    $expected = if ($name -eq 'prepare_move') { 'move tool is missing' } else { '78 tools' }
+    Assert-Rejects { Test-CurrentSurface $caseTools } $expected; $cases++
+}
+Assert-Rejects { Test-CurrentSurface ($current + [pscustomobject]@{name='extra'}) } '78 tools'; $cases++
+Assert-Rejects { Test-CurrentSurface $current $currentPlaybook ($resources + [pscustomobject]@{uri='extra'}) } '78 tools'; $cases++
+Assert-Rejects { Test-CurrentSurface $current ($currentPlaybook.Replace('nativeNavigationMaximumGameTicks','')) } 'optional native navigation'; $cases++
+$schema = ($current | Where-Object name -CEQ 'spherewright_prepare_move').inputSchema
+$schema.required += 'nativeNavigationMaximumGameTicks'
+Assert-Rejects { Test-CurrentSurface $current } 'optional native navigation'; $cases++
+$schema.required = @('sessionId')
+$schema.properties.nativeNavigationMaximumGameTicks.type = 'integer'
+Test-CurrentSurface $current; $cases++
+foreach ($types in @('string','null','integer,string','integer,integer')) {
+    $schema.properties.nativeNavigationMaximumGameTicks.type = @($types.Split(','))
+    Assert-Rejects { Test-CurrentSurface $current } 'native navigation schema type'; $cases++
+}
+$schema.properties.PSObject.Properties.Remove('nativeNavigationMaximumGameTicks')
+Assert-Rejects { Test-CurrentSurface $current } 'native navigation schema'; $cases++
+[pscustomobject]@{passed=$cases;failed=0;scope='offline 0.4/0.5/0.7 package surface policy only; no game or ZIP validation'} | ConvertTo-Json

@@ -4,6 +4,10 @@
 
 ## 0.7.0 — Release Candidate (unreleased)
 
+- Allow one-way migration of expired owned primaries from 29151 to 29659 only during an approved exact-build trial with separate migration confirmation. Verify the backup and promoted file again and preserve proven completed blueprint and Voyager history.
+- Offer an 1800-tick Native navigation limit alongside the 3600-tick default. Check residual flight state on release and route ownership before aborting. Verify all miner slots and buried collider height after foundation placement.
+- Index input sorters by destination in factory diagnostics. Update MCP to `System.Text.Json` 10.0.16, audit transitive dependencies at restore, and verify assembly identity, source commit and tool schemas in release checks.
+
 - Extend Native factory-blueprint inspection, siting, power assessment, production planning, and construction records to cover 150 objects. Use the save's Mass Construction limit, submit the whole layout by default, and retain smaller batches, pause, cancellation, and continuation from the original build record.
 - Paginate the same Dyson layer across one snapshot with separate topology and physical delivery counts. Configure eligible ray receivers for electricity or photons through the Native mode change.
 - Deliver items between supported Native warehouses using local couriers, configure minimum station loads, and supply eligible assembler inputs with conserved transfers.

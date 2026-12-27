@@ -57,6 +57,24 @@ $contractC = New-Contract 'c' 2 '1.0.0' ('b' * 40)
 $contractD = New-Contract 'd' 1 '1.0.0' ('b' * 40) 'renamed'
 $wrongProductVersion = New-Contract 'wrong-product-version' 1 '1.0.0' ('b' * 40) -ProductVersion '0.7.9'
 $changedErrorConstant = New-Contract 'changed-error-constant' 1 '1.0.0' ('b' * 40) -ErrorCode 'CHANGED'
+# Reuse the SDK-built fixtures so that Windows PE resources and managed metadata are both present.
+. (Join-Path $PSScriptRoot 'SpherewrightPackageSurface.ps1')
+Assert-SpherewrightReleaseVersions -Paths $contractA -Version '0.7.9' -Commit ('a' * 40)
+$renamedAssembly = Join-Path $taskRoot 'renamed.dll'
+[IO.File]::Copy($contractA, $renamedAssembly)
+foreach ($case in @(
+    @{ Path=$contractA; Version='0.7.9'; Commit=('b' * 40); Reason='source mismatch' }
+    @{ Path=$contractA; Version='1.0.0'; Commit=('a' * 40); Reason='source mismatch' }
+    @{ Path=$renamedAssembly; Version='0.7.9'; Commit=('a' * 40); Reason='Assembly identity mismatch' }
+)) {
+    try {
+        Assert-SpherewrightReleaseVersions -Paths $case.Path -Version $case.Version -Commit $case.Commit
+        throw 'The release identity check accepted inconsistent metadata.'
+    } catch {
+        if (!$_.Exception.Message.Contains($case.Reason)) { throw }
+    }
+}
+
 $left = Join-Path $taskRoot 'baseline.json'; $right = Join-Path $taskRoot 'candidate.json'
 Write-Json $left (Metadata '0.7.9.0'); Write-Json $right (Metadata '1.0.0.0')
 $same = Invoke-FixtureComparison 'same' $left $contractA $right $contractB

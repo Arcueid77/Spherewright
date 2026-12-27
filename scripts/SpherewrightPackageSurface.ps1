@@ -20,6 +20,30 @@ function Assert-SpherewrightNoCodeViewRecord {
     }
 }
 
+# Verify the PE resources for both apphosts as well as the managed libraries.
+# The SDK stamps the commit into ProductVersion / AssemblyInformationalVersion.
+function Assert-SpherewrightReleaseVersions {
+    param(
+        [Parameter(Mandatory)][string[]]$Paths,
+        [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$')][string]$Version,
+        [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Commit
+    )
+    $numeric = ($Version -split '-', 2)[0] + '.0'
+    foreach ($path in $Paths) {
+        $file = [IO.Path]::GetFullPath($path)
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
+        if ($info.ProductVersion -cne "$Version+$Commit" -or $info.FileVersion -cne $numeric) {
+            throw "Product version or source mismatch in $([IO.Path]::GetFileName($file))."
+        }
+        if ([IO.Path]::GetExtension($file) -ieq '.dll') {
+            $assembly = [Reflection.AssemblyName]::GetAssemblyName($file)
+            if ($assembly.Version.ToString() -cne $numeric -or $assembly.Name -cne [IO.Path]::GetFileNameWithoutExtension($file)) {
+                throw "Assembly identity mismatch in $([IO.Path]::GetFileName($file))."
+            }
+        }
+    }
+}
+
 # Protocol-only checks. No Bridge request or gameplay action is sent by this policy.
 function Assert-SpherewrightPackageSurface {
     param(
@@ -96,7 +120,7 @@ function Assert-SpherewrightPackageSurface {
     }
     # The tool names did not change when geometry/route qualification was added.
     # A same-count older MCP must not qualify as the current package surface.
-    function Get-RequiredPackageSchemaNode($Schema, [string]$Path, [string]$ExpectedType, [string]$Context='read-only geometry/route') {
+    function Get-RequiredPackageSchemaNode($Schema, [string]$Path, [string]$ExpectedType, [string]$Context='read-only geometry/route', [switch]$AllowNull) {
         $node = $Schema
         foreach ($part in $Path.Split('.')) {
             $container = if ($part -ceq 'items') { $node } else {
@@ -114,7 +138,7 @@ function Assert-SpherewrightPackageSurface {
         if ($type) { $types = @($type.Value) }
         $invalidTypes = @($types | Where-Object {
             $_ -isnot [string] -or ($_ -cne $ExpectedType -and
-                ($_ -cne 'null' -or $ExpectedType -cnotin @('object', 'array', 'string')))
+                ($_ -cne 'null' -or (-not $AllowNull -and $ExpectedType -cnotin @('object', 'array', 'string'))))
         }).Count -gt 0
         if ($types.Count -lt 1 -or $types.Count -gt 2 -or $types -cnotcontains $ExpectedType -or
             $invalidTypes -or @($types | Select-Object -Unique).Count -ne $types.Count) {
@@ -363,6 +387,23 @@ function Assert-SpherewrightPackageSurface {
             if ($ResourcePlaybook.IndexOf($rule,[StringComparison]::Ordinal) -lt 0) {
                 throw "The Ascension playbook lacks $rule."
             }
+        }
+    }
+    if ($Version.Major -eq 0 -and $Version.Minor -eq 7) {
+        if ($Tools.Count -ne 78 -or $Resources.Count -ne 1 -or
+            $toolNames -cnotcontains 'spherewright_decide_game_version_trial' -or
+            $toolNames -cnotcontains 'spherewright_preview_same_session_surface_recovery' -or
+            $toolNames -cnotcontains 'spherewright_inspect_factory_component') {
+            throw 'The 0.7 package requires 78 tools including trial consent, surface recovery and component inspection, and one playbook.'
+        }
+        $move = @($Tools | Where-Object name -CEQ 'spherewright_prepare_move')
+        if ($move.Count -ne 1) { throw 'The move tool is missing.' }
+        $schema = $move[0].inputSchema
+        $field = 'nativeNavigationMaximumGameTicks'
+        $null = Get-RequiredPackageSchemaNode $schema $field 'integer' 'native navigation' -AllowNull
+        $required = $schema.PSObject.Properties['required']
+        if (($required -and @($required.Value) -ccontains $field) -or !$ResourcePlaybook.Contains($field)) {
+            throw 'Missing or incompatible optional native navigation limit.'
         }
     }
     if ($Version.Major -eq 0 -and $Version.Minor -eq 4) {
