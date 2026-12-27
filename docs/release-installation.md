@@ -44,6 +44,8 @@ Copy the `mcpExecutable` path from the installer output. Use it in the connectio
 
 ## Upgrade and uninstall
 
+The 0.7 development line references `System.Text.Json` 10.0.16 directly in MCP and audits direct and transitive dependencies at restore. A self-contained server ships its own runtime libraries. Updating the system .NET runtime leaves that copy in place. Upgrade the Plugin and the complete MCP directory from the same build together, then check both component versions and source commits.
+
 1. Save normally, exit DSP and stop the MCP host. Keep a backup of the owned save, its protected ticket replicas and Journal, and the active Plugin and MCP paths from the previous installer result.
 2. For an upgrade, verify and extract the intended ZIP, then run its installer. Use the newly reported `mcpExecutable` in the MCP host and perform the connection check below. Keep the previous backup until the new version and save recovery have been verified.
 3. If the installer reports a pending operation, use its recorded targets and operation ID with the recovery preview. [Manual installation recovery](installation-recovery.md)

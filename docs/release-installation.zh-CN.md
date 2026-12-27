@@ -44,6 +44,8 @@ $dspDir = Read-Host 'Exact DSP installation directory'
 
 ## 升级与卸载
 
+0.7 开发线的 MCP 直接引用 `System.Text.Json` 10.0.16，还原依赖时同时审计直接和传递依赖。自包含服务器随包携带自己的运行库，升级系统 .NET 不会更新该副本。升级时请一并替换同一构建的 Plugin 与完整 MCP 目录，并核对两个组件的版本及源码提交。
+
 1. 正常保存并退出 DSP，停止 MCP 宿主。备份自有存档、受保护的票据副本和 Journal，保留上次安装结果中的 Plugin 与 MCP 路径。
 2. 升级时核验目标 ZIP 并完整解压，运行其中的安装器。在 MCP 宿主改用新结果中的 `mcpExecutable`，再按下文核对连接。验证新版本及存档恢复后，再处理旧备份。
 3. 若安装器报告待恢复操作，使用其记录的目标路径和操作 ID 运行恢复预览。[手动安装恢复](installation-recovery.zh-CN.md)

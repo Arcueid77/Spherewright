@@ -17,7 +17,7 @@
       "spherewright.bridge.core": {
         "type": "Project",
         "dependencies": {
-          "Spherewright.Contracts": "[1.0.0, )"
+          "Spherewright.Contracts": "[0.7.0, )"
         }
       },
       "spherewright.contracts": {
