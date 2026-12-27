@@ -103,7 +103,10 @@ public sealed class OwnedSaveRecoveryLease : IDisposable
     }
 
     public static OwnedSaveRecoveryLease Open(string fixedSlotPath, string protectedIdentity,
-        GameVersionAdmission? admission = null, bool allowTrialMigrationSource = false) =>
+        GameVersionAdmission? admission = null) => Open(fixedSlotPath, protectedIdentity, admission, false);
+
+    public static OwnedSaveRecoveryLease Open(string fixedSlotPath, string protectedIdentity,
+        GameVersionAdmission? admission, bool allowTrialMigrationSource) =>
         OpenCore(fixedSlotPath, protectedIdentity, allowRenamedIdentity: false, admission, allowTrialMigrationSource);
 
     // This is only a file reader, not a source selector or authorization.

@@ -242,8 +242,7 @@ internal sealed partial class NormalGameActionCoordinator
             if (id <= 0 || id >= factory.veinCursor || !seen.Add(id)) return false;
             ref var v = ref factory.veinPool[id];
             if (v.id != id || v.type == EVeinType.None || v.productId <= 0 || v.amount <= 0 || v.groupIndex <= 0
-                || v.colliderId <= 0 || v.minerCount != 0 || v.minerId0 != 0 || v.minerId1 != 0
-                || v.minerId2 != 0 || v.minerId3 != 0 || v.pos.magnitude <= planet.realRadius - 45f)
+                || !UnminedFoundationVein(v) || v.pos.magnitude <= planet.realRadius - 45f)
                 return false;
             var collider = planet.physics.GetColliderData(v.colliderId);
             if (collider.objId != id || collider.objType != EObjectType.Vein) return false;
@@ -267,19 +266,30 @@ internal sealed partial class NormalGameActionCoordinator
         return rows.Any(row => row.WillBury);
     }
 
+    private static bool UnminedFoundationVein(in VeinData vein) =>
+        vein.colliderId > 0 && vein.minerCount == 0 && vein.minerId0 == 0 && vein.minerId1 == 0
+        && vein.minerId2 == 0 && vein.minerId3 == 0;
+
     private static bool VerifyReformedVeins(PlanetFactory factory, TerrainFoundationPlan plan)
     {
-        if (!TerrainFoundationPolicy.ValidVeins(plan)) return false;
+        if (!TerrainFoundationPolicy.ValidVeins(plan) || factory.veinPool is null
+            || factory.veinCursor > factory.veinPool.Length) return false;
         foreach (var row in plan.AffectedVeins)
         {
+            if (row.NodeId >= factory.veinCursor) return false;
             ref var v = ref factory.veinPool[row.NodeId];
             if (v.id != row.NodeId || v.productId != row.ProductItemId || v.type.ToString() != row.ResourceType
-                || v.groupIndex != row.GroupIndex || v.amount != row.Amount || v.minerCount != 0
+                || v.groupIndex != row.GroupIndex || v.amount != row.Amount || !UnminedFoundationVein(v)
                 || !((v.pos - ToVector(row.ExpectedPosition)).sqrMagnitude < 0.000001f)
                 || (v.pos.magnitude < factory.planet.realRadius - 45f) != row.WillBury) return false;
             var collider = factory.planet.physics.GetColliderData(v.colliderId);
             if (collider.objType != EObjectType.Vein || collider.objId != row.NodeId
+                || !TerrainFoundationPolicy.IsFinitePosition(Snapshot(collider.pos))
                 || (collider.pos.magnitude < factory.planet.realRadius - 45f) != row.WillBury) return false;
+            // The native brush puts the buried collider 0.4 m above the vein.
+            // The depth threshold alone would also accept a stale collider several metres away.
+            if (row.WillBury && !(Mathf.Abs(collider.pos.magnitude - (factory.planet.realRadius - 50f + 0.4f)) < 0.001f))
+                return false;
         }
         return true;
     }

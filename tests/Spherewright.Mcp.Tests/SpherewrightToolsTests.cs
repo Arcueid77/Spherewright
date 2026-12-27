@@ -509,6 +509,14 @@ public sealed partial class SpherewrightToolsTests
         var tools = provider.GetServices<McpServerTool>().ToArray();
         var tool = Assert.Single(tools, t => t.ProtocolTool.Name == "spherewright_prepare_resume_owned_game");
         Assert.Equal(78, tools.Length);
+        string? ParameterHelp(string toolName, string field) => Assert.Single(tools, t => t.ProtocolTool.Name == toolName)
+            .ProtocolTool.InputSchema.GetProperty("properties").GetProperty(field).GetProperty("description").GetString();
+        Assert.Contains("hasTask, navigating and useFly all false", ParameterHelp("spherewright_prepare_move", "useNativeNavigation"));
+        Assert.Contains("Every miner slot must be empty", ParameterHelp("spherewright_prepare_configure_building", "buryVeins"));
+        var mode = ParameterHelp("spherewright_prepare_resume_owned_game", "recoveryMode");
+        Assert.Contains("sixth transition", mode);
+        Assert.Contains("separate confirmation after prepare", mode);
+        Assert.DoesNotContain("five-transition limit", mode);
         var schema = tool.ProtocolTool.InputSchema;
         var names = new[] { "recoveryDeadlineUtc", "recoveryScope", "maximumChargeGameTicks", "maximumChargeWallSeconds" };
         foreach (var name in names)
@@ -957,6 +965,10 @@ public sealed partial class SpherewrightToolsTests
             recoveryMode, typeof(System.ComponentModel.DescriptionAttribute))!).Description;
         Assert.Contains("reauthorize_fixed_autosave0", recoveryModeDescription);
         Assert.Contains("evidence version4", recoveryModeDescription);
+        Assert.Contains($"{OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion} to {OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion}", recoveryModeDescription);
+        Assert.Contains("sixth transition", recoveryModeDescription);
+        Assert.Contains("separate confirmation after prepare", recoveryModeDescription);
+        Assert.DoesNotContain("five-transition limit", recoveryModeDescription);
         var expectedTick = prepare.GetParameters().Single(parameter => parameter.Name == "expectedRecoveryGameTick");
         var expectedTickDescription = ((System.ComponentModel.DescriptionAttribute)Attribute.GetCustomAttribute(
             expectedTick, typeof(System.ComponentModel.DescriptionAttribute))!).Description;
@@ -3833,6 +3845,7 @@ public sealed partial class SpherewrightToolsTests
         using var provider = services.BuildServiceProvider();
         var tools = provider.GetServices<McpServerTool>().ToDictionary(t => t.ProtocolTool.Name, t => t.ProtocolTool);
         Assert.Contains("resumeBuildId", tools["spherewright_prepare_blueprint_build"].InputSchema.ToString());
+        Assert.Contains("only fully completed history", tools["spherewright_get_blueprint_builds"].Description);
         var progressSchema = tools["spherewright_get_blueprint_builds"].InputSchema.ToString();
         Assert.Contains("\"page\"", progressSchema);
         Assert.Contains("\"expectedStateHash\"", progressSchema);

@@ -1060,8 +1060,8 @@ internal sealed partial class GameStateReader
             }
 
             ref var inserter = ref inserterPool[inserterId];
-            if (inserter.id == 0 || inserter.insertTarget != productionEntityId) continue;
             if (inserter.id != inserterId || inserter.id != binding.ComponentId
+                || inserter.insertTarget != productionEntityId
                 || inserter.entityId <= 0
                 || inserter.entityId >= factory.entityCursor
                 || inserter.entityId >= factory.entityPool.Length)

@@ -22,7 +22,7 @@ Lab 从原始启动请求计时，直到首笔真实游戏操作。2026-11-16 �
 新出航预览还可选填 `plannedSurfaceWorkGameTicks`，范围为 0 至 5184000。它加入受保护旅程总时长，原去程及返程飞行上限不变；该值绑定航线哈希并在旅程记录中保持不可变，返航不能追加。未显式设置墙钟时，按现场工作量推导不超过 24 小时的有限时钟。填 0 保留旧航线哈希及存档记录形状；这只是时间预算，不会推进游戏，也不提供能源、物品或施工。 非零现场时长写入活动旅程后，需要匹配或更新的运行版本；只支持 108000 tick 的旧版本可能拒绝该记录，因此旅程关闭前保留匹配运行文件及完整备份。
 
 
-0.7 开发线在 DSP `0.10.35.29151` 上使用 Bridge 协议 `1`。MCP 服务注册 77 个工具和 1 份 Markdown 指南资源。已发布的 0.6.0 说明保留该版本的发行记录。 [0.6.0 发行说明](release-notes/v0.6.0.zh-CN.md) · [安全模型](safety-model.zh-CN.md) · [Agent 指南](agent-playbook.zh-CN.md)
+0.7 开发线在 DSP `0.10.35.29151` 上使用 Bridge 协议 `1`。MCP 服务注册 78 个工具和 1 份 Markdown 指南资源。已发布的 0.6.0 说明保留该版本的发行记录。 [0.6.0 发行说明](release-notes/v0.6.0.zh-CN.md) · [安全模型](safety-model.zh-CN.md) · [Agent 指南](agent-playbook.zh-CN.md)
 
 晋升 1.0.0 前，从最后一个通过验收的 0.7.x 归档和拟晋升的 1.0.0 归档分别采集 MCP 初始化、完整工具和资源目录及各资源内容，并比较两边的公共 Contracts 程序集。比较器先核对两端的源码戳、预期版本和证据 SHA-256，再对产品版本字段作归一化。其余初始化字段、工具和资源信息、公共契约类型及常量须零差异。行为兼容、存档与迁移另行验证。 [公共接口比较器](../scripts/compare-public-interface.ps1)
 
@@ -652,6 +652,8 @@ commit保留常规plan/session/idempotency绑定，并且还须提供 `userConfi
 可选 `swarmOrbits` 观察覆盖现有普通原生轨道池、保留轨道30、半径边界及太阳帆数量；为null表示无法证明完整绑定。`prepare_configure_building(mode=dyson-swarm-orbit, entityId=0, recipeId=0)` 绑定其 `stateHash` 和一个类型化 `dysonSwarmOrbit` 请求。方案披露原生调整后的准确半径、旋转、向上向量及下一个槽位；`previewOnly` 无令牌。一次普通提交调用 `DysonSwarm.NewOrbit` 并记录 `dysonSwarmOrbitReadback`，含调用边界及 `exactNewOrbitVerified`、`existingOrbitsAndSailCountsPreserved` 和 `inventoryPreserved`。此操作不编辑/删除已有轨道、不创建太阳帆，也不证明发射或发电。
 
 既有移动动作族支持显式 `useNativeNavigation=true`，要求arrivalTolerance3..5、owned当前星球及已关闭旅程，起点可为接地停稳角色或具有新鲜有界观察的低速Drift/Fly角色。可选参数 `nativeNavigationMaximumGameTicks` 仅在启用原生导航时接受1800或3600，省略时保持3600默认值。1800模式仍保留900tick落地储备，最多执行900tick导航工作，但计划仍要求完整1800tick能耗。选定上限、完整能耗和储备都绑定在`nativeSurfaceNavigation`及其计划哈希中，抵达和释放回读也按同一上限核对。不支持的值或混合参数会在调用Plugin准备前拒绝。两个窗口之间不会自动降档。`nativeSurfaceNavigationReadback`核对实际Fly、地表投影抵达及原任务释放，并分别报告Walk/Drift/Fly及接地观察。1800tick模式已有合成策略测试，但尚无实机Native试跑证明。提交前参阅[普通导航流程](agent-playbook.zh-CN.md#原生行星导航)。
+
+只有原生导航的 `hasTask`、`navigating`、`useFly` 全部清除，回读才会确认 `nativeNavigationReleased`。抵达地表投影位置时角色可能仍在下降或漂移。若会话、世界、角色、星球、控制器、机甲或路线归属改变，结果未知时不会终止替换后的路线。
 
 可选 `get_dyson_state.designPreview`绑定所选单层hash及至多64个有序步骤，使用请求内负数ID，返回独立原生几何/成本计算、可空火箭/太阳帆总需求、当前应力就绪值且无token。`prepare_configure_building(mode=dyson-structure, entityId=0, recipeId=0)`接受单个类型化 `dysonStructure`，通过 `expectedFactoryStateHash`绑定该层 `designStateHash`。节点、框架及3..32节点壳面请求具有互斥参数。可选 `previewOnly`请求返回单项已检查成本且无token。可执行请求须有 `plannedDysonStructure`、请求绑定hash及新鲜原生几何/科技/原型/分配证明。普通 `commit_configure_building`执行单次原操作，`dysonStructureReadback`保留方案/对象身份、调用边界、容量增量、已有进度和背包证明。后续对象使用新鲜prepare及前序实际回读。详见[设计流程](agent-playbook.zh-CN.md#ascension设计与建造)。
 

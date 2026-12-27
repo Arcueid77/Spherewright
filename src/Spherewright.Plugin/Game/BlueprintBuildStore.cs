@@ -20,6 +20,7 @@ internal sealed class BlueprintBuildStore
     private static readonly int[] PublishRetryDelaysMilliseconds = { 20, 40, 80 };
     private readonly string _directory;
     private readonly string _gameVersion;
+    private readonly GameVersionAdmission? _admission;
     private readonly GameSessionTracker _sessions;
     private readonly ManualLogSource _logger;
     private readonly Func<GameplayJournalSnapshot?>? _journalProvider;
@@ -30,11 +31,13 @@ internal sealed class BlueprintBuildStore
     private bool _failed;
 
     public BlueprintBuildStore(string runtimeDirectory, string gameVersion, GameSessionTracker sessions, ManualLogSource logger,
-        Func<GameplayJournalSnapshot?>? journalProvider = null, Action<int>? waitBeforeRetry = null)
+        Func<GameplayJournalSnapshot?>? journalProvider = null, Action<int>? waitBeforeRetry = null,
+        GameVersionAdmission? admission = null)
     {
         _directory = Path.Combine(RuntimeDescriptorPublisher.ResolveRuntimeDirectory(runtimeDirectory), "foundry");
         _gameVersion = gameVersion; _sessions = sessions; _logger = logger;
         _journalProvider = journalProvider;
+        _admission = admission;
         _waitBeforeRetry = waitBeforeRetry ?? Thread.Sleep;
     }
 
@@ -190,7 +193,7 @@ internal sealed class BlueprintBuildStore
                 if (_document.GameVersion != _gameVersion
                     && !BlueprintProgressVersionPolicy.CanRetainCompletedHistory(_document.GameVersion, _gameVersion,
                             _sessions.SessionId!, GameplayJournalIdentity.HashOwnedSaveIdentity(_sessions.OwnedSaveName!),
-                            _journalProvider?.Invoke(), _document.Builds))
+                            _journalProvider?.Invoke(), _document.Builds, _admission))
                     throw new InvalidDataException("Finite progress requires its exact version or proven completed-history adoption.");
             }
             else _document = new BlueprintBuildDocument { IdentityHash = identity, GameVersion = _gameVersion };

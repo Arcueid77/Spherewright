@@ -284,7 +284,7 @@ internal sealed class SpherewrightGameplay : IDisposable
             {
                 var journal = GameplayJournalManager.CaptureOnMainThread(_sessionTracker.SessionId);
                 return journal.Success ? journal.Value : null;
-            }));
+            }, admission: admission));
         _researchResultAutoAcknowledger = new ResearchResultAutoAcknowledger(
             configuration.AutoAcknowledgeResearchResults,
             logger);

@@ -6,6 +6,19 @@ namespace Spherewright.Bridge.Core.Tests;
 
 public sealed class NativeSurfaceNavigationPolicyTests
 {
+    [Fact]
+    public void OriginalNavigationSignaturesRetainTheFullWindow()
+    {
+        Func<double, double, double, double, double, double, double, bool> fund = NativeSurfaceNavigationPolicy.CanFund;
+        Func<NativeSurfaceNavigationReadback, float, bool> arrived = NativeSurfaceNavigationPolicy.HasArrived;
+        Assert.False(fund(100, 50, 200, 1000, 2000, 1800000, 0));
+        Assert.True(fund(100, 50, 200, 1000, 2000, 3600000, 0));
+        var result = Arrived();
+        result.NativeGameTicks = 1801;
+        Assert.True(arrived(result, 4));
+        Assert.False(NativeSurfaceNavigationPolicy.HasArrived(result, 4, 1800));
+    }
+
     [Theory]
     [InlineData("Walk", true)] [InlineData("Drift", false)] [InlineData("Fly", false)]
     public void NativeSurfaceArrivalAllowsNormalMovementToContinue(string movement, bool grounded)

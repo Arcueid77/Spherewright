@@ -37,6 +37,7 @@ internal static class TrialSave
 
         try
         {
+            string stagedFingerprint;
             // Hold the previous file read-only across the native save and check the
             // complete staged file before releasing either handle for promotion.
             using (var previous = exists ? OwnedSaveRecoveryLease.Open(path, ownedIdentity, admission,
@@ -59,6 +60,7 @@ internal static class TrialSave
                     || GameMain.gameTick != tick || GameMain.gameName != ownedIdentity
                     || !sameWorld)
                     throw new TrialSaveException("The staged trial save did not prove the same world, peace and exact tick.");
+                stagedFingerprint = staged.Fingerprint;
                 GameSave.ReadHeader(temporaryName, false, out var header);
                 if (header is null || header.gameTick != tick)
                     throw new TrialSaveException("The native header did not confirm the staged trial save tick.");
@@ -69,8 +71,9 @@ internal static class TrialSave
             var originalBackupPath = exists ? BackupPath(path) : null;
             if (exists) File.Replace(temporary, path, originalBackupPath);
             else File.Move(temporary, path);
-            if (migrationBinding is not null && !migrationBinding.PrimaryReplaced)
-                migrationBinding.RecordPrimaryPromotion(originalBackupPath!);
+            if (migrationBinding is { PrimaryReplaced: false })
+                VerifyAndRecordPrimaryPromotion(migrationBinding, originalBackupPath!, path,
+                    stagedFingerprint, ownedIdentity, admission);
             return true;
         }
         finally
@@ -79,6 +82,21 @@ internal static class TrialSave
             // failed save or let a rename failure authorize another attempt.
             if (File.Exists(temporary)) File.Move(temporary, temporary + ".unverified");
         }
+    }
+
+    // Reopen the actual pair after File.Replace. Keep both files if the evidence changed.
+    internal static void VerifyAndRecordPrimaryPromotion(TrialSaveMigrationBinding binding,
+        string backupPath, string primaryPath, string stagedFingerprint, string ownedIdentity,
+        GameVersionAdmission admission)
+    {
+        using var backup = OwnedSaveRecoveryLease.Open(backupPath, ownedIdentity, admission,
+            allowTrialMigrationSource: true);
+        using var promoted = OwnedSaveRecoveryLease.Open(primaryPath, ownedIdentity, admission);
+        if (!binding.MatchesSource(backup, ownedIdentity)
+            || promoted.Fingerprint != stagedFingerprint
+            || !promoted.HasSameNativeWorldIdentityForTrialMigration(backup))
+            throw new TrialSaveException("The promoted trial save and its original backup could not be verified.");
+        binding.RecordPrimaryPromotion(backupPath);
     }
 
     // EndGame can independently write LastExit. Refuse a foreign, unknown or

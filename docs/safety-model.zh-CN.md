@@ -119,6 +119,10 @@ AutoSave0 模式要求候选严格新于凭据与任何已观察主存档，不�
 
 Journal 起始版本和历史保持不变。已研究图最多允许六次持久转换；每次必须承接有效源版本，接管 tick 与持久序号单调。第六条只适用于精确过期主档 `29151→29659` 试跑迁移。消费票据前，原 Journal 必须满足连续检查点，并能在既有 16 MiB 上限内写入准确的下一次转换。完整已研究补丁链的各中间环节必须存在。Ticket、主存档与 Journal 有效版本必须与允许的源和运行时版本对一致。
 
+首次迁移替换主档后，插件重新打开实际备份和新主档。备份必须匹配获准的源文件指纹、身份和 tick，新主档必须匹配已校验的暂存文件完整指纹，两者还需属于同一原生世界。任一检查失败都会保留两份文件，且不会记录成功替换或签发新凭据。
+
+跨版本蓝图仅保留已全部完成且回执时间受 Journal 覆盖的记录。沿 `29131→29145→29151` 从回执版本逐段验证，只有精确获批的试跑才允许末段 `29151→29659`。不能凭 Journal 自行批准试跑或跨版本续建未完成的对象。
+
 既有远端隔离续接及其有界 V1–V3 来源开口仍使用 `recoveryMode=default`，普通 healthy/default 行为不变。下述独立命名的远端失败 LastExit 再授权不扩展这些来源代际。Fresh prepare 必须返回 `userConfirmationRequired=true`、精确票据绑定的 LastExit 的真实 `candidateGameTick`、`exactEmbeddedIdentityVerified=true` 及 `confirmationDigest`。执行方须有适用的明确所有者授权，并在 commit 前核本次 fresh 披露；commit 仍使用 `userConfirmedInConversation` 与匹配 digest。同类恢复的既有明确授权可以适用，无需重复相同询问；不能由此推导迁移、另一世界、原主档回滚或扩大范围的许可。
 
 既有 `default` 窄提案可追加四个可选扁平参数：`recoveryDeadlineUtc`、固定 `recoveryScope=continue_original_finite_task`、`maximumChargeGameTicks`、`maximumChargeWallSeconds`。充能上限须为正且有界，最多18000 tick/300墙钟秒。Prepared 单列 `originalJourneyDeadlineUtc` 与 `effectiveRecoveryDeadlineUtc`，回显 scope/上限，并声明 `nativeChargeFeasibilityRequiresFreshCapture`，不承诺充能进度。所提有效 UTC 窗口不得超过原声明 UTC 跨度；凭据消费前绑定单一不可变提案、证据及适用明确授权下对本次新预览的确认；该授权须涵盖披露的期限与充能尝试。不得靠重键、更换 Host 或重建续期；原有效期、tick 最大值/已花值、返程预留及能量/翘曲器底线不变，普通 healthy/default 行为不变。

@@ -235,6 +235,54 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         finally { GameMain.gameTick = oldTick; }
     }
 
+    [Theory]
+    [InlineData("changed-backup")]
+    [InlineData("changed-primary")]
+    [InlineData("different-world")]
+    public void TrialPromotionRequiresBothActualFilesAndPreservesThemOnMismatch(string scenario)
+    {
+        using var f = new Fixture(PrimaryExpiredMode, trialMigration: true);
+        var admission = f.Store.Admission;
+        var backup = f.PrimaryPath + ".bak";
+        WriteTrialWorld(backup, SavedTick, 29151, 7, 123);
+        TrialSaveMigrationBinding binding;
+        using (var original = OwnedSaveRecoveryLease.Open(backup, Identity, admission, allowTrialMigrationSource: true))
+            binding = new TrialSaveMigrationBinding(original.Prefix.GameVersion, admission.GameVersion,
+                original.Fingerprint, SavedTick, Identity, "synthetic-promotion-session");
+
+        WriteTrialWorld(f.PrimaryPath, CandidateTick, 29659, 8, scenario == "different-world" ? 456 : 123);
+        string stagedFingerprint;
+        using (var staged = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, admission))
+            stagedFingerprint = staged.Fingerprint;
+        if (scenario == "changed-backup") WriteTrialWorld(backup, SavedTick - 1, 29151, 7, 123);
+        if (scenario == "changed-primary") WriteTrialWorld(f.PrimaryPath, CandidateTick + 1, 29659, 8, 123);
+        var backupBytes = File.ReadAllBytes(backup);
+        var primaryBytes = File.ReadAllBytes(f.PrimaryPath);
+
+        var error = Assert.ThrowsAny<IOException>(() => TrialSave.VerifyAndRecordPrimaryPromotion(
+            binding, backup, f.PrimaryPath, stagedFingerprint, Identity, admission));
+        Assert.Contains("could not be verified", TrialSave.FailureReason(error));
+        Assert.False(binding.PrimaryReplaced);
+        Assert.Null(binding.OriginalSourceBackupPath);
+        Assert.Equal(backupBytes, File.ReadAllBytes(backup));
+        Assert.Equal(primaryBytes, File.ReadAllBytes(f.PrimaryPath));
+    }
+
+    [Fact]
+    public void OriginalSaveReaderSignaturesDoNotOptIntoTrialMigration()
+    {
+        using var f = new Fixture(PrimaryExpiredMode, trialMigration: true);
+        WriteTrialWorld(f.PrimaryPath, SavedTick, 29151, 7, 123);
+        var admission = f.Store.Admission;
+        Func<Stream, string, GameVersionAdmission?, OwnedSavePrefixEvidence> read = OwnedSavePrefixReader.Read;
+        Func<string, string, GameVersionAdmission?, OwnedSaveRecoveryLease> open = OwnedSaveRecoveryLease.Open;
+        using var bytes = new MemoryStream(File.ReadAllBytes(f.PrimaryPath));
+        Assert.Throws<InvalidDataException>(() => read(bytes, Identity, admission));
+        Assert.Throws<InvalidDataException>(() => open(f.PrimaryPath, Identity, admission));
+        using var source = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, admission, allowTrialMigrationSource: true);
+        Assert.Equal(SavedTick, source.Prefix.GameTick);
+    }
+
     [Fact]
     public void TrialExpiredPrimaryMigrationRetainsOriginalBindingAcrossReplaceSecondSaveAndMenuReturn()
     {

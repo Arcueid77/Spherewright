@@ -32,7 +32,7 @@ Lab 从原始启动请求计时，直到首笔真实游戏操作。2026-11-16 �
 
 若用户明确要求舍弃已停止、处于隔离的母星会话未存进度并继续，使用 `resume_home_primary_after_discard`，传 `acceptUnstoredProgressLoss=true`、已观察进度下限及准确主档 tick。若存在同世界更新的 LastExit、未结束的旅程或检查点操作，该模式拒绝。准备结果报告明确舍弃的 tick 数和确认摘要，已匹配的用户授权可用于提交。正常加载器仅接纳完整同 Native 主档及原 Journal，随后普通保存并核验新健康凭据。同样保留已用时间及原未决动作。
 
-本指南描述 DSP `0.10.35.29151` 的 0.6.0 开发接口，保留 0.4 协议接口；逐源码的离线及实机证据见[原生兼容验证](https://github.com/Arcueid77/Spherewright/blob/main/docs/validation/native-29151-preflight.zh-CN.md)。历史 29145 生产验收仍固定于 `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9`。准确构建身份应读取已安装组件版本与包清单，正式版本见[发行](https://github.com/Arcueid77/Spherewright/releases)。修改本指南不会更新已安装 MCP 或冻结包。能力、当前授权、原生可执行性和最终验收是不同事实。本指南不授予游戏、加载、恢复、安装、部署或发布权限。
+本指南描述 DSP `0.10.35.29151` 的 0.7 开发接口，保留 0.4 协议接口。逐源码的离线及实机证据见[原生兼容验证](https://github.com/Arcueid77/Spherewright/blob/main/docs/validation/native-29151-preflight.zh-CN.md)。历史 29145 生产验收仍固定于 `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9`。准确构建身份应读取已安装组件版本与包清单，正式版本见[发行](https://github.com/Arcueid77/Spherewright/releases)。修改本指南不会更新已安装 MCP 或冻结包。能力、当前授权、原生可执行性和最终验收是不同事实。本指南不授予游戏、加载、恢复、安装、部署或发布权限。
 
 <a id="session-entry-and-ownership"></a>
 
@@ -77,7 +77,7 @@ Commit 单次消费当前凭据，在同一原任务下记录有界续接。须�
 
 展示披露并获得之后明确回复后才 commit。Commit 在只读租约下重查副本、主存档、原 Journal、菜单 revision，加载前持久消耗，再证明接管及精确第三或第四次转换，之后正常重存、发新凭据。本有效凭据模式仍拒绝未知对、跳链、第五次转换、旧证据和重放。消耗后失败需要对账。
 
-旧版本已完成蓝图历史只有在同身份、完整持久的 `29131→29145→29151` Journal 后缀（或其支持的单跳）得到证明，且所有回执不晚于首次接管、并由加载 tick 覆盖时才能保留。读取不重写文件；下次正常进度更新保留记录并标记支持版本。部分、未知或未证明进度仍拒绝。不能清空进度或重建成功对象。
+旧版本已完成蓝图历史只有在同身份、完整持久的 `29131→29145→29151` 连续版本记录得到证明（获批的 29659 试跑可延续至 `29151→29659`，从回执版本起逐段核对），且所有回执不晚于首次接管、并由加载 tick 覆盖时才能保留。读取不重写文件。下次正常进度更新保留记录并标记支持版本。部分、未知或未证明进度仍拒绝。不能清空进度或重建成功对象。
 
 <a id="expired-planned-restart-credential"></a>
 ## 过期的计划重启凭据
@@ -86,7 +86,7 @@ Commit 单次消费当前凭据，在同一原任务下记录有界续接。须�
 
 展示候选与提示，等待之后明确回复，再以 `userConfirmedInConversation=true` 和该次新 `confirmationDigest` commit。Digest 是协议回显，不是让用户输入的验证码。`commitAllowedNow=false`、`USER_CONFIRMATION_REQUIRED` 不豁免其他 blocker。计划变化或过期必须重新披露，批准不能搬到变化证据上。
 
-过期主存档仅支持已研究有向对：`0.10.34.28529→0.10.35.29057`、`0.10.34.28529→0.10.35.29088`、`0.10.35.29088→0.10.35.29104`、`0.10.35.29104→0.10.35.29131`、`0.10.35.29131→0.10.35.29145`、`0.10.35.29145→0.10.35.29151`及精确试跑对`0.10.35.29151→0.10.35.29659`。保留 Journal 起始版本、条目、旧转换，要求有效版本一致，最多六次连续持久转换。第六次转换仅支持精确的过期主档试跑对；有效主模式证据 5/6 的范围不变。消费票据前，必须有连续 Journal 检查点，并能在既有大小上限内写入准确转换。不允许未知对、降级或普通默认跨版本恢复。
+过期主存档仅支持已研究有向对，包括 `0.10.34.28529→0.10.35.29057`、`0.10.34.28529→0.10.35.29088`、`0.10.35.29088→0.10.35.29104`、`0.10.35.29104→0.10.35.29131`、`0.10.35.29131→0.10.35.29145`、`0.10.35.29145→0.10.35.29151`、直达路径 `0.10.35.29088→0.10.35.29151` 及精确试跑对 `0.10.35.29151→0.10.35.29659`。保留 Journal 起始版本、条目、旧转换，要求有效版本一致，最多六次连续持久转换。第六次转换仅支持精确的过期主档试跑对。有效主模式证据 5/6 的范围不变。消费票据前，必须有连续 Journal 检查点，并能在既有大小上限内写入准确转换。不允许未知对、降级或普通默认跨版本恢复。
 
 仅在已批准的 `29151→29659` 试跑中，完整且有效的旧版本已完成 Voyager 记录可作为不可变历史读取，前提是原检查点见证与其旅程、检查点、动作、成功飞行 tick 和覆盖退役 tick 全部一致。见证必须仍为 `retired`、原生起飞已 armed、没有待重载，也没有 recovery-required tick。明确的新飞行需要替换 checkpoint 槽前，先把两份原件逐字节保存在受保护的 CreateNew 归档中，并最后写入有界哈希清单。归档或复读失败时，不替换原件或当前 ticket，并停止起飞。中断后，归档只证明旧的只读历史；当前已开始、待处理、未知或不匹配的 ticket 仍保留，并继续按原生命周期规则处理。新 Voyager 航程使用单独的 outbound 记录，绑定自己的未开始 checkpoint 和当前计划预算。普通同系统飞行 checkpoint 也可通过同一归档门禁。原同版本历史与 checkpoint 行为保持不变。此规则不增加对 `29659` 的通用支持。
 
@@ -136,7 +136,7 @@ Prepare 不接受确认。展示具体披露并获得之后明确回复，再 co
 - `spherewright_get_player_state` 可用 `includeNativePhysics=false` 跳过物理报告，或用 `groundItemRadius=30` 查看 30 米内已落地的物品。`ground-to-player` 一次拾取距离小于 50 米的一整堆。把 `pickupSelector` 作为 `storageEntityId`，把 `pickupHash` 作为 `expectedStorageStateHash`。编号会复用，请在 60 秒内使用最近一次查询。缺少拾取哈希、背包空间不足、沙土或被原生过滤器屏蔽时无法拾取。
 - 仅在确实希望丢下物品时使用 `spherewright_prepare_transfer(direction=player-to-ground)`。设 `storageEntityId=0`，指定单个物品 ID 和同一背包格内的 1–100 件，不能超过一堆的上限，沙土除外。两个预期哈希都用同一次完整玩家 `stateHash`。核对 `handTransfer` 与 `handTransferReadback.pileCreated`。物品可能移动、过期或被拾走。需要取回时，等落地后重新调查。
 - 设置或取消单个已建分流器的优先级时，先检查完整堆叠。调用 `spherewright_prepare_configure_building(mode=splitter-priority, recipeId=0)`，指定 `entityId`，用 `stack.stateHash` 作为 `expectedFactoryStateHash`。同时传入 `splitterInputSlot` 和 `splitterOutputSlot`，取 `nativeBeltIds` 的物理下标 0–3，传 -1 取消该侧优先级。用 `nativeInputBeltIds`、`nativeOutputBeltIds` 核对方向，两个列表顺序可能轮转。`filterItemId` 默认 0，正值须指定优先输出口。核对 `plannedSplitterPriority` 的传送带**对象 ID**。预设未消除、所选端口未连接或路径无法核实都会拦截。只提交一次，检查 `splitterPriorityReadback.cargoAndConnectionsPreserved`。
-- 单格铺地基用 `spherewright_prepare_configure_building(mode=terrain-foundation, entityId=0, recipeId=0)`，给出本星球坐标 `terrainFoundationPosition`，用完整玩家 `stateHash` 作为 `expectedFactoryStateHash`。在影响范围外落地停稳。目标须在建造范围内，未涂装且空闲，备好一个已解锁的零增产点地基和足够沙土。默认遇矿拦截。确实需要埋矿才传 `buryVeins=true`，检查 `plannedTerrainFoundation` 的吸附格、带符号的耗沙量、影响半径和 `affectedVeins` 每一项。仅 `willBury=true` 的矿点会埋入地下，其他邻矿可能随地表升降。目标不符就停止。采矿机、植被、建筑、待建、未知原生接口或无法确认的预览均会拦截。只提交一次，核对 `terrainFoundationReadback` 中的扣料、`buriedVeinIds` 和 `veinAmountsPreserved`。埋藏的矿点不能直接采集。结果未知时禁止重放。
+- 单格铺地基用 `spherewright_prepare_configure_building(mode=terrain-foundation, entityId=0, recipeId=0)`，给出本星球坐标 `terrainFoundationPosition`，用完整玩家 `stateHash` 作为 `expectedFactoryStateHash`。在影响范围外落地停稳。目标须在建造范围内，未涂装且空闲，备好一个已解锁的零增产点地基和足够沙土。默认遇矿拦截。确实需要埋矿才传 `buryVeins=true`，检查 `plannedTerrainFoundation` 的吸附格、带符号的耗沙量、影响半径和 `affectedVeins` 每一项。仅 `willBury=true` 的矿点会埋入地下，其他邻矿可能随地表升降。目标不符就停止。采矿机、植被、建筑、待建、未知原生接口或无法确认的预览均会拦截。只提交一次，核对 `terrainFoundationReadback` 中的扣料、`buriedVeinIds` 和 `veinAmountsPreserved`。四个采矿机槽位必须始终为空，埋藏后碰撞体应高于矿点 0.4 米。埋藏的矿点不能直接采集。结果未知时禁止重放。
 - 遇到 `nativeNavigationTask.matchesActiveAction=false`，先停止下达移动指令。若有 `cancelChallenge`，向玩家说明星球、目标和这可能是玩家自己的导航，主动询问是否停止这条路线。等玩家明确同意后，才可用同一会话、星球、观察到的 `stateHash` 和目标 X/Y/Z 调用 `spherewright_prepare_move`，将 `cancelChallenge` 填入 `cancelNavigationChallenge` 并设置 `userConfirmedInConversation=true`，省略其他移动选项。核对返回的确认码，仅提交一次 `spherewright_commit_move`，再读移动状态。重新查询或 90 秒过期后需重新确认。取消只调用游戏的 Abort，不强制下降。读档本身不授权取消。检查 `usesFlight` 和 `navigationStage`。若阶段、任务或输入变了须重新检查。成功取消后核对 `navigationCancellationReadback` 的原目标和 `nativeTaskCleared=true`，它不证明机甲已经落地。
 - 在 `spherewright_prepare_transfer` 选 `tank-to-player` 或 `player-to-tank`，使用单个已建储液罐编号和完整 `stateHash`。每次 1 至 100 单位同种液体。取出时选偶数，取空最后一单位时可为奇数。放入时从一个背包格取料。关闭罐窗口、清空手持物、松开修饰键。液体双向转移和地面拾取都用完整玩家哈希，提交前核对 `handTransfer`，提交后检查 `handTransferReadback.conservationVerified`。目标变化、空间不足或无法验证堆叠时拦截。
 - `spherewright_list_factory_entities` 可单独指定 `view`，不要混用精简模式或实体过滤。`production` 可附 `itemId`，返回原生 1、10、60 分钟产消计数、每分钟速率、窗口是否已满及背包数量。手搓可能只计入累计量。参考速率及仓库、物流站、传送带和其他设备的库存来自 `nativeUiCache`，可能过期或尚未初始化，即使为零也不能据此核算用料。 指定 `itemId` 可另读同一帧的 `selectedItemStock`，即使该物品尚无统计行也可用。分别统计仓库和储液罐、当地物流站槽位、传送带货物及玩家背包，排除在途货物、机器内部和分拣器持货。字段缺失或为空表示未知，原因见 `unavailableReasons`。每类最多 65,536 个槽位。传送带另限 64 条路径、32,768 格和 4,096 段，超出总量时仍可用 `view=belt-lines` 分页逐条检查。
@@ -754,6 +754,8 @@ Move/Harvest失败可在原失败tick保留`movementDiagnostics`。合读位置�
 普通仓储转移与手搓可在本地Drift或低速Fly、无移动指令时保留新鲜服务器观察。`moveStateBinding`披露原始两秒观察、0.05m位移和0.15m/s速度界。库存、手持物、燃料状态、存活、容量和会话继续绑定，提交时重新核对转移距离。未接受的过期拒绝后，可重新观察并准备新方案。
 
 对已关闭旅程中的owned本地接地角色，或具有新鲜服务器有界观察且控制已释放的低速Drift/Fly角色，`spherewright_prepare_move(useNativeNavigation=true, arrivalTolerance=3..5)`选择游戏普通行星导航器。先重新读取角色hash，声明当前星球上接近当前径向高度或地表的目标。漂浮起点保留原始两秒观察、0.05m位移及0.15m/s速度界。原生阈值决定可用距离，须超过Fly阈值及20m，并保持在Sail阈值及500m以内。省略`nativeNavigationMaximumGameTicks`保留3600tick默认值，也可显式选择1800或3600。1800模式保留900tick落地储备并将导航工作最多限制为900tick，仍须证明完整1800tick能耗。核对`nativeSurfaceNavigation`及其哈希中的选定上限、完整能耗、储备、请求/会话绑定和当前阈值。不支持的值或混合参数会在Plugin准备前拒绝，不会自动降档。1800模式已有策略测试，尚无实机Native试跑证明。使用匹配Plugin/MCP及已解锁推进器。
+
+只有在原路线的 `hasTask`、`navigating` 和 `useFly` 均为 false 时，才算导航已释放。读档后残留的 `useFly` 也会阻止确认。若原动作结果未知，先核对其最终状态和当前角色，勿自动重发。
 
 完整观测的队列配方解锁及原生戴森节点纬度科研可保留正常矩阵缓冲，并将科研工作计入导航能源预算。纬度科研要求唯一原生函数26、有限且大于0至90度的增量，以及0完成物品奖励。已观测的空配方解锁数组属于完整元数据。准备拒绝保留具体工作或充能前提。启动无人机施工、手搓或修改科研设置前，等待原导航任务释放并终结。
 

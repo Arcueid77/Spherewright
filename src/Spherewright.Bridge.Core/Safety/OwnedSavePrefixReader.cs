@@ -29,7 +29,10 @@ public static class OwnedSavePrefixReader
         error.Data[PublicReason] as string ?? (error is EndOfStreamException ? "Truncated DSP save prefix." : error.GetType().Name);
 
     public static OwnedSavePrefixEvidence Read(Stream stream, string expectedOwnedIdentity,
-        GameVersionAdmission? admission = null, bool allowTrialMigrationSource = false)
+        GameVersionAdmission? admission = null) => Read(stream, expectedOwnedIdentity, admission, false);
+
+    public static OwnedSavePrefixEvidence Read(Stream stream, string expectedOwnedIdentity,
+        GameVersionAdmission? admission, bool allowTrialMigrationSource)
     {
         if (stream is null) throw new ArgumentNullException(nameof(stream));
         if (!stream.CanRead || !stream.CanSeek || stream.Position != 0)
@@ -83,7 +86,7 @@ public static class OwnedSavePrefixReader
             var descriptorVersion = reader.ReadInt32();
             var gameVersion = string.Join(".", version.Select(value => value.ToString(CultureInfo.InvariantCulture)));
             // The build must match separately from the exact layout tuple.
-            // No access to the legacy migration source while on a trial.
+            // A trial reads a prior build only as an explicitly requested, exact migration source.
             var exactTrialMigrationSource = trial && allowTrialMigrationSource
                 && OwnedWorldVersionCompatibilityPolicy.IsTrialPrimaryMigration(gameVersion, admission!.GameVersion);
             if (admission is { Allowed: false }

@@ -305,7 +305,7 @@ internal sealed partial class NormalGameActionCoordinator
             }
         }
         if (!action.NavigationEnding) return;
-        readback.NativeNavigationReleased = !binding.Navigation.hasTask && !binding.Navigation.navigating;
+        readback.NativeNavigationReleased = NavigationOffer.Released(binding.Navigation);
         if (readback.NativeNavigationReleased)
         {
             // Native Arrive's callback writes movementStateInFrame. This pump
@@ -338,8 +338,13 @@ internal sealed partial class NormalGameActionCoordinator
     private void UnknownNativeNavigation(ActionRecord action, string message)
     {
         var binding = action.Plan.NativeNavigation!;
-        if (ReferenceEquals(GameMain.data, binding.World) && ReferenceEquals(GameMain.mainPlayer, binding.Player)
-            && OwnsNativeNavigation(binding)) binding.Navigation.Abort();
+        if (_sessions.IsCurrentSessionOwned && _sessions.SessionId == action.SessionId
+            && ReferenceEquals(GameMain.data, binding.World) && ReferenceEquals(GameMain.mainPlayer, binding.Player)
+            && ReferenceEquals(GameMain.localPlanet, binding.Planet) && binding.Player.planetId == action.PlanetId
+            && ReferenceEquals(binding.Player.navigation, binding.Navigation)
+            && ReferenceEquals(binding.Player.controller, binding.Controller)
+            && ReferenceEquals(binding.Player.mecha, binding.Mecha) && OwnsNativeNavigation(binding))
+            binding.Navigation.Abort();
         action.State = NormalActionStates.OutcomeUnknown;
         action.Terminal = true;
         action.Message = message;

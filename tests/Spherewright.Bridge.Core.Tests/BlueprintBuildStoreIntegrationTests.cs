@@ -210,6 +210,60 @@ public sealed class BlueprintBuildStoreIntegrationTests
         Assert.Equal(original, File.ReadAllBytes(fixture.Path));
     }
 
+    [Theory]
+    [InlineData(SourceVersion)]
+    [InlineData(TargetVersion)]
+    [InlineData(CurrentVersion)]
+    public void TrialReadsOnlyCompletedReceiptsCoveredByTheExactDurableJournal(string stored)
+    {
+        using var fixture = new Fixture();
+        var completed = CompletedModule();
+        fixture.Seed(completed, stored);
+        var original = File.ReadAllBytes(fixture.Path);
+        var journal = CurrentJournal();
+        const string trial = OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion;
+        journal.VersionTransitions.Add(Transition(CurrentVersion, trial, journal.CapturedAtGameTick));
+        journal.CurrentGameVersion = trial;
+        var store = fixture.Store(trial, journal, GameVersionAdmission.Evaluate(trial, trial));
+        Assert.True(store.TryRead(out var builds));
+        Assert.Equal(PluginJson.Serialize(completed), PluginJson.Serialize(Assert.Single(builds)));
+        Assert.Throws<InvalidOperationException>(() => builds[0].Begin(Session, Guid.NewGuid().ToString(), 1, 241));
+        Assert.Equal(original, File.ReadAllBytes(fixture.Path));
+    }
+
+    [Theory]
+    [InlineData("no-approval")]
+    [InlineData("other-trial")]
+    [InlineData("incomplete")]
+    [InlineData("missing-trial-link")]
+    [InlineData("pending-journal")]
+    [InlineData("wrong-world")]
+    [InlineData("uncaptured")]
+    public void TrialNeverUsesAnUnprovedBlueprintHistoryOrMutatesTheSource(string fault)
+    {
+        using var fixture = new Fixture();
+        fixture.Seed(CreateBuild(completed: fault != "incomplete"), CurrentVersion);
+        var original = File.ReadAllBytes(fixture.Path);
+        const string trial = OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion;
+        var admission = GameVersionAdmission.Evaluate(trial, trial);
+        var journal = CurrentJournal();
+        journal.CurrentGameVersion = trial;
+        journal.VersionTransitions.Add(Transition(CurrentVersion, trial, journal.CapturedAtGameTick));
+        switch (fault)
+        {
+            case "no-approval": admission = GameVersionAdmission.Evaluate(trial, null); break;
+            case "other-trial": admission = GameVersionAdmission.Evaluate("0.10.35.39999", "0.10.35.39999"); break;
+            case "missing-trial-link": journal.VersionTransitions.RemoveAt(5); break;
+            case "pending-journal": journal.PersistencePending = true; break;
+            case "wrong-world": journal.JournalId = "another-world"; break;
+            case "uncaptured": journal.CapturedAtGameTick--; break;
+        }
+        var store = fixture.Store(trial, journal, admission);
+        Assert.False(store.TryRead(out _));
+        Assert.False(store.TryPut(CreateBuild(completed: false, session: Session)));
+        Assert.Equal(original, File.ReadAllBytes(fixture.Path));
+    }
+
     private static BlueprintBuildState CompletedModule()
     {
         var state = BlueprintBuildState.Create(new BlueprintSiteSnapshot
@@ -288,8 +342,8 @@ public sealed class BlueprintBuildStoreIntegrationTests
         private readonly GameSessionTracker _sessions = new() { IsCurrentSessionOwned = true, OwnedSaveName = Identity, SessionId = Session };
         internal string Path => System.IO.Path.Combine(_root, "foundry", "blueprints-"
             + CanonicalStateHash.Combine("spherewright-blueprint-progress-owned-v1", Identity).Substring(7) + ".json");
-        internal BlueprintBuildStore Store(string version, GameplayJournalSnapshot? journal) =>
-            new(_root, version, _sessions, new ManualLogSource(), () => journal);
+        internal BlueprintBuildStore Store(string version, GameplayJournalSnapshot? journal, GameVersionAdmission? admission = null) =>
+            new(_root, version, _sessions, new ManualLogSource(), () => journal, admission: admission);
         internal void Seed(BlueprintBuildState state, string version = SourceVersion) => Assert.True(Store(version, null).TryPut(state));
         public void Dispose()
         {

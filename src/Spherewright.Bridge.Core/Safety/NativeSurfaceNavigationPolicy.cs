@@ -33,7 +33,11 @@ public static class NativeSurfaceNavigationPolicy
         IsSupportedMaximumGameTicks(maximumGameTicks) ? maximumGameTicks - LandingReserveGameTicks : null;
 
     public static bool CanFund(double arc, double flyThreshold, double sailThreshold, double perTick,
-        double core, double loaded, double floor, long maximumGameTicks = MaximumGameTicks)
+        double core, double loaded, double floor) =>
+        CanFund(arc, flyThreshold, sailThreshold, perTick, core, loaded, floor, MaximumGameTicks);
+
+    public static bool CanFund(double arc, double flyThreshold, double sailThreshold, double perTick,
+        double core, double loaded, double floor, long maximumGameTicks)
         => new[] { arc, flyThreshold, sailThreshold, perTick, core, loaded, floor }.All(Finite)
             && IsSupportedMaximumGameTicks(maximumGameTicks)
             && flyThreshold >= 20 && sailThreshold > flyThreshold && arc > flyThreshold
@@ -41,8 +45,11 @@ public static class NativeSurfaceNavigationPolicy
             && core >= perTick * 2 && loaded >= floor + perTick * maximumGameTicks
             && Finite(floor + perTick * maximumGameTicks);
 
+    public static bool HasArrived(NativeSurfaceNavigationReadback readback, float tolerance) =>
+        HasArrived(readback, tolerance, MaximumGameTicks);
+
     public static bool HasArrived(NativeSurfaceNavigationReadback readback, float tolerance,
-        long maximumGameTicks = MaximumGameTicks)
+        long maximumGameTicks)
         => readback.EvidenceVersion == 1 && readback.NativeNavigationStarted && readback.NativeFlyObserved
             && readback.NativeArrivalObserved && readback.NativeNavigationReleased
             && readback.MovementState is "Walk" or "Drift" or "Fly"
