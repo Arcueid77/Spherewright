@@ -765,13 +765,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             try
             {
                 lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
-                var lastExitPath = GameSave.SavePath(GameSave.LastExit);
-                if (File.Exists(lastExitPath))
-                {
-                    using var prefixStream = new FileStream(lastExitPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    var prefix = OwnedSavePrefixReader.Read(prefixStream, ticket.OwnedSaveName, _tickets.Admission);
-                    if (prefix.MatchesExpectedIdentity) primaryLease = OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName, _tickets.Admission);
-                }
+                primaryLease = TryOpenMatchingLastExit(ticket.OwnedSaveName);
                 var knownProgress = Math.Max(ticket.MinimumGameTick, primaryLease?.Prefix.GameTick ?? 0);
                 rejection = OwnedSavedWorldOpenPolicy.ValidateCandidate(request, knownProgress,
                     _tickets.CurrentGameVersion, lease.Prefix) ?? string.Empty;
@@ -1088,12 +1082,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
                     || !progress.HasSameNativeWorldIdentity(primary))
                 { rejection = "remote_primary_renamed_last_exit_identity_or_progress_unproved"; return false; }
             }
-            else if (File.Exists(lastExitPath))
-            {
-                using var prefix = new FileStream(lastExitPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                if (OwnedSavePrefixReader.Read(prefix, ticket.OwnedSaveName, _tickets.Admission).MatchesExpectedIdentity)
-                    progress = OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName, _tickets.Admission);
-            }
+            else progress = TryOpenMatchingLastExit(ticket.OwnedSaveName);
             var knownProgress = Math.Max(ticket.MinimumGameTick, progress?.Prefix.GameTick ?? 0);
             if(request.AcceptUnstoredProgressLoss && request.MinimumRecoveryGameTick is { } disclosed)
                 knownProgress=Math.Max(knownProgress,disclosed);
@@ -1135,6 +1124,27 @@ internal sealed partial class OwnedWorldResumeCoordinator
         {
             if (payload is null)
             { source?.Dispose(); source = null; primary?.Dispose(); primary = null; journal?.Dispose(); evidence?.Dispose(); progress?.Dispose(); }
+        }
+    }
+
+    // The fixed LastExit is optional progress evidence for saved-primary opening.
+    // A legacy, foreign, malformed or oversized file cannot bind this owned world
+    // and is treated as absent; the exact owned primary is still validated alone.
+    private OwnedSaveRecoveryLease? TryOpenMatchingLastExit(string ownedSaveName)
+    {
+        var lastExitPath = GameSave.SavePath(GameSave.LastExit);
+        if (!File.Exists(lastExitPath)) return null;
+        try
+        {
+            using var prefixStream = new FileStream(lastExitPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var prefix = OwnedSavePrefixReader.Read(prefixStream, ownedSaveName, _tickets.Admission);
+            return prefix.MatchesExpectedIdentity
+                ? OwnedSaveRecoveryLease.Open(lastExitPath, ownedSaveName, _tickets.Admission)
+                : null;
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 

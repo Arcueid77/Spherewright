@@ -114,15 +114,30 @@ internal static class TrialSave
             if (!primary.Prefix.Peaceful || migrationBinding is not null
                 && !ValidateBoundMigrationPrimary(primary, identity!, admission, migrationBinding))
                 return "Trial menu return cannot verify the exact owned primary and migration source.";
-            using var last = OwnedSaveRecoveryLease.Open(path, identity!, admission,
-                allowTrialMigrationSource: migrationBinding is not null);
-            var sameWorld = last.Prefix.GameVersion == primary.Prefix.GameVersion
-                ? last.HasSameNativeWorldIdentity(primary)
-                : last.HasSameNativeWorldIdentityForTrialMigration(primary);
-            if (!last.Prefix.Peaceful || last.Prefix.GameTick > GameMain.gameTick || !sameWorld)
-                return "Trial menu return cannot prove a safe same-world LastExit write.";
-            if (preserve) File.Copy(path, BackupPath(path));
-            return null;
+            OwnedSaveRecoveryLease last;
+            try
+            {
+                last = OwnedSaveRecoveryLease.Open(path, identity!, admission,
+                    allowTrialMigrationSource: migrationBinding is not null);
+            }
+            catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException
+                or ArgumentException or NotSupportedException or System.Security.SecurityException
+                or System.Security.Cryptography.CryptographicException)
+            {
+                // An old-version, foreign-identity, malformed or oversized fixed slot cannot
+                // belong to this trial world; treat it as absent rather than blocking menu return.
+                return null;
+            }
+            using (last)
+            {
+                var sameWorld = last.Prefix.GameVersion == primary.Prefix.GameVersion
+                    ? last.HasSameNativeWorldIdentity(primary)
+                    : last.HasSameNativeWorldIdentityForTrialMigration(primary);
+                if (!last.Prefix.Peaceful || last.Prefix.GameTick > GameMain.gameTick || !sameWorld)
+                    return "Trial menu return cannot prove a safe same-world LastExit write.";
+                if (preserve) File.Copy(path, BackupPath(path));
+                return null;
+            }
         }
         catch (Exception error)
         {

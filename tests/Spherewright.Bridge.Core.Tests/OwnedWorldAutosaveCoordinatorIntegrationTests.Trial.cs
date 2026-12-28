@@ -211,10 +211,10 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
     }
 
     [Theory]
-    [InlineData(7, 123, true)]
-    [InlineData(7, 124, false)]
-    [InlineData(99, 123, false)]
-    public void TrialMenuReturnPreservesOnlyVerifiedSameWorldLastExit(int header, int seed, bool allowed)
+    [InlineData(7, 123, true, true)]
+    [InlineData(7, 124, false, false)]
+    [InlineData(99, 123, true, false)]
+    public void TrialMenuReturnPreservesOnlyVerifiedSameWorldLastExit(int header, int seed, bool allowed, bool preserved)
     {
         using var f = new Fixture(ActiveMode, trialBuild: 32001);
         var path = GameSave.SavePath(GameSave.LastExit);
@@ -229,8 +229,57 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
             Assert.Empty(Directory.GetFiles(GameSave.Root, "*.bak"));
             Assert.Equal(allowed, TrialSave.CheckLastExit(f.Store.Admission, Identity, preserve: true) is null);
             Assert.Equal(bytes, File.ReadAllBytes(path));
-            if (allowed) Assert.Equal(bytes, File.ReadAllBytes(Assert.Single(Directory.GetFiles(GameSave.Root, "*.bak"))));
+            if (preserved) Assert.Equal(bytes, File.ReadAllBytes(Assert.Single(Directory.GetFiles(GameSave.Root, "*.bak"))));
             else Assert.Empty(Directory.GetFiles(GameSave.Root, "*.bak"));
+        }
+        finally { GameMain.gameTick = oldTick; }
+    }
+
+    [Theory]
+    [InlineData("foreign-identity")]
+    [InlineData("legacy-version")]
+    [InlineData("malformed")]
+    [InlineData("oversized")]
+    public void TrialMenuReturnIgnoresUnrelatedOrUnverifiableLastExit(string scenario)
+    {
+        using var f = new Fixture(ActiveMode, trialBuild: 32001);
+        var path = GameSave.SavePath(GameSave.LastExit);
+        var oldTick = GameMain.gameTick;
+        try
+        {
+            GameMain.gameTick = CandidateTick;
+            WriteTrialWorld(f.PrimaryPath, CandidateTick, 32001, 7, 123);
+            if (scenario == "foreign-identity")
+            {
+                using var foreign = OwnedSavePrefixReaderTests.Fixture(identity: "someone-elses-save",
+                    versionPatch: 35, versionBuild: 32001, patch: 23, gameDescVersion: 10);
+                File.WriteAllBytes(path, foreign.ToArray());
+            }
+            else if (scenario == "legacy-version")
+            {
+                using var legacy = OwnedSavePrefixReaderTests.Fixture(identity: Identity,
+                    versionPatch: 33, versionBuild: 26943, patch: 22, gameDescVersion: 9);
+                File.WriteAllBytes(path, legacy.ToArray());
+            }
+            else if (scenario == "malformed")
+            {
+                File.WriteAllBytes(path, "not-a-native-save"u8.ToArray());
+            }
+            else
+            {
+                WriteTrialWorld(path, SavedTick, 32001, 7, 123);
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Write);
+                file.SetLength(OwnedSaveRecoveryLease.MaximumFileBytes + 1);
+                file.Position = 6;
+                file.Write(BitConverter.GetBytes(file.Length));
+            }
+            var expectedBytes = scenario == "oversized" ? null : File.ReadAllBytes(path);
+            Assert.Null(TrialSave.CheckLastExit(f.Store.Admission, Identity, preserve: false));
+            Assert.Null(TrialSave.CheckLastExit(f.Store.Admission, Identity, preserve: true));
+            Assert.Empty(Directory.GetFiles(GameSave.Root, "*.bak"));
+            if (expectedBytes is null)
+                Assert.Equal(OwnedSaveRecoveryLease.MaximumFileBytes + 1, new FileInfo(path).Length);
+            else Assert.Equal(expectedBytes, File.ReadAllBytes(path));
         }
         finally { GameMain.gameTick = oldTick; }
     }
@@ -318,13 +367,14 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
             Assert.True(TrialSave.Save(admission, Identity, Identity, replaceOwnedPrimary: true, out _));
             Assert.Equal(2, nativeCalls);
 
-            // The old LastExit remains usable only while the exact adopted source is retained and bound.
+            // An old-version LastExit without exact binding is unrelated and ignored;
+            // it is preserved only while the exact adopted source is retained and bound.
             var lastExitPath = GameSave.SavePath(GameSave.LastExit);
             WriteTrialWorld(lastExitPath, SavedTick, 29151, 7, 123);
             var lastExitBytes = File.ReadAllBytes(lastExitPath);
-            Assert.NotNull(TrialSave.CheckLastExit(admission, Identity, preserve: true, migrationBinding: null));
-            Assert.Equal(lastExitBytes, File.ReadAllBytes(lastExitPath));
             var lastExitBackupPattern = Path.GetFileName(lastExitPath) + ".trial-*.bak";
+            Assert.Null(TrialSave.CheckLastExit(admission, Identity, preserve: true, migrationBinding: null));
+            Assert.Equal(lastExitBytes, File.ReadAllBytes(lastExitPath));
             Assert.Empty(Directory.GetFiles(GameSave.Root, lastExitBackupPattern));
             Assert.Null(TrialSave.CheckLastExit(admission, Identity, preserve: true, migrationBinding: binding));
             Assert.Equal(lastExitBytes, File.ReadAllBytes(lastExitPath));

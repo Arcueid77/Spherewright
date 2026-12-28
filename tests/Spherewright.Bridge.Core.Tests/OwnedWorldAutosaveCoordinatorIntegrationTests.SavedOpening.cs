@@ -196,6 +196,49 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         Assert.Equal(ticket, File.ReadAllBytes(f.TicketReplicaPath(false)));
     }
 
+    [Theory]
+    [InlineData("foreign-identity")]
+    [InlineData("unsupported-version")]
+    [InlineData("malformed")]
+    [InlineData("oversized-matching-prefix")]
+    public void UnrelatedOrUnverifiableLastExitIsIgnoredWithoutWeakeningPrimaryOpening(string scenario)
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
+        var path = GameSave.SavePath(GameSave.LastExit);
+        switch (scenario)
+        {
+            case "foreign-identity":
+                Fixture.WriteSave(path, "synthetic-other-owned-identity", SavedTick + 40);
+                break;
+            case "unsupported-version":
+                using (var legacy = OwnedSavePrefixReaderTests.Fixture(identity: Identity,
+                    versionPatch: 33, versionBuild: 26943, patch: 22, gameDescVersion: 9))
+                    File.WriteAllBytes(path, legacy.ToArray());
+                break;
+            case "malformed":
+                File.WriteAllBytes(path, "not-a-native-save"u8.ToArray());
+                break;
+            case "oversized-matching-prefix":
+                Fixture.WriteSave(path, Identity, SavedTick + 40);
+                using (var file = new FileStream(path, FileMode.Open, FileAccess.Write))
+                {
+                    file.SetLength(OwnedSaveRecoveryLease.MaximumFileBytes + 1);
+                    file.Position = 6;
+                    file.Write(BitConverter.GetBytes(file.Length));
+                }
+                break;
+        }
+        var coordinator = f.NewCoordinator();
+        var prepared = coordinator.PrepareOnMainThread(OpenRequest(f));
+        Assert.True(prepared.Success, prepared.Error?.Message);
+        Assert.Equal(SavedTick, prepared.Value!.CandidateGameTick);
+        Assert.Equal(0, prepared.Value.DiscardedUnstoredProgressGameTicks);
+        var committed = coordinator.CommitOnMainThread(f.Confirmed(prepared.Value));
+        Assert.True(committed.Success, committed.Error?.Message);
+        Assert.Equal(Identity, DSPGame.LoadedName);
+        Assert.Equal(1, DSPGame.LoadCalls);
+    }
+
     [Fact]
     public void NewerOwnedLastExitIsBoundAsKnownProgressAndCannotBeSilentlyRolledBack()
     {
