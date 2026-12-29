@@ -25,6 +25,7 @@ Maintained guides have equivalent English and Simplified Chinese editions. Open 
 ## Release evidence and boundaries
 
 - [0.6 release notes](release-notes/v0.6.0.md) / [中文](release-notes/v0.6.0.zh-CN.md) cover Ascension, package compatibility and the scope of live validation.
+- [0.6.3 release notes](release-notes/v0.6.3.md) / [Chinese](release-notes/v0.6.3.zh-CN.md): maintenance changes, expired-primary trial migration, completed-history retention, Native navigation and MCP security.
 - [0.5.1 Wind Recovery](https://github.com/Arcueid77/Spherewright/blob/v0.5.1/docs/release-notes/v0.5.1.md) / [中文](https://github.com/Arcueid77/Spherewright/blob/v0.5.1/docs/release-notes/v0.5.1.zh-CN.md) cover the power-grid impact preview, single-turbine dismantle and independent rebuild on the 0.5 maintenance line.
 - [0.5 release notes](release-notes/v0.5.0.md) / [中文](release-notes/v0.5.0.zh-CN.md) summarize Voyager, launch, stacking and package provenance.
 - [0.4 validation](validation/v0.4.0.md) / [中文](validation/v0.4.0.zh-CN.md): frozen production-acceptance source, hashes, local evidence and unverified branches.

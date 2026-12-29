@@ -14,6 +14,13 @@
 - Open protected owned saves from the exact Native source. The Home recovery path after an explicit owner discard binds the latest current-version primary and the disclosed progress boundary.
 - Verify manual and Thunderstore package manifests, install both components transactionally from the manual package, and compare public MCP and Contracts interfaces from exact archives.
 
+## 0.6.3 — Maintenance (2026-12-27)
+
+- Update the MCP server bundled in both packages to `System.Text.Json` 10.0.16 for CVE-2026-128145 and CVE-2026-136570.
+- Allow one-way migration of an expired owned primary from 29151 to 29659 with separate trial and migration confirmations. Verify the first backup and preserve proven completed blueprint and flight records.
+- Add an optional 1800-tick local navigation limit while retaining the 3600-tick default. Strengthen navigation release and vein burial checks.
+- Index input sorters by destination to avoid repeated scans during factory diagnostics. [Release notes](docs/release-notes/v0.6.3.md)
+
 ## 0.6.2 — Maintenance (2026-12-14)
 
 - Approve or revoke a trial for one detected DSP version. Added factory diagnostics, guarded transfers, site previews, navigation recovery options and larger owned saves. [Release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md)

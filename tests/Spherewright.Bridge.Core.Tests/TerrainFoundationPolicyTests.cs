@@ -16,6 +16,10 @@ public sealed class TerrainFoundationPolicyTests
         request.StationDroneDeliveryMinimumPercent = 1;
         Assert.NotNull(TerrainFoundationPolicy.ValidateRequest(request));
         request.StationDroneDeliveryMinimumPercent = -1;
+
+        request.StationVesselDeliveryMinimumPercent = 1;
+        Assert.NotNull(TerrainFoundationPolicy.ValidateRequest(request));
+        request.StationVesselDeliveryMinimumPercent = -1;
         request.EntityId = 81;
         Assert.NotNull(TerrainFoundationPolicy.ValidateRequest(request));
         request.EntityId = 0;

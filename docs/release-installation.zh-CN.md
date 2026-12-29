@@ -6,13 +6,15 @@
 
 若本指南来自已解压的 Windows 手动包，以同目录 `manifest.json` 记载的版本、源码提交和兼容信息为准。用对应的 SHA-256 核对 ZIP，再运行包内 `install.ps1`。
 
-Windows x64 直接安装推荐 [Spherewright v0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2)，支持 DSP `0.10.35.29151` 和 BepInEx `5.4.17`。
+从[官方发行](https://github.com/Arcueid77/Spherewright/releases)或已审核本地包选择版本。包清单记录该构建的版本、源码提交与 payload hash，并应使用配套校验和记录。历史生产验收源码 `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` 及其原 ZIP hash 见[验收](validation/v0.4.0.zh-CN.md)。另行记录的 2026-10-17 包调用验收源码为 `e018b7f45c70f5fe029418cad987af794b5cb9bf`；这些历史包保留各自源码身份。
 
-- [下载 v0.6.2 Windows x64 手动安装包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/Spherewright-0.6.2-win-x64.zip)，然后按下方「手动包」安装。
-- [下载 v0.6.2 校验和](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/SHA256SUMS.txt)。请用同一版本发行页上的 SHA-256 核对 ZIP。不要混用不同版本的安装包、校验和、Plugin 或 MCP。
-- GitHub 提供 [v0.6.2 Thunderstore 布局包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/Spherewright-0.6.2-thunderstore.zip)。使用 Mod 管理器安装时，请核对 [Thunderstore 商店](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)提供的版本。
+Windows x64 直接安装推荐 [Spherewright v0.6.3](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.3)，支持 DSP `0.10.35.29151` 和 BepInEx `5.4.17`。
 
-新版 DSP 的批准方法和安全限制见[手动批准新版 DSP 试跑](#手动批准新版-dsp-试跑)和 [v0.6.2 发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.zh-CN.md)。
+- [下载 v0.6.3 Windows x64 手动安装包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.3/Spherewright-0.6.3-win-x64.zip)，然后按下方「手动包」安装。
+- [下载 v0.6.3 校验和](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.3/SHA256SUMS.txt)。请用同一版本发行页上的 SHA-256 核对 ZIP。不要混用不同版本的安装包、校验和、Plugin 或 MCP。
+- GitHub 提供 [v0.6.3 Thunderstore 布局包](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.3/Spherewright-0.6.3-thunderstore.zip)。使用 Mod 管理器安装时，请核对 [Thunderstore 商店](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/)提供的版本。
+
+新版 DSP 的批准方法和安全限制见[手动批准新版 DSP 试跑](#手动批准新版-dsp-试跑)和 [v0.6.3 发行说明](https://github.com/Arcueid77/Spherewright/blob/v0.6.3/docs/release-notes/v0.6.3.zh-CN.md)。
 
 两种布局提供相同的游戏和 MCP 能力。
 
@@ -22,6 +24,14 @@ Windows x64 直接安装推荐 [Spherewright v0.6.2](https://github.com/Arcueid7
 | `Spherewright-<version>-thunderstore.zip` | 标准 Thunderstore 布局，标识为 `Arcueid_77-Spherewright` | 单文件程序，与 Plugin 一起安装 |
 
 用户不需要源码或 .NET SDK。Plugin、MCP 与共享程序集必须来自同一构建。安装前退出 DSP 并停止相连 MCP 进程，禁止覆盖已加载 DLL。
+
+## 从 0.6.2 升级
+
+两种发布包的自包含 MCP 都内置 `System.Text.Json` 10.0.16。仅更新系统 .NET 运行时无法替换旧包内的依赖。
+
+1. 正常保存并退出 DSP，停止旧 MCP。备份存档目录、BepInEx 配置、受保护的运行目录和日志。不要把凭据放进安装包。
+2. 手动安装请完整解压 `Spherewright-0.6.3-win-x64.zip`，对原游戏目录运行包内的 `install.ps1`，把 Agent 指向安装结果中的新 MCP 路径。使用模组管理器时，在原配置中一起更新 Plugin 和 MCP，避免重复加载。
+3. 启动游戏，确认 BepInEx 加载 Spherewright 0.6.3，MCP 初始化返回 `0.6.3.0`，再调用 `spherewright_get_status` 核对连接和游戏版本。原有配置、存档和 MCP 调用无需改写。升级插件不会自动迁移游戏存档。
 
 ## 手动包
 

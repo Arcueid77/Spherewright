@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - "0.6.3"
   pull_request:
     branches:
       - main
+      - "0.6.3"
   workflow_dispatch:
 
 permissions:

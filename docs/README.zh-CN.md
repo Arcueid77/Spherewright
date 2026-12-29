@@ -25,6 +25,7 @@
 ## 发行证据及边界
 
 - [0.6 发行说明](release-notes/v0.6.0.md) / [中文](release-notes/v0.6.0.zh-CN.md)记录 Ascension 功能、包体兼容要求与实机范围。
+- [0.6.3 更新说明](release-notes/v0.6.3.zh-CN.md) / [English](release-notes/v0.6.3.md)：维护更新、过期主档试跑迁移、已完成历史保留、Native 导航及 MCP 安全更新。
 - [0.5.1 Wind Recovery](https://github.com/Arcueid77/Spherewright/blob/v0.5.1/docs/release-notes/v0.5.1.md) / [中文](https://github.com/Arcueid77/Spherewright/blob/v0.5.1/docs/release-notes/v0.5.1.zh-CN.md)记录 0.5 维护线上的电网影响预览、单座风机拆除及独立重建。
 - [0.5发行说明](release-notes/v0.5.0.md) / [中文](release-notes/v0.5.0.zh-CN.md)汇总Voyager、发射、叠放和包来源。
 - [0.4 验收](validation/v0.4.0.md) / [中文](validation/v0.4.0.zh-CN.md)：冻结生产验收源码、hash、本机证据与未验证分支。

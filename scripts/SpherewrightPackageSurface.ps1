@@ -389,6 +389,12 @@ function Assert-SpherewrightPackageSurface {
             }
         }
     }
+    if ($Version.Major -eq 0 -and $Version.Minor -eq 6 -and $Version.Build -eq 3) {
+        if ($Tools.Count -ne 77 -or $Resources.Count -ne 1 -or
+            $toolNames -cnotcontains 'spherewright_decide_game_version_trial') {
+            throw 'The 0.6.3 release requires 77 tools including trial consent and one playbook.'
+        }
+    }
     if ($Version.Major -eq 0 -and $Version.Minor -eq 7) {
         if ($Tools.Count -ne 78 -or $Resources.Count -ne 1 -or
             $toolNames -cnotcontains 'spherewright_decide_game_version_trial' -or
@@ -396,6 +402,9 @@ function Assert-SpherewrightPackageSurface {
             $toolNames -cnotcontains 'spherewright_inspect_factory_component') {
             throw 'The 0.7 package requires 78 tools including trial consent, surface recovery and component inspection, and one playbook.'
         }
+    }
+    if (($Version.Major -eq 0 -and $Version.Minor -eq 6 -and $Version.Build -eq 3) -or
+        ($Version.Major -eq 0 -and $Version.Minor -eq 7)) {
         $move = @($Tools | Where-Object name -CEQ 'spherewright_prepare_move')
         if ($move.Count -ne 1) { throw 'The move tool is missing.' }
         $schema = $move[0].inputSchema

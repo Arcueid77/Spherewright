@@ -6,13 +6,15 @@
 
 If you opened this guide inside an extracted Windows manual package, use the version, source commit and compatibility fields in that package's `manifest.json`. Verify the ZIP against its matching SHA-256 record and run the included `install.ps1`.
 
-For a direct Windows x64 installation, use [Spherewright v0.6.2](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.2). It supports DSP `0.10.35.29151` and BepInEx `5.4.17`.
+Choose a version from the [official Releases](https://github.com/Arcueid77/Spherewright/releases) or a reviewed local archive. The package manifest identifies that build's version, source commit and payload hashes; use the matching checksum record. Historical production-acceptance source `2a7a98d1932c404e3a7abc2c11233d9c0b8780d9` and its original ZIP hashes are recorded in [validation](validation/v0.4.0.md). The separate 2026-10-17 package-callability source is `e018b7f45c70f5fe029418cad987af794b5cb9bf`; those historical packages retain their own source identity.
 
-- [Download the v0.6.2 Windows x64 manual ZIP](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/Spherewright-0.6.2-win-x64.zip), then follow the manual package steps below.
-- [Download the v0.6.2 checksums](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/SHA256SUMS.txt). Verify the ZIP against the SHA-256 from the same release. Do not mix packages, checksums, Plugin or MCP across versions.
-- Get the [v0.6.2 Thunderstore layout](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.2/Spherewright-0.6.2-thunderstore.zip) on GitHub. When installing through a mod manager, check the available version on [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/).
+For a direct Windows x64 installation, use [Spherewright v0.6.3](https://github.com/Arcueid77/Spherewright/releases/tag/v0.6.3). It supports DSP `0.10.35.29151` and BepInEx `5.4.17`.
 
-For the trial approval steps and safety limits, see [Try an unverified DSP update](#try-an-unverified-dsp-update) and the [v0.6.2 release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.2/docs/release-notes/v0.6.2.md).
+- [Download the v0.6.3 Windows x64 manual ZIP](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.3/Spherewright-0.6.3-win-x64.zip), then follow the manual package steps below.
+- [Download the v0.6.3 checksums](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.3/SHA256SUMS.txt). Verify the ZIP against the SHA-256 from the same release. Do not mix packages, checksums, Plugin or MCP across versions.
+- Get the [v0.6.3 Thunderstore layout](https://github.com/Arcueid77/Spherewright/releases/download/v0.6.3/Spherewright-0.6.3-thunderstore.zip) on GitHub. When installing through a mod manager, check the available version on [Thunderstore](https://thunderstore.io/c/dyson-sphere-program/p/Arcueid_77/Spherewright/).
+
+For the trial approval steps and safety limits, see [Try an unverified DSP update](#try-an-unverified-dsp-update) and the [v0.6.3 release notes](https://github.com/Arcueid77/Spherewright/blob/v0.6.3/docs/release-notes/v0.6.3.md).
 
 Both layouts provide the same gameplay and MCP capabilities.
 
@@ -22,6 +24,14 @@ Both layouts provide the same gameplay and MCP capabilities.
 | `Spherewright-<version>-thunderstore.zip` | standard Thunderstore layout, identifier `Arcueid_77-Spherewright` | single-file executable alongside the Plugin |
 
 End users need no source checkout or .NET SDK. Keep Plugin, MCP and shared assemblies from one build. Exit DSP and stop the connected MCP process before installation; never overwrite loaded DLLs.
+
+## Upgrading from 0.6.2
+
+Both packages ship a self-contained MCP server with `System.Text.Json` 10.0.16. Updating the system .NET runtime alone leaves the old copy in place.
+
+1. Save normally and exit DSP. Stop the old MCP server. Back up the saves, BepInEx configuration and protected runtime directory including the journal. Keep credentials out of the package.
+2. For manual installs, extract all of `Spherewright-0.6.3-win-x64.zip`, run its `install.ps1` against the same game directory and point the Agent to the returned MCP executable. With a mod manager, update both components in the same profile and avoid duplicate Plugin copies.
+3. Start DSP. Check that BepInEx loads Spherewright 0.6.3, MCP initializes as `0.6.3.0` and `spherewright_get_status` reports the expected connection and game build. Existing configuration, saves and MCP calls need no conversion. Upgrading Spherewright never migrates a game save automatically.
 
 ## Manual package
 
