@@ -339,6 +339,29 @@ public sealed class BeltSourceReusePolicyTests
         sourceAndTarget.PlannedBeltPath.ReusedDestinationObjectId=754;
         Assert.False(BeltSourceReusePolicy.ConfirmsPlanEcho(sourceAndTarget,2001,754,754));
     }
+
+    [Fact]
+    public void StationDeviceSourceIsAcceptedOnlyWithExactPortEchoAndOpenBeltInputOne()
+    {
+        var hash = "sha256:" + new string('a', 64);
+        var plan = TargetPlan();
+        plan.SourceObjectId = 754;
+        plan.PlannedBeltPath!.SourceBindingMode = "native_device_port";
+        plan.PlannedBeltPath.RoutingMode = BeltPathModes.NativeGrid;
+        plan.PlannedBeltPath.SourcePortIndex = 4;
+        plan.PlannedBeltPath.SourcePortStateHash = hash;
+        plan.PlannedBeltPath.SourcePortPosition = P(10);
+        plan.PlannedBeltPath.SourcePortRotation = new QuaternionSnapshot { W = 1 };
+        plan.PlannedBeltPath.DestinationPortIndex = 1;
+
+        Assert.True(BeltSourceReusePolicy.ConfirmsPlanEcho(plan, 2001, 754, 755, 4, hash, 1));
+        Assert.False(BeltSourceReusePolicy.ConfirmsPlanEcho(plan, 2001, 754, 755, 3, hash, 1));
+        Assert.False(BeltSourceReusePolicy.ConfirmsPlanEcho(plan, 2001, 754, 755, 4, hash + "x", 1));
+        Assert.False(BeltSourceReusePolicy.ConfirmsPlanEcho(plan, 2001, 754, 755, 4, hash, 0));
+
+        plan.PlannedBeltPath.SourcePortPosition = null;
+        Assert.False(BeltSourceReusePolicy.ConfirmsPlanEcho(plan, 2001, 754, 755, 4, hash, 1));
+    }
     [Fact]
     public void StaleTargetModeCannotAuthorizeAFormerSourceOnlyEcho()
     {

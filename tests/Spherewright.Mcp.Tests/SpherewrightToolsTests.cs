@@ -910,6 +910,12 @@ public sealed partial class SpherewrightToolsTests
         var properties = tool.InputSchema.GetProperty("properties");
         Assert.True(properties.TryGetProperty("beltEndpointPreview", out var previewSchema));
         Assert.Contains("READ-ONLY qualification", previewSchema.GetProperty("description").GetString());
+        Assert.Contains("Exact Native station belt port index",
+            properties.GetProperty("sourcePortIndex").GetProperty("description").GetString());
+        Assert.Contains("NativePortStateHash",
+            properties.GetProperty("expectedSourcePortStateHash").GetProperty("description").GetString());
+        Assert.Contains("input slot 1",
+            properties.GetProperty("destinationPortIndex").GetProperty("description").GetString());
     }
 
     [Fact]
@@ -1672,6 +1678,121 @@ public sealed partial class SpherewrightToolsTests
         var echo = result.StructuredContent!.Value.GetProperty("result").GetProperty("plannedBeltPath");
         Assert.Equal("full_path_stage1", echo.GetProperty("nativeValidationMode").GetString());
         Assert.Equal(2, echo.GetProperty("newObjectCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task StationOutputRouteForwardsExactPortsAndRequiresMatchingNativeEcho()
+    {
+        var hash = "sha256:" + new string('a', 64);
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            BuildBeltDestinationCover = true,
+            BuildBeltDestinationPreservationMode = "empty_open_path_native_geometry_v1",
+            BuildBeltRoutingMode = BeltPathModes.NativeGrid,
+        };
+
+        var result = await SpherewrightTools.PrepareBuildAsync(bridge, "session", 104, 2001, "player",
+            sourceObjectId: 17, expectedSourceStateHash: "sha256:source",
+            sourcePortIndex: 4, expectedSourcePortStateHash: hash,
+            destinationObjectId: 23, expectedDestinationStateHash: "sha256:destination",
+            destinationPortIndex: 1, beltPathMode: BeltPathModes.NativeGrid);
+
+        Assert.False(result.IsError);
+        Assert.Equal(4, bridge.LastBuildRequest!.SourcePortIndex);
+        Assert.Equal(hash, bridge.LastBuildRequest.ExpectedSourcePortStateHash);
+        Assert.Equal(1, bridge.LastBuildRequest.DestinationPortIndex);
+        var echo = result.StructuredContent!.Value.GetProperty("result").GetProperty("plannedBeltPath");
+        Assert.Equal(4, echo.GetProperty("sourcePortIndex").GetInt32());
+        Assert.Equal(hash, echo.GetProperty("sourcePortStateHash").GetString());
+        Assert.Equal(1, echo.GetProperty("destinationPortIndex").GetInt32());
+        Assert.Equal(100, echo.GetProperty("sourcePortPosition").GetProperty("x").GetSingle());
+    }
+
+    [Fact]
+    public async Task StationOutputPlanWithoutExactNativePortEchoDoesNotExposeToken()
+    {
+        var hash = "sha256:" + new string('b', 64);
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            BuildBeltDestinationCover = true,
+            BuildBeltDestinationPreservationMode = "empty_open_path_native_geometry_v1",
+            BuildBeltRoutingMode = BeltPathModes.NativeGrid,
+            OmitStationPortEcho = true,
+        };
+
+        var result = await SpherewrightTools.PrepareBuildAsync(bridge, "session", 104, 2001, "player",
+            sourceObjectId: 17, expectedSourceStateHash: "sha256:source",
+            sourcePortIndex: 4, expectedSourcePortStateHash: hash,
+            destinationObjectId: 23, expectedDestinationStateHash: "sha256:destination",
+            destinationPortIndex: 1, beltPathMode: BeltPathModes.NativeGrid);
+
+        Assert.True(result.IsError);
+        Assert.Equal(BridgeErrorCodes.BridgeNotReady,
+            result.StructuredContent!.Value.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(4, bridge.LastBuildRequest!.SourcePortIndex);
+        Assert.Equal(1, bridge.LastBuildRequest.DestinationPortIndex);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("result").ValueKind);
+        Assert.Equal(0, bridge.BuildCommitCalls);
+    }
+
+    [Fact]
+    public async Task MalformedStationPortBindingNeverReachesBridge()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult());
+        var result = await SpherewrightTools.PrepareBuildAsync(bridge, "session", 104, 2001, "player",
+            sourceObjectId: 17, expectedSourceStateHash: "sha256:source", sourcePortIndex: 4,
+            destinationObjectId: 23, expectedDestinationStateHash: "sha256:destination", destinationPortIndex: 1);
+
+        Assert.True(result.IsError);
+        Assert.Null(bridge.LastBuildRequest);
+        Assert.Equal(0, bridge.BuildCommitCalls);
+    }
+
+    [Fact]
+    public async Task DestinationOnlyBeltPortBindingForwardsAndRequiresExactInputSlotEcho()
+    {
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            BuildBeltDestinationCover = true,
+            BuildBeltDestinationPreservationMode = "empty_open_path_native_geometry_v1",
+            BuildBeltRoutingMode = BeltPathModes.NativeGrid,
+        };
+
+        var result = await SpherewrightTools.PrepareBuildAsync(bridge, "session", 104, 2001, "player",
+            destinationObjectId: 23, expectedDestinationStateHash: "sha256:destination",
+            destinationPortIndex: 1, beltPathMode: BeltPathModes.NativeGrid);
+
+        Assert.False(result.IsError);
+        Assert.Null(bridge.LastBuildRequest!.SourcePortIndex);
+        Assert.Equal(1, bridge.LastBuildRequest.DestinationPortIndex);
+        Assert.Equal(1, result.StructuredContent!.Value.GetProperty("result").GetProperty("plannedBeltPath")
+            .GetProperty("destinationPortIndex").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("mismatched")]
+    public async Task DestinationOnlyBeltPortBindingRejectsMissingOrMismatchedEcho(string fault)
+    {
+        var bridge = new FakeBridgeClient(SuccessResult())
+        {
+            BuildBeltDestinationCover = true,
+            BuildBeltDestinationPreservationMode = "empty_open_path_native_geometry_v1",
+            BuildBeltRoutingMode = BeltPathModes.NativeGrid,
+            OmitStationPortEcho = fault == "missing",
+            DestinationPortIndexEchoOverride = fault == "mismatched" ? 0 : null,
+        };
+
+        var result = await SpherewrightTools.PrepareBuildAsync(bridge, "session", 104, 2001, "player",
+            destinationObjectId: 23, expectedDestinationStateHash: "sha256:destination",
+            destinationPortIndex: 1, beltPathMode: BeltPathModes.NativeGrid);
+
+        Assert.True(result.IsError);
+        Assert.Equal(BridgeErrorCodes.BridgeNotReady,
+            result.StructuredContent!.Value.GetProperty("error").GetProperty("code").GetString());
+        Assert.Equal(1, bridge.LastBuildRequest!.DestinationPortIndex);
+        Assert.Equal(JsonValueKind.Null, result.StructuredContent.Value.GetProperty("result").ValueKind);
+        Assert.Equal(0, bridge.BuildCommitCalls);
     }
 
     [Theory]
@@ -4471,6 +4592,8 @@ public sealed partial class SpherewrightToolsTests
         public int BuildCommitCalls { get; private set; }
         public bool OmitBuildFilterEcho { get; set; }
         public bool OmitBuildBeltEcho { get; set; }
+        public bool OmitStationPortEcho { get; set; }
+        public int? DestinationPortIndexEchoOverride { get; set; }
         public string BuildBeltMode { get; set; } = "full_path_stage1";
         public bool BuildBeltSourceCover { get; set; }
         public bool BuildBeltDestinationCover { get; set; }
@@ -4864,6 +4987,13 @@ public sealed partial class SpherewrightToolsTests
                         DestinationBindingMode = BuildBeltDestinationCover ? "non_removing_belt_cover" : request.DestinationObjectId.HasValue ? "native_device_port" : "none",
                         ReusedDestinationObjectId = BuildBeltDestinationCover ? request.DestinationObjectId : null,
                         DestinationPreservationMode = BuildBeltDestinationPreservationMode,
+                        SourcePortIndex = OmitStationPortEcho ? null : request.SourcePortIndex,
+                        SourcePortStateHash = OmitStationPortEcho ? null : request.ExpectedSourcePortStateHash,
+                        SourcePortPosition = !OmitStationPortEcho && request.SourcePortIndex.HasValue
+                            ? new Vector3Snapshot { X = 100, Y = 200, Z = 300 } : null,
+                        SourcePortRotation = !OmitStationPortEcho && request.SourcePortIndex.HasValue
+                            ? new QuaternionSnapshot { W = 1 } : null,
+                        DestinationPortIndex = OmitStationPortEcho ? null : DestinationPortIndexEchoOverride ?? request.DestinationPortIndex,
                         NewObjectCount = newObjectCount, RoutingMode = BuildBeltRoutingMode,
                         StartAltitudeLevel = BuildBeltStartAltitudeLevel, EndAltitudeLevel = BuildBeltEndAltitudeLevel };
             }

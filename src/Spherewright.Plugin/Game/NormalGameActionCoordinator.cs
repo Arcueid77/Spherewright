@@ -2865,6 +2865,20 @@ internal sealed partial class NormalGameActionCoordinator
         public string SourceFactoryStateHash { get; private set; } = string.Empty;
         public string DestinationFactoryStateHash { get; private set; } = string.Empty;
         public int SourceObjectId { get; private set; }
+        public int SourcePortIndex { get; private set; } = -1;
+        public string SourcePortStateHash { get; private set; } = string.Empty;
+        public string SourceStationPortTopologyHash { get; private set; } = string.Empty;
+        public string SourcePortNativeState { get; private set; } = string.Empty;
+        public string SourcePortDirection { get; private set; } = string.Empty;
+        public int SourcePortBeltComponentId { get; private set; }
+        public int SourcePortBeltEntityId { get; private set; }
+        public int SourcePortStorageIndex { get; private set; }
+        public bool? SourcePortNativeConnectionIsOutput { get; private set; }
+        public int? SourcePortConnectedObjectId { get; private set; }
+        public int? SourcePortConnectedSlot { get; private set; }
+        public Vector3Snapshot? SourcePortPosition { get; private set; }
+        public QuaternionSnapshot? SourcePortRotation { get; private set; }
+        public int DestinationPortIndex { get; private set; } = -1;
         public int DestinationObjectId { get; private set; }
         public int SourceSlot { get; private set; } = -1;
         public int DestinationSlot { get; private set; } = -1;

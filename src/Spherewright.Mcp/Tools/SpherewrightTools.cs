@@ -862,8 +862,14 @@ public static partial class SpherewrightTools
         string expectedResourceStateHash = "",
         int sourceObjectId = 0,
         string expectedSourceStateHash = "",
+        [Description("Exact Native station belt port index from the latest detailed inspect_factory_entity response. A station route must bind this one free, unselected output port and an existing 2001 belt input slot 1; no alternate port is tried.")]
+        int? sourcePortIndex = null,
+        [Description("Copy NativePortStateHash for that exact free port from the same fresh station inspection. The hash binds station/entity identity, Native pose and direction/connection, selected storage index and station slot configuration; prepare and commit read it again.")]
+        string? expectedSourcePortStateHash = null,
         int destinationObjectId = 0,
         string expectedDestinationStateHash = "",
+        [Description("Exact Native destination port index when binding an existing belt. A station-output route requires an open 2001 belt input slot 1 and its fresh destination state hash. The new station output selector stays 0 through terminal readback; only after that may a separate normal logistics-station-belt configuration select an intended item.")]
+        int? destinationPortIndex = null,
         float? pathEndX = null,
         float? pathEndY = null,
         float? pathEndZ = null,
@@ -904,8 +910,11 @@ public static partial class SpherewrightTools
                 ExpectedResourceStateHash = string.IsNullOrWhiteSpace(expectedResourceStateHash) ? null : expectedResourceStateHash,
                 SourceObjectId = sourceObjectId > 0 || ((beltRoutePreview is not null || beltPathMode != BeltPathModes.NativeGrid) && sourceObjectId != 0) ? sourceObjectId : (int?)null,
                 ExpectedSourceStateHash = string.IsNullOrWhiteSpace(expectedSourceStateHash) ? null : expectedSourceStateHash,
+                SourcePortIndex = sourcePortIndex,
+                ExpectedSourcePortStateHash = string.IsNullOrWhiteSpace(expectedSourcePortStateHash) ? null : expectedSourcePortStateHash,
                 DestinationObjectId = destinationObjectId > 0 || ((beltRoutePreview is not null || beltPathMode != BeltPathModes.NativeGrid) && destinationObjectId != 0) ? destinationObjectId : (int?)null,
                 ExpectedDestinationStateHash = string.IsNullOrWhiteSpace(expectedDestinationStateHash) ? null : expectedDestinationStateHash,
+                DestinationPortIndex = destinationPortIndex,
                 PathEnd = CreateOptionalVector(pathEndX, pathEndY, pathEndZ),
                 PathLength = pathLength,
                 BeltPathMode = beltRoutePreview is not null && beltPathMode == BeltPathModes.NativeGrid ? BeltPathModes.NativeRoutePreview : beltPathMode,
@@ -916,6 +925,12 @@ public static partial class SpherewrightTools
                 BeltEndpointPreview = beltEndpointPreview,
                 BeltRoutePreview = beltRoutePreview,
             };
+        var stationPortBindingError = Spherewright.Bridge.Core.Factory.NativeStationBeltPortPolicy.ValidateRequest(request);
+        if (stationPortBindingError is not null)
+            return ToToolResult(BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
+                BridgeErrorCodes.InvalidRequest, stationPortBindingError, false,
+                "Inspect the exact Native station port and bind its fresh index/hash; no coordinate or neighboring-port fallback is allowed.")),
+                "Exact Native belt-port binding rejected.");
         if (candidatePositions is not null)
         {
             // A pre-preview Plugin must also reject this request before issuing a plan.
@@ -984,7 +999,9 @@ public static partial class SpherewrightTools
                 false, "Install matching Plugin/MCP files after a normal save and shutdown, then fresh-read and prepare again. Do not commit the unconfirmed plan."));
         if (buildingItemId >= 2001 && buildingItemId <= 2003 && result.Success && beltPathMode != BeltPathModes.NativeElevatedGrid
             && !Spherewright.Bridge.Core.Factory.BeltSourceReusePolicy.ConfirmsPlanEcho(result.Value, buildingItemId,
-                Math.Max(0, sourceObjectId), Math.Max(0, destinationObjectId)))
+                Math.Max(0, sourceObjectId), Math.Max(0, destinationObjectId), sourcePortIndex,
+                string.IsNullOrWhiteSpace(expectedSourcePortStateHash) ? null : expectedSourcePortStateHash,
+                destinationPortIndex))
             result = BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
                 BridgeErrorCodes.BridgeNotReady,
                 "The installed Plugin did not confirm full native belt validation and the exact NEW-object budget; no construction token is exposed.",

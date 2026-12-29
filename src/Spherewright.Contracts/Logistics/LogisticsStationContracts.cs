@@ -159,4 +159,27 @@ public sealed class LogisticsStationBeltSlotSnapshot
     public int StorageIndex { get; set; }
 
     public int Counter { get; set; }
+
+    // A slot is a native build endpoint only when its current Plugin can map
+    // the station slot to the exact prefab port pose and reciprocal entity
+    // connection. Missing/unknown geometry is never represented as free.
+    public int? NativePortIndex { get; set; }
+
+    public int? NativeConnectionSlotIndex { get; set; }
+
+    public string NativePortState { get; set; } = "unavailable";
+
+    public Vector3Snapshot? NativeWorldPosition { get; set; }
+
+    public QuaternionSnapshot? NativeWorldRotation { get; set; }
+
+    public bool? NativeConnectionIsOutput { get; set; }
+
+    public int? ConnectedObjectId { get; set; }
+
+    public int? ConnectedSlot { get; set; }
+
+    // Binds the port pose, station selector and exact adjacency without
+    // including dynamic station inventory counts.
+    public string NativePortStateHash { get; set; } = string.Empty;
 }

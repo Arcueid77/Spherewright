@@ -3351,6 +3351,13 @@ internal sealed partial class GameStateReader
         snapshot.ConfigurationStateHashVersion = CanonicalStateHash.Version;
         snapshot.EndpointStateHash = CanonicalStateHash.FactoryEndpoint(snapshot);
         snapshot.EndpointStateHashVersion = CanonicalStateHash.Version;
+        if (snapshot.LogisticsStation is { } stationSnapshot)
+        {
+            foreach (var port in stationSnapshot.BeltSlots)
+            {
+                port.NativePortStateHash = CanonicalStateHash.LogisticsStationBeltPort(snapshot, port);
+            }
+        }
         return snapshot;
     }
 
@@ -3762,10 +3769,16 @@ internal sealed partial class GameStateReader
         }
 
         var beltSlots = station.slots ?? Array.Empty<SlotData>();
+        var prefab = LDB.items.Select(entity.protoId)?.prefabDesc;
+        var portPoses = prefab?.portPoses;
+        var portMapAvailable = prefab?.isStation == true && portPoses is { Length: > 0 and <= 16 }
+            && beltSlots.Length == portPoses.Length
+            && factory.entityConnPool is not null
+            && (long)entity.id * 16 + portPoses.Length <= factory.entityConnPool.Length;
         for (var index = 0; index < beltSlots.Length; index++)
         {
             var slot = beltSlots[index];
-            result.BeltSlots.Add(new LogisticsStationBeltSlotSnapshot
+            var portSnapshot = new LogisticsStationBeltSlotSnapshot
             {
                 Index = index,
                 Direction = slot.dir.ToString(),
@@ -3773,7 +3786,54 @@ internal sealed partial class GameStateReader
                 BeltEntityId = ResolveBeltEntityId(factory, slot.beltId),
                 StorageIndex = slot.storageIdx,
                 Counter = slot.counter,
-            });
+            };
+            if (portMapAvailable && portPoses is not null)
+            {
+                var nativePose = portPoses[index].GetTransformedBy(new UnityEngine.Pose(entity.pos, entity.rot));
+                factory.ReadObjectConn(entity.id, index, out var isOutput, out var connectedObjectId, out var connectedSlot);
+                var hasNativeConnection = connectedObjectId != 0;
+                var connectionValid = true;
+                if (hasNativeConnection)
+                {
+                    connectionValid = connectedObjectId > 0 && connectedObjectId < factory.entityCursor
+                        && connectedObjectId < factory.entityPool.Length
+                        && connectedSlot >= 0 && connectedSlot < 16
+                        && factory.entityConnPool is not null
+                        && (long)connectedObjectId * 16 + 16 <= factory.entityConnPool.Length
+                        && factory.entityPool[connectedObjectId].id == connectedObjectId;
+                    if (connectionValid)
+                    {
+                        factory.ReadObjectConn(connectedObjectId, connectedSlot, out var reverseOutput,
+                            out var reverseObjectId, out var reverseSlot);
+                        connectionValid = reverseOutput != isOutput && reverseObjectId == entity.id
+                            && reverseSlot == index;
+                    }
+
+                    connectionValid = connectionValid && slot.beltId > 0 && portSnapshot.BeltEntityId == connectedObjectId
+                        && (isOutput
+                            ? string.Equals(portSnapshot.Direction, "Output", StringComparison.Ordinal)
+                            : string.Equals(portSnapshot.Direction, "Input", StringComparison.Ordinal));
+                }
+                else
+                {
+                    connectionValid = slot.beltId == 0 && portSnapshot.BeltEntityId == 0 && slot.counter == 0
+                        && string.Equals(portSnapshot.Direction, "None", StringComparison.Ordinal);
+                }
+
+                portSnapshot.NativePortIndex = index;
+                portSnapshot.NativeConnectionSlotIndex = index;
+                portSnapshot.NativeWorldPosition = CaptureVector(nativePose.position);
+                portSnapshot.NativeWorldRotation = CaptureQuaternion(nativePose.rotation);
+                portSnapshot.NativeConnectionIsOutput = isOutput;
+                portSnapshot.ConnectedObjectId = connectedObjectId;
+                portSnapshot.ConnectedSlot = hasNativeConnection ? connectedSlot : null;
+                portSnapshot.NativePortState = connectionValid
+                    ? hasNativeConnection ? Spherewright.Bridge.Core.Factory.NativeStationBeltPortPolicy.Occupied
+                        : Spherewright.Bridge.Core.Factory.NativeStationBeltPortPolicy.Free
+                    : Spherewright.Bridge.Core.Factory.NativeStationBeltPortPolicy.Unavailable;
+            }
+
+            result.BeltSlots.Add(portSnapshot);
         }
 
         result.NeededItemIds.Sort();

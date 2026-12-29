@@ -235,9 +235,18 @@ public sealed class PrepareBuildRequest
 
     public string? ExpectedSourceStateHash { get; set; }
 
+    /// <summary>Exact Native station/belt port index; never falls back to another endpoint.</summary>
+    public int? SourcePortIndex { get; set; }
+
+    /// <summary>Fresh native port binding hash returned by factory inspection.</summary>
+    public string? ExpectedSourcePortStateHash { get; set; }
+
     public int? DestinationObjectId { get; set; }
 
     public string? ExpectedDestinationStateHash { get; set; }
+
+    /// <summary>Exact destination input port index when a route explicitly binds one.</summary>
+    public int? DestinationPortIndex { get; set; }
 
     public Vector3Snapshot? PathEnd { get; set; }
 

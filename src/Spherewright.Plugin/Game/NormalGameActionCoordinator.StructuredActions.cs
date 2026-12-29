@@ -22,6 +22,8 @@ internal sealed partial class NormalGameActionCoordinator
         if (routePreviewError is not null) return InvalidPlan(routePreviewError);
         var endpointPreviewError = BeltEndpointPreviewPolicy.ValidateRequest(request);
         if (endpointPreviewError is not null) return InvalidPlan(endpointPreviewError);
+        var stationPortBindingError = NativeStationBeltPortPolicy.ValidateRequest(request);
+        if (stationPortBindingError is not null) return InvalidPlan(stationPortBindingError);
         var common = ValidatePrepareCommon(requestedSessionId, request.PlanetId, request.StateHashVersion);
         if (common.Error is not null)
         {
@@ -215,6 +217,11 @@ internal sealed partial class NormalGameActionCoordinator
                         : preparation.DestinationObjectId > 0 ? "native_device_port" : "none",
                     ReusedDestinationObjectId = destinationAnchor?.EntityId,
                     DestinationPreservationMode = destinationAnchor is null ? null : BeltDestinationReusePolicy.PreservationMode,
+                    SourcePortIndex = preparation.SourcePortIndex,
+                    SourcePortStateHash = preparation.SourcePortStateHash,
+                    SourcePortPosition = preparation.SourcePortPosition,
+                    SourcePortRotation = preparation.SourcePortRotation,
+                    DestinationPortIndex = preparation.DestinationPortIndex,
                     UnpoweredSourceMinerObjectId = destinationAnchor?.SourcePath?.UnpoweredMinerFeed?.ObjectId,
                     UnpoweredSourceMinerStateHash = destinationAnchor?.SourcePath?.UnpoweredMinerFeed?.BindingHash,
                     NewObjectCount = preparation.Steps.Count,
@@ -580,12 +587,45 @@ internal sealed partial class NormalGameActionCoordinator
             }
         }
 
+        var sourceIsStation = source?.LogisticsStation is not null;
+        if (sourceIsStation)
+        {
+            if (destination is null || destination.ItemId != 2001 || request.DestinationPortIndex != 1
+                || !request.SourcePortIndex.HasValue || string.IsNullOrWhiteSpace(request.ExpectedSourcePortStateHash))
+            {
+                return BuildPreparation.Failed(BridgeErrorCodes.BuildConnectionInvalid,
+                    "A logistics-station source requires one exact fresh Native output port and an explicitly bound existing 2001 belt input slot 1.",
+                    "Inspect the station Native ports and empty target belt; only a free port with storage selector 0 may begin this idle route.");
+            }
+
+            if (!NativeStationBeltPortPolicy.IsExactFreeUnselectedSource(source!, request.SourcePortIndex.Value,
+                    request.ExpectedSourcePortStateHash!, out _))
+            {
+                return BuildPreparation.Failed(BridgeErrorCodes.StaleState,
+                    "The exact logistics-station Native port is unavailable, occupied, selected, or its fresh port hash changed.",
+                    "Read the station again; a selected storage slot is not safe for a new route until it has been verified.");
+            }
+        }
+        else if (request.SourcePortIndex.HasValue || request.ExpectedSourcePortStateHash is not null)
+        {
+            return BuildPreparation.Failed(BridgeErrorCodes.InvalidRequest,
+                "Exact station port bindings are accepted only for an inspected logistics-station source.");
+        }
+
+        if (request.DestinationPortIndex.HasValue
+            && (destination is null || destination.ItemId is not (2001 or 2002 or 2003) || request.DestinationPortIndex != 1))
+        {
+            return BuildPreparation.Failed(BridgeErrorCodes.BuildConnectionInvalid,
+                "An explicit destination port binding requires an existing Native belt pinned at its input slot 1.");
+        }
+
         var sourcePorts = source is null
             ? new List<EndpointPoint> { new EndpointPoint(0, -1, ResolveFreeBeltStart(factory, player, request)) }
-            : GetFreePortPoints(factory, source, requireOutput: true);
+            : GetFreePortPoints(factory, source, requireOutput: true,
+                exactPortIndex: sourceIsStation ? request.SourcePortIndex : null);
         var destinationPorts = destination is null
             ? new List<EndpointPoint>()
-            : GetFreePortPoints(factory, destination, requireOutput: false);
+            : GetFreePortPoints(factory, destination, requireOutput: false, exactPortIndex: request.DestinationPortIndex);
         if (sourcePorts.Count == 0 || (destination is not null && destinationPorts.Count == 0))
         {
             return BuildPreparation.Failed(
@@ -632,7 +672,10 @@ internal sealed partial class NormalGameActionCoordinator
                         endPort,
                         request.BeltPathMode,
                         out var candidate,
-                        out last))
+                        out last,
+                        allowPinnedStationSourceToOpenBelt: sourceIsStation
+                            && sourcePort.Slot == request.SourcePortIndex
+                            && destination?.ItemId == 2001 && request.DestinationPortIndex == 1))
                 {
                     continue;
                 }
@@ -659,6 +702,34 @@ internal sealed partial class NormalGameActionCoordinator
                     {
                         result.DestinationObjectId = destination.ObjectId;
                         result.DestinationEndpointHash = BuildEndpointHash(destination);
+                    }
+
+                    if (sourceIsStation && source is not null)
+                    {
+                        var selectedPort = source.LogisticsStation!.BeltSlots.Single(port => port.Index == sourcePort.Slot);
+                        result.SourcePortIndex = sourcePort.Slot;
+                        result.SourcePortStateHash = request.ExpectedSourcePortStateHash!;
+                        result.SourcePortNativeState = selectedPort.NativePortState;
+                        result.SourcePortDirection = selectedPort.Direction;
+                        result.SourcePortBeltComponentId = selectedPort.BeltComponentId;
+                        result.SourcePortBeltEntityId = selectedPort.BeltEntityId;
+                        result.SourcePortStorageIndex = selectedPort.StorageIndex;
+                        result.SourcePortNativeConnectionIsOutput = selectedPort.NativeConnectionIsOutput;
+                        result.SourcePortConnectedObjectId = selectedPort.ConnectedObjectId;
+                        result.SourcePortConnectedSlot = selectedPort.ConnectedSlot;
+                        result.SourcePortPosition = Snapshot(sourcePort.Pose.position);
+                        result.SourcePortRotation = NativeFactoryGeometry.Rotation(sourcePort.Pose.rotation);
+                        result.SourceStationPortTopologyHash = NativeStationBeltPortPolicy.TopologyHashExcludingSelectedConnection(
+                            source, sourcePort.Slot);
+                        result.DestinationPortIndex = endPort.Slot;
+                        if (selectedPort.NativePortIndex != sourcePort.Slot
+                            || string.IsNullOrWhiteSpace(result.SourceStationPortTopologyHash))
+                            return BuildPreparation.Failed(BridgeErrorCodes.StaleState,
+                                "The selected Native station port does not match its inspected slot topology.");
+                    }
+                    else if (request.DestinationPortIndex.HasValue)
+                    {
+                        result.DestinationPortIndex = request.DestinationPortIndex;
                     }
 
                     return result;
@@ -726,7 +797,8 @@ internal sealed partial class NormalGameActionCoordinator
         out List<BuildStepPlan> steps,
         out string rejection,
         Action<float>? nativeSlopeReadback = null,
-        Action<IReadOnlyList<Vector3>>? nativePointsReadback = null)
+        Action<IReadOnlyList<Vector3>>? nativePointsReadback = null,
+        bool allowPinnedStationSourceToOpenBelt = false)
     {
         steps = new List<BuildStepPlan>();
         rejection = string.Empty;
@@ -736,6 +808,13 @@ internal sealed partial class NormalGameActionCoordinator
         var elevated = routingMode == BeltPathModes.NativeElevatedGrid;
         var sourceIsBelt = source.ObjectId > 0 && factory.entityPool[source.ObjectId].beltId > 0;
         var destinationIsBelt = destination.ObjectId > 0 && factory.entityPool[destination.ObjectId].beltId > 0;
+        if (allowPinnedStationSourceToOpenBelt
+            && (item.ID != 2001 || source.ObjectId <= 0 || sourceIsBelt || source.Slot < 0
+                || !destinationIsBelt || destination.Slot != 1))
+        {
+            rejection = "station_output_to_open_belt_requires_exact_station_port_and_2001_input_slot_1";
+            return false;
+        }
         if (elevated && (item.ID != 2001 || source.ObjectId != 0 && (!sourceIsBelt || source.Slot != 0)
             || destination.ObjectId != 0
             || !BeltElevationPolicy.ValidEndpoints(Snapshot(source.Pose.position), Snapshot(destination.Pose.position),
@@ -764,7 +843,7 @@ internal sealed partial class NormalGameActionCoordinator
                 return false;
             }
         }
-        if (destinationIsBelt && ((source.ObjectId != 0 && !sourceIsBelt)
+        if (destinationIsBelt && ((source.ObjectId != 0 && !sourceIsBelt && !allowPinnedStationSourceToOpenBelt)
             || !TryCaptureBeltDestination(factory, item, destination, sourceAnchor, out destinationAnchor, out rejection)))
         {
             rejection = "belt_destination_cover_unsupported: requires 2001, an empty unfed open head and a free source or distinct empty open tail. " + rejection;
@@ -1506,6 +1585,10 @@ internal sealed partial class NormalGameActionCoordinator
         {
             return Stale("A bound build endpoint identity or connection changed after preparation.");
         }
+        if (!RevalidateStationPortBinding(plan))
+        {
+            return Stale("The exact Native station port or its bound surrounding topology changed after preparation.");
+        }
 
         bool valid;
         string rejection;
@@ -1547,6 +1630,60 @@ internal sealed partial class NormalGameActionCoordinator
             new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = objectId });
         return snapshot.Success && snapshot.Value is not null
             && string.Equals(BuildEndpointHash(snapshot.Value), endpointHash, StringComparison.Ordinal);
+    }
+
+    private bool RevalidateStationPortBinding(NormalActionPlanPayload plan)
+    {
+        if (plan.DestinationPortIndex >= 0
+            && (plan.BuildKind != NormalBuildKinds.Belt || plan.DestinationObjectId <= 0
+                || plan.DestinationPortIndex != 1 || plan.BuildSteps.Count < 2
+                || plan.BuildSteps[plan.BuildSteps.Count - 1].OutputToSlot != plan.DestinationPortIndex)) return false;
+
+        if (plan.SourcePortIndex < 0)
+            return string.IsNullOrEmpty(plan.SourcePortStateHash)
+                && string.IsNullOrEmpty(plan.SourceStationPortTopologyHash)
+                && string.IsNullOrEmpty(plan.SourcePortNativeState)
+                && string.IsNullOrEmpty(plan.SourcePortDirection)
+                && plan.SourcePortBeltComponentId == 0 && plan.SourcePortBeltEntityId == 0
+                && plan.SourcePortStorageIndex == 0 && plan.SourcePortNativeConnectionIsOutput is null
+                && plan.SourcePortConnectedObjectId is null && plan.SourcePortConnectedSlot is null
+                && plan.SourcePortPosition is null && plan.SourcePortRotation is null;
+
+        if (plan.BuildKind != NormalBuildKinds.Belt || plan.BuildingItemId != 2001
+            || plan.SourceObjectId <= 0 || plan.DestinationObjectId <= 0 || plan.DestinationPortIndex != 1
+            || plan.BuildSteps.Count < 2 || plan.BuildSteps[0].InputFromSlot != plan.SourcePortIndex
+            || plan.BuildSteps[plan.BuildSteps.Count - 1].OutputToSlot != plan.DestinationPortIndex
+            || !NativeStationBeltPortPolicy.ValidHash(plan.SourcePortStateHash)
+            || !NativeStationBeltPortPolicy.ValidHash(plan.SourceStationPortTopologyHash)
+            || plan.SourcePortNativeState != NativeStationBeltPortPolicy.Free
+            || plan.SourcePortDirection != "None" || plan.SourcePortBeltComponentId != 0
+            || plan.SourcePortBeltEntityId != 0 || plan.SourcePortStorageIndex != 0
+            || plan.SourcePortNativeConnectionIsOutput != false || plan.SourcePortConnectedObjectId != 0
+            || plan.SourcePortConnectedSlot is not null
+            || plan.SourcePortPosition is null || plan.SourcePortRotation is null)
+            return false;
+
+        var source = _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
+            new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.SourceObjectId });
+        if (!source.Success || source.Value is null
+            || !NativeStationBeltPortPolicy.IsExactFreeUnselectedSource(source.Value, plan.SourcePortIndex,
+                plan.SourcePortStateHash, out var port)
+            || !string.Equals(NativeStationBeltPortPolicy.TopologyHashExcludingSelectedConnection(
+                source.Value, plan.SourcePortIndex), plan.SourceStationPortTopologyHash, StringComparison.Ordinal)
+            || port is null || port.NativeWorldPosition is null || port.NativeWorldRotation is null) return false;
+
+        return port.NativePortState == plan.SourcePortNativeState && port.Direction == plan.SourcePortDirection
+            && port.BeltComponentId == plan.SourcePortBeltComponentId && port.BeltEntityId == plan.SourcePortBeltEntityId
+            && port.StorageIndex == plan.SourcePortStorageIndex
+            && port.NativeConnectionIsOutput == plan.SourcePortNativeConnectionIsOutput
+            && port.ConnectedObjectId == plan.SourcePortConnectedObjectId && port.ConnectedSlot == plan.SourcePortConnectedSlot
+            && port.NativeWorldPosition.X == plan.SourcePortPosition.X
+            && port.NativeWorldPosition.Y == plan.SourcePortPosition.Y
+            && port.NativeWorldPosition.Z == plan.SourcePortPosition.Z
+            && port.NativeWorldRotation.X == plan.SourcePortRotation.X
+            && port.NativeWorldRotation.Y == plan.SourcePortRotation.Y
+            && port.NativeWorldRotation.Z == plan.SourcePortRotation.Z
+            && port.NativeWorldRotation.W == plan.SourcePortRotation.W;
     }
 
     private void CreatePreparedPrebuildsOnMainThread(ActionRecord action)
@@ -1896,7 +2033,7 @@ internal sealed partial class NormalGameActionCoordinator
         _sessions.QuarantineWritesOnMainThread(action.ActionId, message);
     }
 
-    private static bool VerifyBuiltTopology(
+    private bool VerifyBuiltTopology(
         PlanetFactory factory,
         NormalActionPlanPayload plan,
         IReadOnlyList<int> entityIds,
@@ -2008,6 +2145,36 @@ internal sealed partial class NormalGameActionCoordinator
 
         if (plan.BuildKind == NormalBuildKinds.Belt)
         {
+            if (plan.SourcePortIndex >= 0)
+            {
+                var sourceResult = _reader.InspectFactoryEntityOnMainThread(plan.SessionId,
+                    new InspectFactoryEntityRequest { PlanetId = plan.PlanetId, ObjectId = plan.SourceObjectId });
+                var source = sourceResult.Success ? sourceResult.Value : null;
+                if (source is null
+                    || !NativeStationBeltPortPolicy.ProvesCreatedUnselectedOutput(
+                        source, plan.SourcePortIndex, entityIds[0])
+                    || !string.Equals(NativeStationBeltPortPolicy.TopologyHashExcludingSelectedConnection(
+                        source, plan.SourcePortIndex), plan.SourceStationPortTopologyHash, StringComparison.Ordinal))
+                {
+                    rejection = "The pinned Native station output did not connect to the first belt while retaining selector 0, zero counter and unchanged neighboring topology.";
+                    return false;
+                }
+
+                var port = source.LogisticsStation!.BeltSlots.Single(slot => slot.Index == plan.SourcePortIndex);
+                if (plan.SourcePortPosition is null || plan.SourcePortRotation is null
+                    || port.NativeWorldPosition is null || port.NativeWorldRotation is null
+                    || port.NativeWorldPosition.X != plan.SourcePortPosition.X
+                    || port.NativeWorldPosition.Y != plan.SourcePortPosition.Y
+                    || port.NativeWorldPosition.Z != plan.SourcePortPosition.Z
+                    || port.NativeWorldRotation.X != plan.SourcePortRotation.X
+                    || port.NativeWorldRotation.Y != plan.SourcePortRotation.Y
+                    || port.NativeWorldRotation.Z != plan.SourcePortRotation.Z
+                    || port.NativeWorldRotation.W != plan.SourcePortRotation.W)
+                {
+                    rejection = "The completed station output port no longer matches its exact prepared Native pose.";
+                    return false;
+                }
+            }
             if (plan.BuildSteps[0].BeltPathMode == BeltPathModes.NativeElevatedGrid
                 && !ProvesCompletedElevatedPath(factory, plan, entityIds))
             {
@@ -3382,7 +3549,8 @@ internal sealed partial class NormalGameActionCoordinator
     private static List<EndpointPoint> GetFreePortPoints(
         PlanetFactory factory,
         FactoryEntitySnapshot snapshot,
-        bool requireOutput)
+        bool requireOutput,
+        int? exactPortIndex = null)
     {
         var result = new List<EndpointPoint>();
         if (snapshot.ObjectId <= 0 || snapshot.ObjectId >= factory.entityCursor
@@ -3397,6 +3565,8 @@ internal sealed partial class NormalGameActionCoordinator
         if (item?.prefabDesc?.isBelt == true)
         {
             var slot = requireOutput ? 0 : 1;
+            if (exactPortIndex.HasValue && exactPortIndex.Value != slot)
+                return result;
             factory.ReadObjectConn(snapshot.ObjectId, slot, out _, out var otherObjectId, out _);
             if (otherObjectId == 0)
             {
@@ -3413,7 +3583,12 @@ internal sealed partial class NormalGameActionCoordinator
         }
 
         var ports = item?.prefabDesc?.portPoses ?? Array.Empty<Pose>();
-        for (var index = 0; index < ports.Length; index++)
+        var indexes = exactPortIndex.HasValue
+            ? exactPortIndex.Value >= 0 && exactPortIndex.Value < ports.Length
+                ? new[] { exactPortIndex.Value }
+                : Array.Empty<int>()
+            : Enumerable.Range(0, ports.Length);
+        foreach (var index in indexes)
         {
             factory.ReadObjectConn(snapshot.ObjectId, index, out _, out var otherObjectId, out _);
             if (otherObjectId != 0)
@@ -3505,6 +3680,25 @@ internal sealed partial class NormalGameActionCoordinator
             preparation.ResourceNodeId,
             preparation.SourceObjectId,
             preparation.DestinationObjectId,
+            preparation.SourcePortIndex,
+            preparation.SourcePortStateHash,
+            preparation.SourceStationPortTopologyHash,
+            preparation.SourcePortNativeState,
+            preparation.SourcePortDirection,
+            preparation.SourcePortBeltComponentId,
+            preparation.SourcePortBeltEntityId,
+            preparation.SourcePortStorageIndex,
+            preparation.SourcePortNativeConnectionIsOutput,
+            preparation.SourcePortConnectedObjectId,
+            preparation.SourcePortConnectedSlot,
+            preparation.SourcePortPosition?.X,
+            preparation.SourcePortPosition?.Y,
+            preparation.SourcePortPosition?.Z,
+            preparation.SourcePortRotation?.X,
+            preparation.SourcePortRotation?.Y,
+            preparation.SourcePortRotation?.Z,
+            preparation.SourcePortRotation?.W,
+            preparation.DestinationPortIndex,
             preparation.Steps.Count,
         };
         foreach (var step in preparation.Steps)
@@ -3736,8 +3930,22 @@ internal sealed partial class NormalGameActionCoordinator
         public List<int> ResourceNodeIds { get; } = new List<int>();
         public int SourceObjectId { get; set; }
         public string SourceEndpointHash { get; set; } = string.Empty;
+        public int? SourcePortIndex { get; set; }
+        public string? SourcePortStateHash { get; set; }
+        public string? SourceStationPortTopologyHash { get; set; }
+        public string? SourcePortNativeState { get; set; }
+        public string? SourcePortDirection { get; set; }
+        public int SourcePortBeltComponentId { get; set; }
+        public int SourcePortBeltEntityId { get; set; }
+        public int SourcePortStorageIndex { get; set; }
+        public bool? SourcePortNativeConnectionIsOutput { get; set; }
+        public int? SourcePortConnectedObjectId { get; set; }
+        public int? SourcePortConnectedSlot { get; set; }
+        public Vector3Snapshot? SourcePortPosition { get; set; }
+        public QuaternionSnapshot? SourcePortRotation { get; set; }
         public int DestinationObjectId { get; set; }
         public string DestinationEndpointHash { get; set; } = string.Empty;
+        public int? DestinationPortIndex { get; set; }
 
         public static BuildPreparation Succeeded(string kind, IEnumerable<BuildStepPlan> steps)
         {
@@ -4014,6 +4222,20 @@ internal sealed partial class NormalGameActionCoordinator
                 BuildResourceStateHash = preparation.ResourceStateHash,
                 SourceObjectId = preparation.SourceObjectId,
                 SourceFactoryStateHash = preparation.SourceEndpointHash,
+                SourcePortIndex = preparation.SourcePortIndex.GetValueOrDefault(-1),
+                SourcePortStateHash = preparation.SourcePortStateHash ?? string.Empty,
+                SourceStationPortTopologyHash = preparation.SourceStationPortTopologyHash ?? string.Empty,
+                SourcePortNativeState = preparation.SourcePortNativeState ?? string.Empty,
+                SourcePortDirection = preparation.SourcePortDirection ?? string.Empty,
+                SourcePortBeltComponentId = preparation.SourcePortBeltComponentId,
+                SourcePortBeltEntityId = preparation.SourcePortBeltEntityId,
+                SourcePortStorageIndex = preparation.SourcePortStorageIndex,
+                SourcePortNativeConnectionIsOutput = preparation.SourcePortNativeConnectionIsOutput,
+                SourcePortConnectedObjectId = preparation.SourcePortConnectedObjectId,
+                SourcePortConnectedSlot = preparation.SourcePortConnectedSlot,
+                SourcePortPosition = preparation.SourcePortPosition,
+                SourcePortRotation = preparation.SourcePortRotation,
+                DestinationPortIndex = preparation.DestinationPortIndex.GetValueOrDefault(-1),
                 DestinationObjectId = preparation.DestinationObjectId,
                 DestinationFactoryStateHash = preparation.DestinationEndpointHash,
                 Count = preparation.Steps.Count,

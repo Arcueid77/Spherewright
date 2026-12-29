@@ -344,6 +344,121 @@ public static class CanonicalStateHash
         return Hash(value);
     }
 
+    /// <summary>
+    /// Binds one inspected Native station belt port to its entity pose, complete
+    /// endpoint topology, station configuration and exact world endpoint. Live
+    /// inventory counts are deliberately excluded.
+    /// </summary>
+    public static string LogisticsStationBeltPort(FactoryEntitySnapshot entity,
+        LogisticsStationBeltSlotSnapshot port)
+    {
+        if (entity is null || port is null || entity.LogisticsStation is not { } station
+            || string.IsNullOrWhiteSpace(entity.EndpointStateHash)
+            || string.IsNullOrWhiteSpace(station.ConfigurationStateHash)
+            || port.NativePortIndex is not { } nativeIndex
+            || port.NativeConnectionSlotIndex is not { } connectionIndex
+            || nativeIndex != port.Index || connectionIndex != port.Index
+            || port.NativeWorldPosition is null || port.NativeWorldRotation is null
+            || port.NativeConnectionIsOutput is null || port.ConnectedObjectId is null)
+            return string.Empty;
+
+        return Combine("logistics-station-native-port-v1",
+            entity.SessionId, entity.PlanetId, entity.ObjectId, entity.ItemId,
+            entity.EndpointStateHash, station.ConfigurationStateHash,
+            port.Index, nativeIndex, connectionIndex, port.NativePortState,
+            F(port.NativeWorldPosition.X), F(port.NativeWorldPosition.Y), F(port.NativeWorldPosition.Z),
+            F(port.NativeWorldRotation.X), F(port.NativeWorldRotation.Y),
+            F(port.NativeWorldRotation.Z), F(port.NativeWorldRotation.W),
+            port.Direction, port.NativeConnectionIsOutput.Value,
+            port.ConnectedObjectId.Value, port.ConnectedSlot, port.BeltComponentId,
+            port.BeltEntityId, port.StorageIndex);
+    }
+
+    /// <summary>
+    /// Stable station binding for commit and terminal readback. The selected
+    /// port's connection/direction/belt identity is excluded so exactly that
+    /// one edge can transition from free to the newly built path. Its selector
+    /// and Native pose remain bound; all other ports and storage configuration
+    /// remain in the fingerprint. Dynamic counts/counters are excluded.
+    /// </summary>
+    public static string LogisticsStationBeltPortTopology(FactoryEntitySnapshot entity, int selectedPortIndex)
+    {
+        if (entity is null || entity.LogisticsStation is not { } station || selectedPortIndex < 0
+            || selectedPortIndex >= 16 || station.SessionId != entity.SessionId
+            || station.PlanetId != entity.PlanetId || station.EntityId != entity.ObjectId
+            || station.BeltSlots is null || station.StorageSlots is null
+            || station.BeltSlots.Count == 0
+            || station.BeltSlots.Count(port => port.Index == selectedPortIndex) != 1
+            || entity.Connections is null || entity.Connections.Count != 16
+            || entity.Connections.Select((connection, index) => connection is not null && connection.Slot == index).Any(valid => !valid))
+            return string.Empty;
+
+        var value = new StringBuilder();
+        Append(value, "logistics-station-port-topology-v1", entity.SessionId, entity.PlanetId,
+            entity.ObjectId, entity.ItemId, entity.ComponentKind,
+            F(entity.Position.X), F(entity.Position.Y), F(entity.Position.Z),
+            F(entity.Rotation.X), F(entity.Rotation.Y), F(entity.Rotation.Z), F(entity.Rotation.W),
+            station.SessionId, station.PlanetId, station.EntityId, station.StationId,
+            station.GalacticStationId, station.BuildingItemId,
+            station.IsInterstellar, station.IsCollector, station.IsVeinCollector,
+            station.PowerNetworkId, station.EnergyCapacity,
+            station.MaximumChargeEnergyPerTick, station.MaximumChargePowerWatts,
+            station.WarperCapacity, F(station.DroneTripRangeRaw), F(station.VesselTripRangeRaw),
+            station.IncludeOrbitCollectors, F(station.WarpEnableDistanceRaw), station.WarpersRequired,
+            station.DroneDeliverySetting, station.VesselDeliverySetting, station.PilerCount,
+            station.DroneAutoReplenish, station.VesselAutoReplenish, station.RemoteGroupMask,
+            station.RemoteRoutePriority,
+            station.BeltSlots.Count, station.StorageSlots.Count);
+        foreach (var storage in station.StorageSlots.OrderBy(slot => slot.Index))
+        {
+            Append(value, "station-storage-config", storage.Index, storage.ItemId, storage.MaximumCount,
+                storage.LocalLogic, storage.RemoteLogic, storage.KeepMode, F(storage.KeepIncRatio));
+        }
+
+        foreach (var port in station.BeltSlots.OrderBy(slot => slot.Index))
+        {
+            if (port.Index == selectedPortIndex)
+            {
+                // This one port is intentionally allowed to transition from free
+                // to the newly built output. Bind its Native geometry and selector,
+                // but not its derived occupancy/direction/neighbor readback.
+                Append(value, "selected-station-port", port.Index, port.NativePortIndex,
+                    port.NativeConnectionSlotIndex,
+                    port.NativeWorldPosition is null ? null : F(port.NativeWorldPosition.X),
+                    port.NativeWorldPosition is null ? null : F(port.NativeWorldPosition.Y),
+                    port.NativeWorldPosition is null ? null : F(port.NativeWorldPosition.Z),
+                    port.NativeWorldRotation is null ? null : F(port.NativeWorldRotation.X),
+                    port.NativeWorldRotation is null ? null : F(port.NativeWorldRotation.Y),
+                    port.NativeWorldRotation is null ? null : F(port.NativeWorldRotation.Z),
+                    port.NativeWorldRotation is null ? null : F(port.NativeWorldRotation.W),
+                    port.StorageIndex);
+            }
+            else
+            {
+                Append(value, "other-station-port", port.Index, port.NativePortIndex,
+                    port.NativeConnectionSlotIndex, port.NativePortState,
+                    port.NativeWorldPosition is null ? null : F(port.NativeWorldPosition.X),
+                    port.NativeWorldPosition is null ? null : F(port.NativeWorldPosition.Y),
+                    port.NativeWorldPosition is null ? null : F(port.NativeWorldPosition.Z),
+                    port.NativeWorldRotation is null ? null : F(port.NativeWorldRotation.X),
+                    port.NativeWorldRotation is null ? null : F(port.NativeWorldRotation.Y),
+                    port.NativeWorldRotation is null ? null : F(port.NativeWorldRotation.Z),
+                    port.NativeWorldRotation is null ? null : F(port.NativeWorldRotation.W),
+                    port.Direction, port.NativeConnectionIsOutput, port.ConnectedObjectId,
+                    port.ConnectedSlot, port.BeltComponentId, port.BeltEntityId, port.StorageIndex);
+            }
+        }
+
+        foreach (var connection in entity.Connections.OrderBy(connection => connection.Slot))
+        {
+            if (connection.Slot == selectedPortIndex) continue;
+            Append(value, "station-connection", connection.Slot, connection.IsOutput,
+                connection.OtherObjectId, connection.OtherSlot);
+        }
+
+        return Hash(value);
+    }
+
     public static string LogisticsStationFleet(LogisticsStationSnapshot snapshot)
     {
         var value = new StringBuilder();

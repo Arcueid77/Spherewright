@@ -435,6 +435,8 @@ Foundry 接收目标、速率、可选外部供给和显式配方、建筑选择
 
 地面 `2001` 开路拼接绑定精确端点身份、哈希、不同完整空开路及终点空输入。源 `whole_path_native_rotation_v1`、终点 `empty_open_path_native_geometry_v1`、至少两个 NEW 和精确成本必须匹配。唯一带供源子集单独证明一个无电、无缓冲 `2301` 钛矿机及唯一双向输出；泛化的有电、有货、侧馈、预建造供给拒绝。完成保留旧几何、成员和边，仅声明接头例外。
 
+物流站输出只有一条窄路线：从同一份新鲜的详细站点读取中提供 `sourcePortIndex` 与其 `NativePortStateHash`，并绑定一条现有 `2001` 传送带的 `expectedDestinationStateHash` 和 `destinationPortIndex=1`。读取会报告站点槽号、精确世界吸附姿态、Native 方向/连接、筛选器，以及 `prefabDesc.portPoses` 索引能否通过 `ReadObjectConn` 双向映射；映射不完整时标为 `unavailable`，绝不当成空闲。Prepare 和 commit 会固定并重新核对同一空闲端口、周边站点拓扑、站点/仓储配置、传送带输入和精确端点身份。完整 Native 路径、碰撞、占用及材料检查仍然必需。建造前源筛选器必须是 `storageIndex=0`，终态读回应保持为 0 且 `counter=0`，确保新带不会在动作之间排出默认或错误物品。只有终态回执成功后，才可通过单独的普通 `logistics-station-belt` 配置选择目标物品；配置仍要求输出端已连接且计数器为零。其他站点或端点分支不获得此例外。
+
 <a id="explicit-free-to-free-elevated-grid-span-04-development-slice"></a>
 ### 显式自由端高架网格跨度
 

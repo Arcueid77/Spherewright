@@ -93,7 +93,8 @@ public static class BeltSourceReusePolicy
             && SameEvidence(preparedBinding, BindEmptyElevatedPathEvidence(sourceBinding!, currentEmptyPathBinding!));
     }
 
-    public static bool ConfirmsPlanEcho(PreparedNormalAction? plan, int itemId, int sourceId, int destinationId)
+    public static bool ConfirmsPlanEcho(PreparedNormalAction? plan, int itemId, int sourceId, int destinationId,
+        int? sourcePortIndex = null, string? sourcePortStateHash = null, int? destinationPortIndex = null)
     {
         var echo = plan?.PlannedBeltPath;
         if (sourceId < 0 || sourceId > 65536 || destinationId < 0 || destinationId > 65536
@@ -104,6 +105,7 @@ public static class BeltSourceReusePolicy
             || plan.ItemBudget is null || plan.ItemBudget.Count != 1 || plan.ItemBudget[0] is null || plan.ItemBudget[0].ItemId != itemId
             || plan.ItemBudget[0].Count != echo.NewObjectCount || plan.ItemBudget[0].Direction != "construction-consumption") return false;
         if (sourceId > 0 && destinationId > 0 && sourceId == destinationId) return false;
+        if (!ConfirmsExactPortEcho(echo, sourcePortIndex, sourcePortStateHash, destinationPortIndex)) return false;
         if (!ConfirmsUnpoweredSourceFeedEcho(echo, itemId, sourceId, destinationId)) return false;
         return echo.DestinationBindingMode switch
         {
@@ -116,7 +118,7 @@ public static class BeltSourceReusePolicy
                 && ConfirmsDeviceDestinationSourceEcho(echo, sourceId),
             "non_removing_belt_cover" => itemId == 2001 && destinationId > 0 && echo.ReusedDestinationObjectId == destinationId
                 && echo.DestinationPreservationMode == BeltDestinationReusePolicy.PreservationMode
-                && ConfirmsTargetCoverSourceEcho(echo, sourceId),
+                && ConfirmsTargetCoverSourceEcho(echo, sourceId, sourcePortIndex, sourcePortStateHash),
             _ => false,
         };
     }
@@ -156,7 +158,8 @@ public static class BeltSourceReusePolicy
     private static bool IsGridOrLegacy(BeltPathPlanSnapshot echo) => echo.RoutingMode is null
         || echo.RoutingMode == BeltPathModes.NativeGrid;
 
-    private static bool ConfirmsTargetCoverSourceEcho(BeltPathPlanSnapshot echo, int sourceId)
+    private static bool ConfirmsTargetCoverSourceEcho(BeltPathPlanSnapshot echo, int sourceId,
+        int? sourcePortIndex, string? sourcePortStateHash)
     {
         if (echo.RoutingMode == BeltPathModes.NativeGrid)
             return echo.SourceBindingMode switch
@@ -164,12 +167,46 @@ public static class BeltSourceReusePolicy
                 "none" => sourceId == 0 && !echo.ReusedSourceObjectId.HasValue && echo.SourcePreservationMode is null,
                 "non_removing_belt_cover" => sourceId > 0 && echo.ReusedSourceObjectId == sourceId
                     && echo.SourcePreservationMode == BeltSourceRotationPolicy.PreservationMode,
+                "native_device_port" => sourceId > 0 && !echo.ReusedSourceObjectId.HasValue
+                    && sourcePortIndex.HasValue && sourcePortIndex == echo.SourcePortIndex
+                    && string.Equals(sourcePortStateHash, echo.SourcePortStateHash, StringComparison.Ordinal),
                 _ => false,
             };
         return echo.RoutingMode == BeltPathModes.NativeGeodesic
             && echo.SourceBindingMode == "non_removing_belt_cover" && sourceId > 0
             && echo.ReusedSourceObjectId == sourceId && echo.SourcePreservationMode == BeltSourceRotationPolicy.PreservationMode;
     }
+
+    private static bool ConfirmsExactPortEcho(BeltPathPlanSnapshot echo, int? sourcePortIndex,
+        string? sourcePortStateHash, int? destinationPortIndex)
+    {
+        if (sourcePortIndex.HasValue)
+        {
+            if (echo.SourcePortIndex != sourcePortIndex || !NativeStationBeltPortPolicy.ValidHash(sourcePortStateHash)
+                || !string.Equals(echo.SourcePortStateHash, sourcePortStateHash, StringComparison.Ordinal)
+                || !ValidPortPose(echo.SourcePortPosition, echo.SourcePortRotation)) return false;
+        }
+        else if (!string.IsNullOrWhiteSpace(sourcePortStateHash) || echo.SourcePortIndex.HasValue || echo.SourcePortStateHash is not null
+            || echo.SourcePortPosition is not null || echo.SourcePortRotation is not null)
+        {
+            return false;
+        }
+
+        return echo.DestinationPortIndex == destinationPortIndex;
+    }
+
+    private static bool ValidPortPose(Spherewright.Contracts.Factory.Vector3Snapshot? position,
+        Spherewright.Contracts.Factory.QuaternionSnapshot? rotation)
+    {
+        if (position is null || rotation is null || !Finite(position.X) || !Finite(position.Y) || !Finite(position.Z)
+            || !Finite(rotation.X) || !Finite(rotation.Y) || !Finite(rotation.Z) || !Finite(rotation.W)) return false;
+        var radiusSquared = (double)position.X * position.X + (double)position.Y * position.Y + (double)position.Z * position.Z;
+        var lengthSquared = (double)rotation.X * rotation.X + (double)rotation.Y * rotation.Y
+            + (double)rotation.Z * rotation.Z + (double)rotation.W * rotation.W;
+        return radiusSquared >= 1 && lengthSquared is >= .95 and <= 1.05;
+    }
+
+    private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
     private static bool Complete(IReadOnlyList<FactoryConnectionSnapshot>? connections) => connections is not null
         && connections.Count == 16 && connections.Select((c, i) => c is not null && c.Slot == i
@@ -178,7 +215,6 @@ public static class BeltSourceReusePolicy
     private static bool Valid(Vector3Snapshot? p) => p is not null && Finite(p.X) && Finite(p.Y) && Finite(p.Z)
         && Math.Abs(p.X) <= 10000 && Math.Abs(p.Y) <= 10000 && Math.Abs(p.Z) <= 10000
         && DistanceSquared(p, new Vector3Snapshot()) >= 1;
-    private static bool Finite(float n) => !float.IsNaN(n) && !float.IsInfinity(n);
     private static double DistanceSquared(Vector3Snapshot a, Vector3Snapshot b) =>
         Math.Pow((double)a.X - b.X, 2) + Math.Pow((double)a.Y - b.Y, 2) + Math.Pow((double)a.Z - b.Z, 2);
 }
