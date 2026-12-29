@@ -260,14 +260,33 @@ internal sealed partial class OwnedWorldResumeTicketStore
         OwnedWorldResumeTicket ticket,
         bool requireExactCheckpoint,
         out string journalFingerprint,
-        out string rejection) => TryValidateGameplayJournalContinuity(ticket.OwnedSaveName, ticket.GameVersion,
-            ticket.GameplayJournalCheckpoint, requireExactCheckpoint, out journalFingerprint, out rejection);
+        out string rejection,
+        bool requireBoundedJournal = false) => TryValidateGameplayJournalContinuity(ticket.OwnedSaveName, ticket.GameVersion,
+            ticket.GameplayJournalCheckpoint, requireExactCheckpoint, out journalFingerprint, out rejection, requireBoundedJournal);
+
+    private bool TryValidateGameplayJournalContinuity(
+        OwnedWorldResumeTicket ticket,
+        bool requireExactCheckpoint,
+        out string journalFingerprint,
+        out long maximumJournalGameTick,
+        out string rejection,
+        bool requireBoundedJournal = false) => TryValidateGameplayJournalContinuity(ticket.OwnedSaveName, ticket.GameVersion,
+            ticket.GameplayJournalCheckpoint, requireExactCheckpoint, out journalFingerprint, out maximumJournalGameTick,
+            out rejection, requireBoundedJournal);
 
     private bool TryValidateGameplayJournalContinuity(string ownedSaveName, string gameVersion,
         OwnedWorldGameplayJournalCheckpoint? checkpoint, bool requireExactCheckpoint,
-        out string journalFingerprint, out string rejection)
+        out string journalFingerprint, out string rejection, bool requireBoundedJournal = false)
+        => TryValidateGameplayJournalContinuity(ownedSaveName, gameVersion, checkpoint, requireExactCheckpoint,
+            out journalFingerprint, out _, out rejection, requireBoundedJournal);
+
+    private bool TryValidateGameplayJournalContinuity(string ownedSaveName, string gameVersion,
+        OwnedWorldGameplayJournalCheckpoint? checkpoint, bool requireExactCheckpoint,
+        out string journalFingerprint, out long maximumJournalGameTick, out string rejection,
+        bool requireBoundedJournal = false)
     {
         journalFingerprint = string.Empty;
+        maximumJournalGameTick = 0;
         rejection = string.Empty;
         if (checkpoint is null)
         {
@@ -298,7 +317,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (var reader = new StreamReader(stream, Encoding.UTF8, true))
             {
-                if (requireExactCheckpoint && stream.Length > MaximumReauthorizationJournalBytes)
+                if ((requireExactCheckpoint || requireBoundedJournal)
+                    && stream.Length > MaximumReauthorizationJournalBytes)
                     throw new IOException("Journal exceeds the bounded reauthorization limit.");
                 json = reader.ReadToEnd();
             }
@@ -310,6 +330,7 @@ internal sealed partial class OwnedWorldResumeTicketStore
                     document.VersionTransitions, document.Entries?.Count ?? -1, gameVersion)
                 || document.Entries is null
                 || document.Entries.Any(entry => entry is null)
+                || requireBoundedJournal && document.Entries.Any(entry => entry.GameTick < 0)
                 || !GameplayJournalContinuityPolicy.MatchesCheckpoint(
                     checkpoint.JournalId,
                     checkpoint.TrackingMode,
@@ -331,6 +352,7 @@ internal sealed partial class OwnedWorldResumeTicketStore
                 rejection = "Journal progress differs from the saved checkpoint; reauthorization must not roll back later history.";
                 return false;
             }
+            maximumJournalGameTick = document.Entries.Select(entry => entry.GameTick).DefaultIfEmpty(0).Max();
             journalFingerprint = HashToken(json);
             return true;
         }
@@ -856,7 +878,20 @@ internal sealed partial class OwnedWorldResumeTicketStore
 
     public bool TryGetFixedAutosaveProvenance(string resumeToken,
         out OwnedWorldResumeTicket? ticket, out string fingerprint, out string rejection)
-        => TryGetProtectedProvenance(resumeToken, true, out ticket, out fingerprint, out rejection);
+        => TryGetFixedAutosaveProvenance(resumeToken, out ticket, out fingerprint, out _, out rejection);
+
+    public bool TryGetFixedAutosaveProvenance(string resumeToken,
+        out OwnedWorldResumeTicket? ticket, out string fingerprint, out long requiredProgressFloorGameTick,
+        out string rejection)
+    {
+        var valid = TryGetProtectedProvenance(resumeToken, true, out ticket, out fingerprint, out rejection,
+            out var maximumJournalGameTick, allowFixedAutosaveJournalTail: true);
+        requiredProgressFloorGameTick = valid && ticket is not null
+            ? Math.Max(ticket.MinimumGameTick,
+                Math.Max(ticket.ObservedProgressGameTickFloor ?? ticket.MinimumGameTick, maximumJournalGameTick))
+            : 0;
+        return valid;
+    }
 
     public bool TryGetVersionChangedPrimaryProvenance(string resumeToken,
         out OwnedWorldResumeTicket? ticket, out string fingerprint, out string rejection)
@@ -865,14 +900,25 @@ internal sealed partial class OwnedWorldResumeTicketStore
 
     private bool TryGetProtectedProvenance(string resumeToken, bool requireActiveCredential,
         out OwnedWorldResumeTicket? ticket, out string fingerprint, out string rejection,
-        bool versionChangedPrimary = false, bool savedWorldOpenOnly = false)
+        bool versionChangedPrimary = false, bool savedWorldOpenOnly = false,
+        bool allowFixedAutosaveJournalTail = false)
+        => TryGetProtectedProvenance(resumeToken, requireActiveCredential, out ticket, out fingerprint, out rejection,
+            out _, versionChangedPrimary, savedWorldOpenOnly, allowFixedAutosaveJournalTail);
+
+    private bool TryGetProtectedProvenance(string resumeToken, bool requireActiveCredential,
+        out OwnedWorldResumeTicket? ticket, out string fingerprint, out string rejection,
+        out long maximumJournalGameTick, bool versionChangedPrimary = false, bool savedWorldOpenOnly = false,
+        bool allowFixedAutosaveJournalTail = false)
     {
         ticket = null;
         fingerprint = string.Empty;
+        maximumJournalGameTick = 0;
         rejection = "Protected recovery provenance is missing, changed, consumed, expired for this mode, or incomplete.";
         try
         {
             if (versionChangedPrimary && !requireActiveCredential) return false;
+            if (allowFixedAutosaveJournalTail
+                && (!requireActiveCredential || versionChangedPrimary || savedWorldOpenOnly)) return false;
             if (string.IsNullOrWhiteSpace(resumeToken)) return false;
             // A malformed tombstone is still a refusal here; never resurrect consumed provenance.
             var hash = HashToken(resumeToken);
@@ -942,11 +988,14 @@ internal sealed partial class OwnedWorldResumeTicketStore
                     : OwnedWorldReauthorizationPolicy.AllowsExpiredProvenance(
                     string.IsNullOrWhiteSpace(runtime.QuarantineActionId), runtime.GameplayJournalCheckpoint is not null,
                     IsConsumed(resumeToken), runtime.IssuedAtUtc, runtime.ExpiresAtUtc, DateTimeOffset.UtcNow))) return false;
-            if (!TryValidateGameplayJournalContinuity(runtime, true, out var journalHash, out rejection)) return false;
+            if (!TryValidateGameplayJournalContinuity(runtime, !allowFixedAutosaveJournalTail,
+                    out var journalHash, out maximumJournalGameTick, out rejection,
+                    requireBoundedJournal: allowFixedAutosaveJournalTail)) return false;
             ticket = runtime;
             fingerprint = CanonicalStateHash.Combine(savedWorldOpenOnly ? "saved-world-file-access-v1"
                 : versionChangedPrimary ? "active-version-primary-provenance-v1"
-                : requireActiveCredential ? "active-fixed-autosave0-provenance-v1"
+                : requireActiveCredential ? allowFixedAutosaveJournalTail
+                    ? "active-fixed-autosave0-append-only-journal-v1" : "active-fixed-autosave0-provenance-v1"
                 : "expired-primary-provenance-v2", PluginJson.Serialize(runtime), journalHash, _gameVersion);
             rejection = string.Empty;
             return true;
@@ -962,7 +1011,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
     public bool TryConsumeReauthorization(string resumeToken, string expectedFingerprint,
         string actionId, string confirmationDigest, bool requireActiveCredential = false,
         bool versionChangedPrimary = false, bool savedWorldOpenOnly = false,
-        VoyagerRecoveryAuthorization? recoveryAuthorization = null)
+        VoyagerRecoveryAuthorization? recoveryAuthorization = null,
+        bool allowFixedAutosaveJournalTail = false)
     {
         if (recoveryAuthorization is not null && (!savedWorldOpenOnly || requireActiveCredential || versionChangedPrimary
             || recoveryAuthorization.ResumeActionId != actionId || recoveryAuthorization.ConfirmationDigest != confirmationDigest
@@ -972,7 +1022,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
             || recoveryAuthorization.InheritedWindowConfirmedAtUtc.HasValue
             || recoveryAuthorization.PriorConsumedResumeTokenHash is not null)) return false;
         if (!Guid.TryParse(actionId, out _) || string.IsNullOrWhiteSpace(confirmationDigest)
-            || !TryGetProtectedProvenance(resumeToken, requireActiveCredential, out var ticket, out var currentFingerprint, out _, versionChangedPrimary, savedWorldOpenOnly)
+            || !TryGetProtectedProvenance(resumeToken, requireActiveCredential, out var ticket, out var currentFingerprint, out _,
+                versionChangedPrimary, savedWorldOpenOnly, allowFixedAutosaveJournalTail)
             || !FixedTimeEquals(currentFingerprint, expectedFingerprint)) return false;
         var tokenHash = HashToken(resumeToken);
         var handoffDirectory = Path.GetDirectoryName(_handoffTicketPath)!;
@@ -998,14 +1049,16 @@ internal sealed partial class OwnedWorldResumeTicketStore
     }
 
     public FileStream OpenReauthorizationJournalLease(OwnedWorldResumeTicket ticket, string provenance,
-        bool requireActiveCredential = false, bool versionChangedPrimary = false, bool savedWorldOpenOnly = false)
+        bool requireActiveCredential = false, bool versionChangedPrimary = false, bool savedWorldOpenOnly = false,
+        bool allowFixedAutosaveJournalTail = false)
     {
         var identity = GameplayJournalIdentity.HashOwnedSaveIdentity(ticket.OwnedSaveName);
         var stream = new FileStream(Path.Combine(_runtimeDirectory, "journals", $"gameplay-{identity}.json"),
             FileMode.Open, FileAccess.Read, FileShare.Read);
         try
         {
-            if (!TryGetProtectedProvenance(ticket.ResumeToken, requireActiveCredential, out _, out var fresh, out _, versionChangedPrimary, savedWorldOpenOnly)
+            if (!TryGetProtectedProvenance(ticket.ResumeToken, requireActiveCredential, out _, out var fresh, out _,
+                    versionChangedPrimary, savedWorldOpenOnly, allowFixedAutosaveJournalTail)
                 || !FixedTimeEquals(provenance, fresh))
                 throw new IOException("The exact journal changed before its protected load lease.");
             return stream;

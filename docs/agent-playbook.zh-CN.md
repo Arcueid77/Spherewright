@@ -101,7 +101,7 @@ Plugin 租约绑定完整主文件和 Journal，加载前持久化尝试与消�
 <a id="active-credential-explicitly-authorized-fixed-autosave0"></a>
 ## 有效凭据：明确授权的固定 AutoSave0
 
-`reauthorize_fixed_autosave0` 只使用未变化的有效健康来源、相同受保护副本、原 Journal、已知进度下限及精确授权候选，预览固定原生 AutoSave0。要求证据版本 **4**，源、运行时、候选为同一支持版本，精确嵌入身份，`candidateGameTick=minimumGameTick=expectedRecoveryGameTick`，专用 prompt/digest。主存档仍须匹配身份和 ticket tick；两个完整文件均有指纹、租约。不能迁移或回退。
+`reauthorize_fixed_autosave0` 只使用未变化的有效健康来源、相同受保护副本、原 Journal、已知进度下限及精确授权候选，预览固定原生 AutoSave0。要求证据版本 **6**，源、运行时、候选为同一支持版本，精确嵌入身份，`requiredProgressFloorGameTick <= minimumRecoveryGameTick <= expectedRecoveryGameTick = candidateGameTick = minimumGameTick`，并匹配专用 prompt/digest。仅此有效凭据模式可使用连续追加的 Journal 尾部，但仍要求有效健康凭据，并拒绝 saved-world-only 或 quarantine ticket。AutoSave0 候选与受保护主存档必须证明同一 Native 世界身份，并回显 `exactNativeWorldIdentityVerified=true`；原 Journal 完整保留，沿用 16 MiB 上限，prepare/commit 绑定完整内容哈希，并在 Native load 期间持有只读租约。候选必须覆盖 Journal 和 ticket 中的进度下限；主存档仍须匹配身份和 ticket tick。不能迁移或回退。
 
 已有明确会话授权精确匹配披露候选时不用重复询问，泛化“继续”不授权另一个候选。Prepare 仍未确认且只读，commit 在匹配授权下声明并带新 digest；其他 blocker 保留。轮询一个 action，验证正常主重存、Journal、新凭据，对账已有工作，中断或未知时冻结。
 

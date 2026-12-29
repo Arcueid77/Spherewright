@@ -347,7 +347,8 @@ public sealed class VoyagerOriginalReturnContinuationStoreTests
         var priorOpenActionId = Guid.NewGuid().ToString("D");
         var priorOpenDigest = CanonicalStateHash.Combine("synthetic-prior-open-plan-v1", healthyFingerprint);
         Assert.True(fixture.Credentials.TryConsumeReauthorization(healthyToken, healthyFingerprint,
-            priorOpenActionId, priorOpenDigest, requireActiveCredential: true), "The synthetic exact prior open must be write-ahead consumed.");
+            priorOpenActionId, priorOpenDigest, requireActiveCredential: true,
+            allowFixedAutosaveJournalTail: true), "The synthetic exact prior open must be write-ahead consumed.");
         fixture.Credentials.ArmFromOpenedSavedWorld(fixture.Ticket.OwnedSaveName, Guid.NewGuid().ToString("D"),
             101, 190, priorOpenActionId, journal, originalHealthyTicket, 190);
         var openedToken = fixture.Credentials.CurrentResumeToken!;

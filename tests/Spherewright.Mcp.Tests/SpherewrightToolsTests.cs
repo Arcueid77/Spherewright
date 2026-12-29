@@ -957,11 +957,15 @@ public sealed partial class SpherewrightToolsTests
         Assert.Contains("explicit legacy default healthy planned restart mode loads only the exact ticket-bound primary", commitDescription);
         Assert.Contains("Real quarantine", commitDescription);
         Assert.Contains("Verified-newer LastExit", commitDescription);
-        Assert.Contains("Fixed AutoSave0 uses evidence version3 with expired provenance or version4 with an active healthy credential", commitDescription);
+        Assert.Contains("Fixed AutoSave0 uses evidence version3 with expired provenance or version6 with an active healthy credential", commitDescription);
+        Assert.Contains("bounded continuous append-only Journal tail", commitDescription);
+        Assert.Contains("requiredProgressFloorGameTick", commitDescription);
+        Assert.Contains("same Native world identity", commitDescription);
+        Assert.Contains("exactNativeWorldIdentityVerified=true", commitDescription);
         Assert.Contains("reauthorize_expired_autosave0", guide);
         Assert.Contains("recoveryEvidenceVersion=3", guide);
         Assert.Contains("reauthorize_fixed_autosave0", guide);
-        Assert.Contains("Require evidence version **4**", guide);
+        Assert.Contains("Require evidence version **6**", guide);
         Assert.Contains("reauthorize_preapproved_expired_autosave0", guide);
         Assert.Contains("Require evidence version **5**", guide);
         var prepare = typeof(SpherewrightTools).GetMethod(nameof(SpherewrightTools.PrepareOwnedWorldResumeAsync))!;
@@ -970,7 +974,10 @@ public sealed partial class SpherewrightToolsTests
         var recoveryModeDescription = ((System.ComponentModel.DescriptionAttribute)Attribute.GetCustomAttribute(
             recoveryMode, typeof(System.ComponentModel.DescriptionAttribute))!).Description;
         Assert.Contains("reauthorize_fixed_autosave0", recoveryModeDescription);
-        Assert.Contains("evidence version4", recoveryModeDescription);
+        Assert.Contains("evidence version6", recoveryModeDescription);
+        Assert.Contains("bounded continuous append-only Journal tail", recoveryModeDescription);
+        Assert.Contains("same Native world identity", recoveryModeDescription);
+        Assert.Contains("exactNativeWorldIdentityVerified=true", recoveryModeDescription);
         Assert.Contains($"{OwnedWorldVersionCompatibilityPolicy.CurrentNativeVersion} to {OwnedWorldVersionCompatibilityPolicy.TrialTargetVersion}", recoveryModeDescription);
         Assert.Contains("sixth transition", recoveryModeDescription);
         Assert.Contains("separate confirmation after prepare", recoveryModeDescription);
@@ -1168,7 +1175,9 @@ public sealed partial class SpherewrightToolsTests
                 Prepared = true, PlanToken = "autosave0-plan",
                 RecoveryMode = OwnedWorldResumeModes.ReauthorizeExpiredAutosave0,
                 RecoveryEvidenceVersion = 3, CandidateGameTick = 12345, MinimumGameTick = 12345,
-                ExactEmbeddedIdentityVerified = true, UserConfirmationRequired = true, CommitAllowedNow = false,
+                RequiredProgressFloorGameTick = 12000,
+                ExactEmbeddedIdentityVerified = true, ExactNativeWorldIdentityVerified = true,
+                UserConfirmationRequired = true, CommitAllowedNow = false,
                 ConfirmationPrompt = Spherewright.Bridge.Core.Safety.OwnedWorldAutosaveRecoveryPolicy.ConfirmationPrompt,
                 ConfirmationDigest = "synthetic-autosave0-disclosure-digest",
                 SourceGameVersion = "0.10.35.29088", TargetGameVersion = "0.10.35.29088",
@@ -1187,10 +1196,11 @@ public sealed partial class SpherewrightToolsTests
     }
 
     [Theory]
-    [InlineData(4, OwnedWorldResumeModes.ReauthorizeFixedAutosave0, false)]
+    [InlineData(6, OwnedWorldResumeModes.ReauthorizeFixedAutosave0, false)]
+    [InlineData(4, OwnedWorldResumeModes.ReauthorizeFixedAutosave0, true)]
     [InlineData(3, OwnedWorldResumeModes.ReauthorizeFixedAutosave0, true)]
     [InlineData(3, OwnedWorldResumeModes.ReauthorizeExpiredAutosave0, true)]
-    public async Task ActiveFixedAutoSave0RequiresExactV4PluginEchoAndRejectsExpiredV3Disclosure(
+    public async Task ActiveFixedAutoSave0RequiresExactV6PluginEchoAndRejectsOlderDisclosure(
         int evidenceVersion, string echoedMode, bool blocked)
     {
         var prompt = echoedMode == OwnedWorldResumeModes.ReauthorizeFixedAutosave0
@@ -1203,7 +1213,9 @@ public sealed partial class SpherewrightToolsTests
                 Prepared = true, PlanToken = "fixed-autosave0-plan",
                 RecoveryMode = echoedMode, RecoveryEvidenceVersion = evidenceVersion,
                 CandidateGameTick = 80731193, MinimumGameTick = 80731193,
-                ExactEmbeddedIdentityVerified = true, UserConfirmationRequired = true, CommitAllowedNow = false,
+                RequiredProgressFloorGameTick = 80627903,
+                ExactEmbeddedIdentityVerified = true, ExactNativeWorldIdentityVerified = true,
+                UserConfirmationRequired = true, CommitAllowedNow = false,
                 ConfirmationPrompt = prompt, ConfirmationDigest = "synthetic-fixed-autosave0-digest",
                 SourceGameVersion = "0.10.35.29104", TargetGameVersion = "0.10.35.29104",
             },
@@ -1236,7 +1248,9 @@ public sealed partial class SpherewrightToolsTests
                 Prepared = true, PlanToken = "preapproved-autosave0-plan",
                 RecoveryMode = echoedMode, RecoveryEvidenceVersion = evidenceVersion,
                 CandidateGameTick = 12345, MinimumGameTick = 12345,
-                ExactEmbeddedIdentityVerified = true, UserConfirmationRequired = true, CommitAllowedNow = false,
+                RequiredProgressFloorGameTick = 12000,
+                ExactEmbeddedIdentityVerified = true, ExactNativeWorldIdentityVerified = true,
+                UserConfirmationRequired = true, CommitAllowedNow = false,
                 ConfirmationPrompt = Spherewright.Bridge.Core.Safety.OwnedWorldAutosaveRecoveryPolicy.ConfirmationPromptFor(echoedMode),
                 ConfirmationDigest = "synthetic-preapproved-autosave0-digest",
                 SourceGameVersion = "0.10.35.29088", TargetGameVersion = "0.10.35.29088",

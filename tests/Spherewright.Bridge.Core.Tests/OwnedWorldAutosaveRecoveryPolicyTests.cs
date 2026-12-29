@@ -190,8 +190,10 @@ public sealed class OwnedWorldAutosaveRecoveryPolicyTests
     [InlineData(ActiveMode, "wrong-mode")]
     [InlineData(ActiveMode, "not-prepared")]
     [InlineData(ActiveMode, "identity")]
+    [InlineData(ActiveMode, "native-world")]
     [InlineData(ActiveMode, "candidate")]
     [InlineData(ActiveMode, "minimum")]
+    [InlineData(ActiveMode, "known-floor")]
     [InlineData(ActiveMode, "confirmation-missing")]
     [InlineData(ActiveMode, "commit-allowed")]
     [InlineData(ActiveMode, "prompt")]
@@ -209,8 +211,10 @@ public sealed class OwnedWorldAutosaveRecoveryPolicyTests
             case "wrong-mode": plan.RecoveryMode = mode == ActiveMode ? ExpiredMode : OwnedWorldResumeModes.ReauthorizeExpiredPrimary; break;
             case "not-prepared": plan.Prepared = false; break;
             case "identity": plan.ExactEmbeddedIdentityVerified = false; break;
+            case "native-world": plan.ExactNativeWorldIdentityVerified = false; break;
             case "candidate": plan.CandidateGameTick = 12346; break;
             case "minimum": plan.MinimumGameTick = 12000; break;
+            case "known-floor": plan.RequiredProgressFloorGameTick = 12001; break;
             case "confirmation-missing": plan.UserConfirmationRequired = false; break;
             case "commit-allowed": plan.CommitAllowedNow = true; break;
             case "prompt": plan.ConfirmationPrompt = "other"; break;
@@ -220,6 +224,18 @@ public sealed class OwnedWorldAutosaveRecoveryPolicyTests
         }
 
         Assert.False(OwnedWorldAutosaveRecoveryPolicy.HasMatchingEcho(Request(mode), plan));
+    }
+
+    [Theory]
+    [InlineData(ExpiredMode)]
+    [InlineData(PreapprovedExpiredMode)]
+    public void ExistingExpiredFixedAutosaveModesDoNotRequireActiveModeOnlyEchoes(string mode)
+    {
+        var plan = MatchingPlan(mode);
+        plan.ExactNativeWorldIdentityVerified = false;
+        plan.RequiredProgressFloorGameTick = null;
+
+        Assert.True(OwnedWorldAutosaveRecoveryPolicy.HasMatchingEcho(Request(mode), plan));
     }
 
     [Theory]
@@ -264,8 +280,10 @@ public sealed class OwnedWorldAutosaveRecoveryPolicyTests
         RecoveryMode = mode,
         RecoveryEvidenceVersion = OwnedWorldAutosaveRecoveryPolicy.EvidenceVersionFor(mode),
         ExactEmbeddedIdentityVerified = true,
+        ExactNativeWorldIdentityVerified = true,
         CandidateGameTick = 12345,
         MinimumGameTick = 12345,
+        RequiredProgressFloorGameTick = 12000,
         UserConfirmationRequired = true,
         ConfirmationPrompt = OwnedWorldAutosaveRecoveryPolicy.ConfirmationPromptFor(mode),
         ConfirmationDigest = ConfirmationDigest,

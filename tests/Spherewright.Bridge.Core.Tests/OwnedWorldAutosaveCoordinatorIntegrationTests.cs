@@ -795,6 +795,11 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
             ReopenStore();
             WriteSave(CandidatePath, Identity, CandidateTick, _trialMigration ? 29659 : _trialBuild ?? 29088);
             WriteSave(PrimaryPath, Identity, SavedTick, _trialMigration ? 29151 : _currentNativeMigration ? 29145 : Mode == MigrationMode ? (_latestMigration ? 29131 : 29104) : _trialBuild ?? 29088);
+            if (OwnedWorldAutosaveRecoveryPolicy.IsFixedAutosaveMode(Mode))
+            {
+                WriteNativeWorldIdentity(CandidatePath, Identity, Store.Admission);
+                WriteNativeWorldIdentity(PrimaryPath, Identity, Store.Admission);
+            }
             Coordinator = NewCoordinator();
         }
 
@@ -807,6 +812,26 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
                 stream.Position = 36;
                 writer.Write(gameTick);
                 writer.Write(DateTime.UtcNow.Ticks);
+            }
+            File.WriteAllBytes(path, stream.ToArray());
+        }
+
+        private static void WriteNativeWorldIdentity(string path, string identity, GameVersionAdmission admission)
+        {
+            long prefixEnd;
+            using (var lease = OwnedSaveRecoveryLease.Open(path, identity, admission))
+                prefixEnd = lease.Prefix.PrefixEnd;
+            var source = File.ReadAllBytes(path);
+            using var stream = new MemoryStream();
+            stream.Write(source, 0, checked((int)prefixEnd));
+            using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+            {
+                stream.Position = prefixEnd;
+                writer.Write(638000000000000000L);
+                writer.Write(0); writer.Write(10); writer.Write(35); writer.Write(29088);
+                writer.Write(20200403); writer.Write(73); writer.Write(64); writer.Write(0); writer.Write(1);
+                stream.Position = 6;
+                writer.Write(stream.Length);
             }
             File.WriteAllBytes(path, stream.ToArray());
         }

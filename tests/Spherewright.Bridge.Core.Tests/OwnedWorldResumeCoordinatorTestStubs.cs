@@ -160,7 +160,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         bool homePrimaryDiscard = false, bool trialRestart = false,
         CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
         ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null,
-        AcceptedOpenedProgressLossProof? acceptedOpenedProgressLossProof = null)
+        AcceptedOpenedProgressLossProof? acceptedOpenedProgressLossProof = null,
+        bool verifyFixedAutosaveNativeWorldIdentity = false)
     {
         if (FailBeforeRemoteLeaseHandoffForTest) throw new InvalidOperationException("synthetic_pre_dispatch_failure");
         if (homePrimaryDiscard && (!CanResumeHomePrimaryAfterDiscard(ticket) || sourceLease is null

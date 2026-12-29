@@ -131,6 +131,9 @@ public sealed class PreparedOwnedWorldResumePlan
 
     public long MinimumGameTick { get; set; }
 
+    /// <summary>Ticket-bound known progress floor that an AutoSave0 recovery candidate must cover.</summary>
+    public long? RequiredProgressFloorGameTick { get; set; }
+
     public string RecoveryMode { get; set; } = OwnedWorldResumeModes.Default;
 
     public int RecoveryEvidenceVersion { get; set; }
@@ -172,6 +175,9 @@ public sealed class PreparedOwnedWorldResumePlan
     public long? SuccessfulFlightWitnessRetiredAtGameTick { get; set; }
 
     public bool ExactEmbeddedIdentityVerified { get; set; }
+
+    /// <summary>True when fixed AutoSave0 and the protected primary share the same audited Native world identity.</summary>
+    public bool ExactNativeWorldIdentityVerified { get; set; }
 
     public bool UserConfirmationRequired { get; set; }
 

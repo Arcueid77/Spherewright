@@ -994,7 +994,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         bool homePrimaryDiscard = false, bool trialRestart = false,
         CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
         ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null,
-        AcceptedOpenedProgressLossProof? acceptedOpenedProgressLossProof = null)
+        AcceptedOpenedProgressLossProof? acceptedOpenedProgressLossProof = null,
+        bool verifyFixedAutosaveNativeWorldIdentity = false)
     {
         if (ticket is null)
         {
@@ -1020,7 +1021,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         if (reauthorizingFixedAutosave0 && (ticket.GameVersion != _gameVersion
             || sourceLease!.Prefix.GameVersion != _gameVersion || !sourceLease.Prefix.Peaceful
             || !primaryLease!.Prefix.MatchesExpectedIdentity || !primaryLease.Prefix.Peaceful
-            || primaryLease.Prefix.GameVersion != _gameVersion || primaryLease.Prefix.GameTick != ticket.MinimumGameTick))
+            || primaryLease.Prefix.GameVersion != _gameVersion || primaryLease.Prefix.GameTick != ticket.MinimumGameTick
+            || verifyFixedAutosaveNativeWorldIdentity && !sourceLease.HasSameNativeWorldIdentity(primaryLease)))
             throw new InvalidOperationException("Fixed AutoSave0 must preserve the current native version and peaceful world.");
         if (reauthorizingExpiredPrimary
             ? !OwnedWorldVersionCompatibilityPolicy.AllowsReauthorization(ticket.GameVersion, _gameVersion)

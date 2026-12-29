@@ -143,6 +143,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             ExpiresAtUtc = plan.ExpiresAtUtc,
             ExpectedPlanetId = payload.ExpectedPlanetId,
             MinimumGameTick = payload!.MinimumGameTick,
+            RequiredProgressFloorGameTick = payload.RequiredProgressFloorGameTick,
             RecoveryMode = payload.Request.RecoveryMode,
             RecoveryEvidenceVersion = payload.ExactLastExitOpen ? OwnedLastExitOpenPolicy.EvidenceVersion
                 : payload.SavedWorldOpenOnly ? OwnedSavedWorldOpenPolicy.EvidenceVersion
@@ -242,6 +243,7 @@ internal sealed partial class OwnedWorldResumeCoordinator
             LegacyLocalMoveUnknownEvidenceHash = payload.RemoteEvidence?.LegacyLocalMoveUnknownEvidenceHash ?? string.Empty,
             LegacyLocalMoveUnknownKindCallerAttested = payload.LegacyLocalMoveUnknown,
             ExactEmbeddedIdentityVerified = payload.VerifiedRecovery || payload.RequiresConfirmation,
+            ExactNativeWorldIdentityVerified = payload.ActiveFixedAutosaveRecovery,
             UserConfirmationRequired = payload.RequiresConfirmation,
             SourceGameVersion = ticket.GameVersion,
             TargetGameVersion = _tickets.CurrentGameVersion,
@@ -514,10 +516,13 @@ internal sealed partial class OwnedWorldResumeCoordinator
             }
             if (payload.Reauthorizing)
                 journalLease = _tickets.OpenReauthorizationJournalLease(currentTicket, payload.Provenance,
-                    payload.ActiveCredentialReauthorization, payload.VersionChangedPrimary, payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard);
+                    payload.ActiveCredentialReauthorization, payload.VersionChangedPrimary,
+                    payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard, payload.ActiveFixedAutosaveRecovery);
             if (payload.Reauthorizing && !_tickets.TryConsumeReauthorization(currentTicket.ResumeToken,
                 payload.Provenance, action.ActionId, payload.Fingerprint,
-                payload.ActiveCredentialReauthorization, payload.VersionChangedPrimary, payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard))
+                payload.ActiveCredentialReauthorization, payload.VersionChangedPrimary,
+                payload.SavedWorldOpenOnly || payload.HomePrimaryDiscard,
+                allowFixedAutosaveJournalTail: payload.ActiveFixedAutosaveRecovery))
                 return GameCallResult<OwnedWorldResumeResult>.Failed(BridgeError.Create(
                     BridgeErrorCodes.StaleState,
                     "The exact provenance changed or durable consumption failed; no load was started.",
@@ -538,7 +543,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                     && !payload.RemoteContinuation,
                 completedHomeSaveContinuation: payload.CompletedHomeSaveContinuation?.WithOpenAction(action.ActionId),
                 closedHomeSaveContinuation: payload.ClosedHomeSaveContinuation?.WithOpenAction(action.ActionId),
-                acceptedOpenedProgressLossProof: acceptedOpenedProgressLossProof);
+                acceptedOpenedProgressLossProof: acceptedOpenedProgressLossProof,
+                verifyFixedAutosaveNativeWorldIdentity: payload.ActiveFixedAutosaveRecovery);
             sourceLease = null; // Tracker owns the lease through adoption/Journal confirmation.
             journalLease = null;
             primaryLease = null;
@@ -1074,6 +1080,46 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 primaryLease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
                 if (primaryLease.Prefix.GameVersion != ticket.GameVersion || !primaryLease.Prefix.Peaceful)
                     throw new InvalidDataException("The protected primary changed native version or peaceful state.");
+                if (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeFixedAutosave0
+                    && !lease.HasSameNativeWorldIdentity(primaryLease))
+                {
+                    rejection = "Fixed AutoSave0 and the exact protected primary do not prove the same native world identity.";
+                    lease.Dispose();
+                    lease = null;
+                    primaryLease.Dispose();
+                    primaryLease = null;
+                    return false;
+                }
+                var requiredProgressFloor = Math.Max(ticket.MinimumGameTick,
+                    ticket.ObservedProgressGameTickFloor ?? ticket.MinimumGameTick);
+                if (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeFixedAutosave0)
+                {
+                    if (!_tickets.TryGetFixedAutosaveProvenance(ticket.ResumeToken, out _, out var currentProvenance,
+                            out var journalBoundProgressFloor, out var journalRejection)
+                        || !string.Equals(provenance, currentProvenance, StringComparison.Ordinal))
+                    {
+                        rejection = string.IsNullOrWhiteSpace(journalRejection)
+                            ? "The complete Journal changed while disclosing fixed AutoSave0 progress."
+                            : journalRejection;
+                        lease.Dispose();
+                        lease = null;
+                        primaryLease.Dispose();
+                        primaryLease = null;
+                        return false;
+                    }
+                    requiredProgressFloor = journalBoundProgressFloor;
+                }
+                if (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeFixedAutosave0
+                    && (request.MinimumRecoveryGameTick is not long disclosedFloor
+                        || disclosedFloor < requiredProgressFloor))
+                {
+                    rejection = "The fixed AutoSave0 disclosure does not cover the protected known-progress floor.";
+                    lease.Dispose();
+                    lease = null;
+                    primaryLease.Dispose();
+                    primaryLease = null;
+                    return false;
+                }
                 rejection = OwnedWorldAutosaveRecoveryPolicy.ValidateCandidate(request, ticket.MinimumGameTick,
                     ticket.IssuedAtUtc, ticket.GameVersion, _tickets.CurrentGameVersion,
                     lease.Prefix, lease.WrittenAtUtc, primaryLease.Prefix.GameTick) ?? string.Empty;
@@ -1081,6 +1127,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 {
                     payload = new OwnedWorldResumePlanPayload(ticket, OwnedWorldResumeSourceKind.FixedAutoSave0,
                         request, lease, provenance, _sessions.Revision, primaryLease.Fingerprint);
+                    if (request.RecoveryMode == OwnedWorldResumeModes.ReauthorizeFixedAutosave0)
+                        payload.BindRequiredProgressFloor(requiredProgressFloor);
                     return true;
                 }
                 lease.Dispose();
@@ -1584,7 +1632,18 @@ internal sealed partial class OwnedWorldResumeCoordinator
 
         public long MinimumGameTick { get; }
 
-        public string Fingerprint { get; }
+        public long? RequiredProgressFloorGameTick { get; private set; }
+
+        public string Fingerprint { get; private set; }
+
+        public void BindRequiredProgressFloor(long requiredProgressFloorGameTick)
+        {
+            if (!ActiveFixedAutosaveRecovery || requiredProgressFloorGameTick < 0 || RequiredProgressFloorGameTick.HasValue)
+                throw new InvalidOperationException("fixed_autosave_progress_floor_binding_invalid");
+            RequiredProgressFloorGameTick = requiredProgressFloorGameTick;
+            Fingerprint = CanonicalStateHash.Combine("fixed-autosave0-required-progress-floor-v1",
+                Fingerprint, requiredProgressFloorGameTick);
+        }
     }
 
     private sealed class OwnedWorldResumeAction

@@ -6,7 +6,7 @@ namespace Spherewright.Bridge.Core.Safety;
 public static class OwnedWorldAutosaveRecoveryPolicy
 {
     public const int EvidenceVersion = 3;
-    public const int ActiveEvidenceVersion = 4;
+    public const int ActiveEvidenceVersion = 6;
     public const int PreapprovedExpiredEvidenceVersion = 5;
     public const string ConfirmationPrompt =
         "Confirm after reading this prepared plan: load only the exact protected AutoSave0 candidate "
@@ -23,9 +23,11 @@ public static class OwnedWorldAutosaveRecoveryPolicy
         + "does not need a repeated question; a generic request to continue is not authority for another candidate. "
         + "No primary, LastExit, other autosave or imported copy will load. The active protected credential is "
         + "durably consumed before native loading without editing its expiry. Source, runtime and candidate must "
-        + "match the supported version; migration is unavailable. Identity, full-file evidence and original Journal "
-        + "are rechecked. Interruption after consumption requires investigation, not replay. Only successful "
-        + "adoption and normal saving issue a new credential.";
+        + "match the supported version; migration is unavailable. The candidate must cover the ticket-bound known "
+        + "progress floor. The candidate and protected primary must prove the same Native world identity. Identity, "
+        + "full-file evidence and the complete original Journal, including any continuous "
+        + "append-only tail, are fingerprinted and rechecked; the original Journal is retained intact. Interruption "
+        + "after consumption requires investigation, not replay. Only successful adoption and normal saving issue a new credential.";
 
     public const string PreapprovedExpiredConfirmationPrompt =
         "Load only this exact verified fixed AutoSave0 candidate under the user's explicit conversation authority "
@@ -114,6 +116,9 @@ public static class OwnedWorldAutosaveRecoveryPolicy
         && plan.RecoveryMode == request.RecoveryMode
         && plan.RecoveryEvidenceVersion == EvidenceVersionFor(request.RecoveryMode)
         && plan.ExactEmbeddedIdentityVerified
+        && (request.RecoveryMode != OwnedWorldResumeModes.ReauthorizeFixedAutosave0
+            || plan.ExactNativeWorldIdentityVerified
+                && plan.RequiredProgressFloorGameTick is long floor && floor >= 0 && known >= floor && expected >= floor)
         && plan.CandidateGameTick == expected
         && plan.MinimumGameTick == expected
         && plan.UserConfirmationRequired

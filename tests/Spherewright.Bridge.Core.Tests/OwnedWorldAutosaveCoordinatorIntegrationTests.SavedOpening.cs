@@ -1,5 +1,6 @@
 using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Actions;
+using Spherewright.Contracts.Journals;
 using Spherewright.Contracts.Sessions;
 using Spherewright.Plugin.Game;
 using Spherewright.Plugin.RuntimeDescriptor;
@@ -362,6 +363,170 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
     }
 
     [Fact]
+    public void ActiveFixedAutosaveDisclosesJournalProgressFloorAndPreservesContinuousTail()
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.ReauthorizeFixedAutosave0);
+        const long protectedFloor = SavedTick + 80;
+        AppendJournalTail(f, 3, protectedFloor);
+        var originalJournal = File.ReadAllBytes(f.JournalPath);
+        var token = f.Store.CurrentResumeToken!;
+        Assert.True(f.Store.TryGetActiveTicket(token, out _, out _));
+        Assert.False(f.Store.TryGetSavedWorldOpenProvenance(token, out _, out _, out _));
+        Assert.True(f.Store.TryGetFixedAutosaveProvenance(token, out _, out _, out _));
+
+        var belowFloor = new PrepareOwnedWorldResumeRequest
+        {
+            ResumeToken = token,
+            RecoveryMode = OwnedWorldResumeModes.ReauthorizeFixedAutosave0,
+            MinimumRecoveryGameTick = protectedFloor - 1,
+            ExpectedRecoveryGameTick = CandidateTick,
+        };
+        Assert.False(f.NewCoordinator().PrepareOnMainThread(belowFloor).Success);
+        Assert.Equal(0, DSPGame.LoadCalls);
+
+        var request = new PrepareOwnedWorldResumeRequest
+        {
+            ResumeToken = token,
+            RecoveryMode = OwnedWorldResumeModes.ReauthorizeFixedAutosave0,
+            MinimumRecoveryGameTick = protectedFloor,
+            ExpectedRecoveryGameTick = CandidateTick,
+        };
+        var coordinator = f.NewCoordinator();
+        var prepared = coordinator.PrepareOnMainThread(request);
+        Assert.True(prepared.Success, prepared.Error?.Message);
+        Assert.Equal(6, prepared.Value!.RecoveryEvidenceVersion);
+        Assert.True(prepared.Value.ExactNativeWorldIdentityVerified);
+        Assert.Equal(protectedFloor, prepared.Value.RequiredProgressFloorGameTick);
+        Assert.Equal(CandidateTick, prepared.Value.CandidateGameTick);
+        Assert.Contains("continuous append-only tail", prepared.Value.ConfirmationPrompt);
+        Assert.Equal(originalJournal, File.ReadAllBytes(f.JournalPath));
+
+        DSPGame.BeforeLoad = () =>
+        {
+            Assert.False(f.Store.TryGetFixedAutosaveProvenance(token, out _, out _, out _));
+            Assert.Throws<IOException>(() => File.OpenWrite(f.PrimaryPath).Dispose());
+            Assert.Throws<IOException>(() => File.OpenWrite(f.JournalPath).Dispose());
+        };
+        var committed = coordinator.CommitOnMainThread(f.Confirmed(prepared.Value));
+        Assert.True(committed.Success, committed.Error?.Message);
+        Assert.Equal(1, DSPGame.LoadCalls);
+        Assert.Equal(GameSave.AutoSave0, DSPGame.LoadedName);
+        Assert.True(f.Sessions.FixedAutosave);
+        Assert.Equal(CandidateTick, f.Sessions.SourceLease!.Prefix.GameTick);
+        Assert.NotNull(f.Sessions.JournalLease);
+        Assert.Equal(originalJournal, File.ReadAllBytes(f.JournalPath));
+    }
+
+    [Fact]
+    public void ActiveFixedAutosaveBindsTheCompleteAppendedJournalAtCommit()
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.ReauthorizeFixedAutosave0);
+        const long protectedFloor = SavedTick + 80;
+        AppendJournalTail(f, 3, protectedFloor);
+        var token = f.Store.CurrentResumeToken!;
+        var request = new PrepareOwnedWorldResumeRequest
+        {
+            ResumeToken = token,
+            RecoveryMode = OwnedWorldResumeModes.ReauthorizeFixedAutosave0,
+            MinimumRecoveryGameTick = protectedFloor,
+            ExpectedRecoveryGameTick = CandidateTick,
+        };
+        var coordinator = f.NewCoordinator();
+        var prepared = coordinator.PrepareOnMainThread(request);
+        Assert.True(prepared.Success, prepared.Error?.Message);
+        AppendJournalTail(f, 4, protectedFloor + 1);
+
+        var result = coordinator.CommitOnMainThread(f.Confirmed(prepared.Value!));
+        Assert.False(result.Success);
+        Assert.Equal(0, DSPGame.LoadCalls);
+        Assert.True(f.Store.TryGetFixedAutosaveProvenance(token, out _, out _, out _));
+        Assert.True(f.HasTicketReplicas());
+    }
+
+    [Fact]
+    public void FixedAutosaveRejectsSameSaveNameWithDifferentNativeWorldIdentity()
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.ReauthorizeFixedAutosave0);
+        long nativeIdentityOffset;
+        using (var candidate = OwnedSaveRecoveryLease.Open(f.CandidatePath, Identity, f.Store.Admission))
+            nativeIdentityOffset = candidate.Prefix.PrefixEnd;
+        var bytes = File.ReadAllBytes(f.CandidatePath);
+        bytes[checked((int)nativeIdentityOffset + 8)] ^= 1;
+        File.WriteAllBytes(f.CandidatePath, bytes);
+
+        var prepared = f.Coordinator.PrepareOnMainThread(f.Request());
+
+        Assert.False(prepared.Success);
+        Assert.Contains("same native world identity", prepared.Error!.Message);
+        Assert.True(f.HasActiveProvenance());
+        Assert.True(f.HasTicketReplicas());
+        Assert.Equal(0, DSPGame.LoadCalls);
+    }
+
+    [Fact]
+    public void FixedAutosaveRechecksNativeWorldIdentityBeforeSingleConsumption()
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.ReauthorizeFixedAutosave0);
+        var prepared = f.Prepare();
+        long nativeIdentityOffset;
+        using (var candidate = OwnedSaveRecoveryLease.Open(f.CandidatePath, Identity, f.Store.Admission))
+            nativeIdentityOffset = candidate.Prefix.PrefixEnd;
+        var bytes = File.ReadAllBytes(f.CandidatePath);
+        bytes[checked((int)nativeIdentityOffset + 8)] ^= 1;
+        File.WriteAllBytes(f.CandidatePath, bytes);
+
+        var committed = f.Coordinator.CommitOnMainThread(f.Confirmed(prepared));
+
+        Assert.False(committed.Success);
+        Assert.Equal(0, DSPGame.LoadCalls);
+        Assert.True(f.HasActiveProvenance());
+        Assert.True(f.HasTicketReplicas());
+    }
+
+    [Fact]
+    public void JournalTailSupportIsLimitedToActiveFixedAutosaveAndRequiresContinuousSequence()
+    {
+        using (var expired = new Fixture(OwnedWorldResumeModes.ReauthorizeExpiredAutosave0))
+        {
+            Assert.True(expired.Store.TryGetExpiredPrimaryProvenance(expired.Token, out _, out _, out _));
+            AppendJournalTail(expired, 3);
+            Assert.False(expired.Store.TryGetExpiredPrimaryProvenance(expired.Token, out _, out _, out _));
+        }
+
+        using (var savedOpen = new Fixture(OwnedWorldResumeModes.ReauthorizeFixedAutosave0))
+        {
+            SetOpenTicket(savedOpen, t =>
+            {
+                t.SavedWorldOpenOnly = true;
+                t.ObservedProgressGameTickFloor = SavedTick + 80;
+                t.QuarantineActionId = Guid.NewGuid().ToString("D");
+            });
+            AppendJournalTail(savedOpen, 3, SavedTick + 80);
+            Assert.False(savedOpen.Store.TryGetFixedAutosaveProvenance(savedOpen.Store.CurrentResumeToken!, out _, out _, out _));
+        }
+        using (var gap = new Fixture(OwnedWorldResumeModes.ReauthorizeFixedAutosave0))
+        {
+            AppendJournalTail(gap, 4); // The checkpoint is 2; sequence 3 is missing.
+            Assert.False(gap.Store.TryGetFixedAutosaveProvenance(gap.Store.CurrentResumeToken!, out _, out _, out _));
+        }
+        using (var negativeTick = new Fixture(OwnedWorldResumeModes.ReauthorizeFixedAutosave0))
+        {
+            AppendJournalTail(negativeTick, 3, -1);
+            Assert.False(negativeTick.Store.TryGetFixedAutosaveProvenance(
+                negativeTick.Store.CurrentResumeToken!, out _, out _, out _, out _));
+        }
+        using (var oversized = new Fixture(OwnedWorldResumeModes.ReauthorizeFixedAutosave0))
+        {
+            var journal = Spherewright.Plugin.Transport.PluginJson.Deserialize<GameplayJournalDocument>(
+                File.ReadAllText(oversized.JournalPath))!;
+            journal.Entries[0].Name = new string('x', OwnedWorldResumeTicketStore.MaximumReauthorizationJournalBytes + 1);
+            File.WriteAllText(oversized.JournalPath, Spherewright.Plugin.Transport.PluginJson.Serialize(journal));
+            Assert.False(oversized.Store.TryGetFixedAutosaveProvenance(
+                oversized.Store.CurrentResumeToken!, out _, out _, out _, out _));
+        }
+    }
+
+    [Fact]
     public void OpenedHomeSaveBindingSeparatesPrimaryWriteTargetFromLastExitComparison()
     {
         static string Hash(string value) => CanonicalStateHash.Combine("opened-home-binding-fixture-v1", value);
@@ -538,6 +703,13 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         var json = Spherewright.Plugin.Transport.PluginJson.Serialize(ticket);
         File.WriteAllText(f.TicketReplicaPath(false), json); File.WriteAllText(f.TicketReplicaPath(true), json);
         f.ReopenStore();
+    }
+
+    private static void AppendJournalTail(Fixture f, long sequence, long gameTick = 0)
+    {
+        var journal = Spherewright.Plugin.Transport.PluginJson.Deserialize<GameplayJournalDocument>(File.ReadAllText(f.JournalPath))!;
+        journal.Entries.Add(new GameplayJournalEntry { Sequence = sequence, GameTick = gameTick });
+        File.WriteAllText(f.JournalPath, Spherewright.Plugin.Transport.PluginJson.Serialize(journal));
     }
 
     private static void CompleteOpenSubstitute(Fixture f, string actionId, OwnedWorldGameplayJournalCheckpoint checkpoint,

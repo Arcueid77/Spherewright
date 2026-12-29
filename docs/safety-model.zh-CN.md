@@ -110,7 +110,7 @@ Voyager 本地 Move/Harvest 复用普通 RTS 并保留无水快路；有限能�
 | `verified_newer_lastexit` | 明确授权的精确更新候选及已知进度下限；健康且含 Journal 的来源；证据 1 与精确身份、tick 回显 |
 | `reauthorize_expired_primary` | 过期、未消耗、健康来源；精确记录的主存档 tick、原 Journal、证据 2，以及 prepare 披露与 digest 后的明确回复 |
 | `reauthorize_expired_autosave0` | 过期健康来源；仅固定原生 AutoSave0、已批准下限与精确 tick，源、运行时、候选为同一支持版本；证据 3 与之后确认 |
-| `reauthorize_fixed_autosave0` | 未变化的有效健康来源；相同固定来源、tick 和版本边界；证据 4 及精确匹配的明确会话授权 |
+| `reauthorize_fixed_autosave0` | 未变化的有效健康来源；固定来源、tick 和版本边界；证据 6 及精确匹配的明确会话授权。仅此模式接受有界连续 Journal 尾部，并在 prepare 和 commit 绑定完整哈希，且要求候选和主存档回显 `exactNativeWorldIdentityVerified=true`，证明同一 Native 世界身份 |
 | `reauthorize_version_changed_primary` | 未变化的有效健康主存档；仅 `29104→29131`（证据 5）或 `29131→29145`（证据 6），精确记录 tick 及之后针对该版本对的确认。试跑 `29151→29659` 不属于有效主存档授权。 |
 
 AutoSave0 模式要求候选严格新于凭据与任何已观察主存档，不能回退到其他自动存档、主存档或 LastExit。重新授权 prepare 不接受预先声明确认，其模式、证据版本、身份、候选、源与目标、prompt/digest 和不允许 commit 的回显必须精确匹配。早期泛化的“继续”不授权不同候选。
