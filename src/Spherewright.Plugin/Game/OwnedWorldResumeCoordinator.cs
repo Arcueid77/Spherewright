@@ -894,10 +894,10 @@ internal sealed partial class OwnedWorldResumeCoordinator
                     var prefix = OwnedSavePrefixReader.Read(prefixStream, ticket.OwnedSaveName, _tickets.Admission);
                     if (prefix.MatchesExpectedIdentity) primaryLease = OwnedSaveRecoveryLease.Open(lastExitPath, ticket.OwnedSaveName, _tickets.Admission);
                 }
-                var knownProgress = Math.Max(ticket.MinimumGameTick,
-                    Math.Max(ticket.ObservedProgressGameTickFloor ?? 0, primaryLease?.Prefix.GameTick ?? 0));
+                var knownProgress = Math.Max(ticket.MinimumGameTick, primaryLease?.Prefix.GameTick ?? 0);
                 if (homeDiscard)
                 {
+                    knownProgress = Math.Max(knownProgress, ticket.ObservedProgressGameTickFloor ?? 0);
                     rejection = primaryLease is not null && !lease.HasSameNativeWorldIdentity(primaryLease)
                         ? "The fixed LastExit and primary do not prove the same protected world."
                         : OwnedHomePrimaryDiscardPolicy.ValidateCandidate(request, knownProgress, ticket.GameVersion,
@@ -905,11 +905,16 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 }
                 else
                 {
-                    // The protected progress floor cannot be lowered by the caller. A higher floor
-                    // is accepted only as part of the exact, owner-confirmed loss disclosure and
-                    // is then bound into the prepared payload and commit-time revalidation.
-                    if (request.AcceptUnstoredProgressLoss && request.MinimumRecoveryGameTick is { } disclosedFloor)
-                        knownProgress = Math.Max(knownProgress, disclosedFloor);
+                    // A saved-world-only open does not grant execution. Its persisted observed
+                    // floor is historical accounting for a later Journey, not a fresh loss each
+                    // time the same save is opened. Explicit loss acceptance must still cover the
+                    // protected observation, any matching newer LastExit, and the owner disclosure.
+                    if (request.AcceptUnstoredProgressLoss)
+                    {
+                        knownProgress = Math.Max(knownProgress, ticket.ObservedProgressGameTickFloor ?? 0);
+                        if (request.MinimumRecoveryGameTick is { } disclosedFloor)
+                            knownProgress = Math.Max(knownProgress, disclosedFloor);
+                    }
                     rejection = OwnedSavedWorldOpenPolicy.ValidateCandidate(request, knownProgress,
                         _tickets.CurrentGameVersion, lease.Prefix) ?? string.Empty;
                 }

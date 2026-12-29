@@ -135,7 +135,12 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         });
 
         var coordinator = f.NewCoordinator();
-        Assert.False(coordinator.PrepareOnMainThread(OpenRequest(f)).Success);
+        var noLoss = coordinator.PrepareOnMainThread(OpenRequest(f));
+        Assert.True(noLoss.Success, noLoss.Error?.Message);
+        Assert.Equal(0, noLoss.Value!.DiscardedUnstoredProgressGameTicks);
+        Assert.True(noLoss.Value.OpensSavedWorldOnly);
+        Assert.True(noLoss.Value.PreviousAutomationRemainsStopped);
+        Assert.True(noLoss.Value.NewChargingProhibited);
 
         var lowerThanProtected = OpenRequest(f);
         lowerThanProtected.AcceptUnstoredProgressLoss = true;
@@ -163,7 +168,7 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
     }
 
     [Fact]
-    public void NoLossSavedOpeningRequiresPrimaryToCoverProtectedObservedFloor()
+    public void NoLossSavedOpeningDoesNotReclassifyHistoricalFloorAsNewLoss()
     {
         using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
         const long protectedFloor = SavedTick + 80;
@@ -174,15 +179,13 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
             t.ObservedProgressGameTickFloor = protectedFloor;
         });
 
-        Fixture.WriteSave(f.PrimaryPath, Identity, protectedFloor - 1);
-        Assert.False(f.NewCoordinator().PrepareOnMainThread(OpenRequest(f)).Success);
-        Assert.Equal(0, DSPGame.LoadCalls);
-
-        Fixture.WriteSave(f.PrimaryPath, Identity, protectedFloor);
         var prepared = f.NewCoordinator().PrepareOnMainThread(OpenRequest(f));
         Assert.True(prepared.Success, prepared.Error?.Message);
-        Assert.Equal(protectedFloor, prepared.Value!.CandidateGameTick);
+        Assert.Equal(SavedTick, prepared.Value!.CandidateGameTick);
         Assert.Equal(0, prepared.Value.DiscardedUnstoredProgressGameTicks);
+        Assert.True(prepared.Value.OpensSavedWorldOnly);
+        Assert.True(prepared.Value.PreviousAutomationRemainsStopped);
+        Assert.True(prepared.Value.NewChargingProhibited);
     }
 
     [Fact]
