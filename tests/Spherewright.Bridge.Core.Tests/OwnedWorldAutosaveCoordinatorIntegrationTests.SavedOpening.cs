@@ -120,6 +120,123 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         Assert.Equal(1, DSPGame.LoadCalls);
     }
 
+    [Fact]
+    public void SavedOpeningDisclosesProtectedAndHigherOwnerObservedProgressWithoutLoweringEither()
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
+        const long protectedFloor = SavedTick + 80;
+        const long ownerObservedFloor = SavedTick + 125;
+        SetOpenTicket(f, t =>
+        {
+            t.SavedWorldOpenOnly = true;
+            t.MinimumGameTick = SavedTick;
+            t.ObservedProgressGameTickFloor = protectedFloor;
+            t.QuarantineActionId = Guid.NewGuid().ToString();
+        });
+
+        var coordinator = f.NewCoordinator();
+        Assert.False(coordinator.PrepareOnMainThread(OpenRequest(f)).Success);
+
+        var lowerThanProtected = OpenRequest(f);
+        lowerThanProtected.AcceptUnstoredProgressLoss = true;
+        lowerThanProtected.MinimumRecoveryGameTick = protectedFloor - 1;
+        lowerThanProtected.ExpectedRecoveryGameTick = SavedTick;
+        Assert.False(coordinator.PrepareOnMainThread(lowerThanProtected).Success);
+
+        var request = OpenRequest(f);
+        request.AcceptUnstoredProgressLoss = true;
+        request.MinimumRecoveryGameTick = ownerObservedFloor;
+        request.ExpectedRecoveryGameTick = SavedTick;
+        var prepared = coordinator.PrepareOnMainThread(request);
+        Assert.True(prepared.Success, prepared.Error?.Message);
+        Assert.Equal(ownerObservedFloor - SavedTick, prepared.Value!.DiscardedUnstoredProgressGameTicks);
+        Assert.Contains(ownerObservedFloor.ToString(), prepared.Value.ConfirmationPrompt);
+        Assert.Contains((ownerObservedFloor - SavedTick).ToString(), prepared.Value.ConfirmationPrompt);
+
+        var changedTicket = Spherewright.Plugin.Transport.PluginJson.Deserialize<OwnedWorldResumeTicket>(File.ReadAllText(f.TicketReplicaPath(false)))!;
+        changedTicket.ObservedProgressGameTickFloor = protectedFloor + 1;
+        File.WriteAllText(f.TicketReplicaPath(false), Spherewright.Plugin.Transport.PluginJson.Serialize(changedTicket));
+        File.WriteAllText(f.TicketReplicaPath(true), Spherewright.Plugin.Transport.PluginJson.Serialize(changedTicket));
+        f.ReopenStore();
+        Assert.False(coordinator.CommitOnMainThread(f.Confirmed(prepared.Value)).Success);
+        Assert.Equal(0, DSPGame.LoadCalls);
+    }
+
+    [Fact]
+    public void NoLossSavedOpeningRequiresPrimaryToCoverProtectedObservedFloor()
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
+        const long protectedFloor = SavedTick + 80;
+        SetOpenTicket(f, t =>
+        {
+            t.SavedWorldOpenOnly = true;
+            t.MinimumGameTick = SavedTick;
+            t.ObservedProgressGameTickFloor = protectedFloor;
+        });
+
+        Fixture.WriteSave(f.PrimaryPath, Identity, protectedFloor - 1);
+        Assert.False(f.NewCoordinator().PrepareOnMainThread(OpenRequest(f)).Success);
+        Assert.Equal(0, DSPGame.LoadCalls);
+
+        Fixture.WriteSave(f.PrimaryPath, Identity, protectedFloor);
+        var prepared = f.NewCoordinator().PrepareOnMainThread(OpenRequest(f));
+        Assert.True(prepared.Success, prepared.Error?.Message);
+        Assert.Equal(protectedFloor, prepared.Value!.CandidateGameTick);
+        Assert.Equal(0, prepared.Value.DiscardedUnstoredProgressGameTicks);
+    }
+
+    [Fact]
+    public void HigherOwnerObservedFloorLoadsOnceAndPersistsExactDiscardDisclosure()
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
+        const long protectedFloor = SavedTick + 80;
+        const long ownerObservedFloor = SavedTick + 125;
+        SetOpenTicket(f, t =>
+        {
+            t.SavedWorldOpenOnly = true;
+            t.MinimumGameTick = SavedTick;
+            t.ObservedProgressGameTickFloor = protectedFloor;
+            t.QuarantineActionId = Guid.NewGuid().ToString();
+        });
+        var originalToken = f.Store.CurrentResumeToken!;
+        Assert.True(f.Store.TryGetSavedWorldOpenProvenance(originalToken, out var original, out _, out _));
+        var journal = File.ReadAllBytes(f.JournalPath);
+
+        var coordinator = f.NewCoordinator();
+        var request = OpenRequest(f);
+        request.AcceptUnstoredProgressLoss = true;
+        request.MinimumRecoveryGameTick = ownerObservedFloor;
+        request.ExpectedRecoveryGameTick = SavedTick;
+        var prepared = coordinator.PrepareOnMainThread(request);
+        Assert.True(prepared.Success, prepared.Error?.Message);
+        Assert.Equal(ownerObservedFloor - SavedTick, prepared.Value!.DiscardedUnstoredProgressGameTicks);
+        Assert.Contains(ownerObservedFloor.ToString(), prepared.Value.ConfirmationPrompt);
+
+        DSPGame.BeforeLoad = () =>
+        {
+            Assert.False(f.Store.TryGetSavedWorldOpenProvenance(originalToken, out _, out _, out _));
+            Assert.Throws<IOException>(() => File.OpenWrite(f.PrimaryPath).Dispose());
+            Assert.Throws<IOException>(() => File.OpenWrite(f.JournalPath).Dispose());
+        };
+        var accepted = coordinator.CommitOnMainThread(f.Confirmed(prepared.Value));
+        Assert.True(accepted.Success, accepted.Error?.Message);
+        Assert.Equal(Identity, DSPGame.LoadedName);
+        Assert.Equal(1, DSPGame.LoadCalls);
+        Assert.True(f.Sessions.SavedOpenObserverPrepared);
+        Assert.True(f.Sessions.SavedOpenObserverBound);
+
+        CompleteOpenSubstitute(f, accepted.Value!.ActionId, original!.GameplayJournalCheckpoint!, original, ownerObservedFloor);
+        Assert.True(coordinator.TryGetActionResultOnMainThread(accepted.Value.ActionId, out var result));
+        Assert.True(result!.Terminal && result.Succeeded);
+        var openedToken = f.Store.CurrentResumeToken!;
+        Assert.NotEqual(originalToken, openedToken);
+        Assert.True(f.Store.TryGetSavedWorldOpenProvenance(openedToken, out var opened, out _, out _));
+        Assert.Equal(SavedTick, opened!.MinimumGameTick);
+        Assert.Equal(ownerObservedFloor, opened.ObservedProgressGameTickFloor);
+        Assert.Equal(journal, File.ReadAllBytes(f.JournalPath));
+        Assert.Equal(1, DSPGame.LoadCalls);
+    }
+
     [Theory]
     [InlineData("primary")]
     [InlineData("journal")]
@@ -227,7 +344,8 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         f.ReopenStore();
     }
 
-    private static void CompleteOpenSubstitute(Fixture f, string actionId, OwnedWorldGameplayJournalCheckpoint checkpoint)
+    private static void CompleteOpenSubstitute(Fixture f, string actionId, OwnedWorldGameplayJournalCheckpoint checkpoint,
+        OwnedWorldResumeTicket? previousTicket = null, long? preparedKnownProgressGameTick = null)
     {
         var guard = f.Sessions.SavedOpenGuard!;
         var world = new object();
@@ -245,7 +363,8 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         Assert.False(guard.Completed);
         f.Sessions.Dispose(); // Source/Journal leases released after continuity confirmation.
         Assert.True(guard.ConfirmJournal(world, SavedTick, true, () =>
-            f.Store.ArmFromOpenedSavedWorld(Identity, "synthetic-opened-session", 104, SavedTick, actionId, checkpoint)));
+            f.Store.ArmFromOpenedSavedWorld(Identity, "synthetic-opened-session", 104, SavedTick, actionId, checkpoint,
+                previousTicket, preparedKnownProgressGameTick)));
         f.Sessions.Snapshot.OwnedBySpherewright = true;
         f.Sessions.Snapshot.SessionId = "synthetic-opened-session";
         f.Sessions.Snapshot.LocalPlanetId = 104;
