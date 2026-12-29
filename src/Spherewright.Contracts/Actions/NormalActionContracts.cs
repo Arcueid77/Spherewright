@@ -359,8 +359,9 @@ public sealed class PrepareSaveRequest
 
     public bool PreserveQuarantinedProgress { get; set; }
 
-    // One-shot, explicitly confirmed handoff from a completed exact open_saved_last_exit
-    // at its unchanged Home boundary. This never authorizes any other write.
+    // One-shot, explicitly confirmed handoff from a completed exact open_saved_last_exit,
+    // or from an accepted-loss open_saved_primary with durable proof and unchanged LastExit.
+    // This never authorizes any other write.
     public bool ContinueAfterOpenedHome { get; set; }
 
     public int StateHashVersion { get; set; } = 1;

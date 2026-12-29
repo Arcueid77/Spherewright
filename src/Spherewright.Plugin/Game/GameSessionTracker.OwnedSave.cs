@@ -5,6 +5,19 @@ namespace Spherewright.Plugin.Game;
 
 internal sealed partial class GameSessionTracker
 {
+    internal bool TrySaveOpenedHomeContinuationNowOnMainThread(out string? error,
+        OpenedHomeSaveContinuationBinding continuation)
+    {
+        if (continuation is null || !continuation.IsStructurallyValid)
+        {
+            error = "opened_home_continuation_write_target_binding_invalid";
+            return false;
+        }
+        return TrySaveOwnedWorldNowOnMainThread(out error, preservation: null,
+            openedHomeExpectedPrimaryGameTick: continuation.ExpectedExistingPrimaryGameTick,
+            openedHomeExpectedPrimaryFileFingerprint: continuation.ExpectedExistingPrimaryFileFingerprint);
+    }
+
     public bool TrySaveOwnedWorldNowOnMainThread(out string? error, PausedOwnedSaveBinding? preservation = null,
         long? openedHomeExpectedPrimaryGameTick = null, string openedHomeExpectedPrimaryFileFingerprint = "")
     {

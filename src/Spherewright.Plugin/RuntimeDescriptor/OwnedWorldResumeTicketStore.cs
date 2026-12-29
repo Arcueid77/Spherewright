@@ -4,6 +4,7 @@ using System.Text;
 using BepInEx.Logging;
 using Spherewright.Bridge.Core.Safety;
 using Spherewright.Contracts.Journals;
+using Spherewright.Contracts.Sessions;
 using Spherewright.Plugin.Game;
 using Spherewright.Plugin.Security;
 using Spherewright.Plugin.Transport;
@@ -68,8 +69,11 @@ internal sealed partial class OwnedWorldResumeTicketStore
         string openedHomeContinuationSaveActionId = "",
         string openedHomeContinuationSaveFingerprint = "",
         long? savedWorldOpenComparisonGameTick = null,
-        string savedWorldOpenComparisonFileFingerprint = "")
+        string savedWorldOpenComparisonFileFingerprint = "",
+        AcceptedOpenedProgressLossProof? acceptedProgressLossProof = null)
     {
+        acceptedProgressLossProof ??= _currentTicket is { } existing && existing.OwnedSaveName == ownedSaveName
+            ? existing.AcceptedOpenedProgressLossProof?.Copy() : null;
         Arm(
             ownedSaveName,
             sessionId,
@@ -81,7 +85,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
             openedHomeContinuationSaveActionId: openedHomeContinuationSaveActionId,
             openedHomeContinuationSaveFingerprint: openedHomeContinuationSaveFingerprint,
             savedWorldOpenComparisonGameTick: savedWorldOpenComparisonGameTick,
-            savedWorldOpenComparisonFileFingerprint: savedWorldOpenComparisonFileFingerprint);
+            savedWorldOpenComparisonFileFingerprint: savedWorldOpenComparisonFileFingerprint,
+            acceptedProgressLossProof: acceptedProgressLossProof);
         _logger.LogInfo("Spherewright armed a one-time exact planned-restart ticket from a healthy owned save");
     }
 
@@ -122,7 +127,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
         string openedHomeContinuationSaveActionId = "",
         string openedHomeContinuationSaveFingerprint = "",
         long? savedWorldOpenComparisonGameTick = null,
-        string savedWorldOpenComparisonFileFingerprint = "")
+        string savedWorldOpenComparisonFileFingerprint = "",
+        AcceptedOpenedProgressLossProof? acceptedProgressLossProof = null)
     {
         if (string.IsNullOrWhiteSpace(ownedSaveName)
             || string.IsNullOrWhiteSpace(sessionId)
@@ -148,7 +154,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
             || savedWorldOpenComparisonGameTick.HasValue != !string.IsNullOrEmpty(savedWorldOpenComparisonFileFingerprint)
             || savedWorldOpenComparisonGameTick is < 0
             || !string.IsNullOrEmpty(savedWorldOpenComparisonFileFingerprint)
-                && !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(savedWorldOpenComparisonFileFingerprint))
+                && !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(savedWorldOpenComparisonFileFingerprint)
+            || acceptedProgressLossProof is not null && !acceptedProgressLossProof.IsStructurallyValid)
         {
             throw new InvalidOperationException("A complete owned-session identity is required to arm restart-resume.");
         }
@@ -178,6 +185,7 @@ internal sealed partial class OwnedWorldResumeTicketStore
             SavedWorldOpenComparisonGameTick = savedWorldOpenComparisonGameTick,
             SavedWorldOpenComparisonFileFingerprint = savedWorldOpenComparisonFileFingerprint,
             ObservedProgressGameTickFloor = observedProgressGameTickFloor,
+            AcceptedOpenedProgressLossProof = acceptedProgressLossProof?.Copy(),
             CompletedHomeSaveContinuation = completedHomeSaveContinuation?.Copy(),
             ClosedHomeSaveContinuation = closedHomeSaveContinuation?.Copy(),
             IssuedAtUtc = issuedAt,
@@ -221,6 +229,7 @@ internal sealed partial class OwnedWorldResumeTicketStore
 
         if (candidate.SavedWorldOpenOnly == true || candidate.ObservedProgressGameTickFloor.HasValue || IsConsumed(candidate.ResumeToken)
             || candidate.Version != TicketVersion
+            || candidate.AcceptedOpenedProgressLossProof is { } acceptedProof && !acceptedProof.IsStructurallyValid
             || !FixedTimeEquals(candidate.ResumeToken, resumeToken)
             || !string.Equals(candidate.GameVersion, _gameVersion, StringComparison.Ordinal)
             || candidate.ExpiresAtUtc <= DateTimeOffset.UtcNow
@@ -616,7 +625,8 @@ internal sealed partial class OwnedWorldResumeTicketStore
         CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
         ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null,
         bool exactLastExitOpen = false, string sourceFileFingerprint = "", string sourceContentFingerprint = "",
-        long? comparisonGameTick = null, string comparisonFileFingerprint = "")
+        long? comparisonGameTick = null, string comparisonFileFingerprint = "",
+        AcceptedOpenedProgressLossProof? acceptedProgressLossProof = null)
     {
         if (!Guid.TryParse(openActionId, out _)) throw new InvalidOperationException("Exact saved-world opening action required.");
         var openedHomeSaveProof = completedHomeSaveContinuation?.WithOpenedAction(openActionId, sessionId);
@@ -644,6 +654,26 @@ internal sealed partial class OwnedWorldResumeTicketStore
                 throw new InvalidOperationException("Saved-world observed-time provenance is incomplete or changed.");
             observedFloor = RetainOpenedObservedProgressFloor(previousTicket, savedGameTick, known);
         }
+        if (acceptedProgressLossProof is not null
+            && (exactLastExitOpen || previousTicket is null || preparedKnownProgressGameTick is not { } knownFloor
+                || !acceptedProgressLossProof.IsStructurallyValid
+                || acceptedProgressLossProof.OpenActionId != openActionId
+                || acceptedProgressLossProof.PreviousResumeTokenHash != HashToken(previousTicket.ResumeToken)
+                || acceptedProgressLossProof.OpenedSourceGameTick != savedGameTick
+                || acceptedProgressLossProof.AcceptedProgressFloorGameTick != knownFloor
+                || acceptedProgressLossProof.OpenedSourceFileFingerprint != sourceFileFingerprint
+                || acceptedProgressLossProof.OpenedSourceContentFingerprint != sourceContentFingerprint
+                || acceptedProgressLossProof.LastExitGameTick != comparisonGameTick
+                || acceptedProgressLossProof.LastExitFileFingerprint != comparisonFileFingerprint))
+            throw new InvalidOperationException("accepted_opened_primary_progress_loss_ticket_binding_changed");
+        if (acceptedProgressLossProof is not null)
+        {
+            // This is the first durable ticket that records the owner's exact
+            // accepted-loss disclosure. A markerless opened-only ticket may
+            // have no historical observation yet; the accepted floor must be
+            // retained without changing the ordinary no-loss reopen behavior.
+            observedFloor = acceptedProgressLossProof.AcceptedProgressFloorGameTick;
+        }
         Arm(ownedSaveName, sessionId, planetId, savedGameTick, checkpoint, openActionId,
             savedWorldOpenOnly: true, observedProgressGameTickFloor: observedFloor,
             completedHomeSaveContinuation: openedHomeSaveProof,
@@ -652,30 +682,150 @@ internal sealed partial class OwnedWorldResumeTicketStore
             savedWorldOpenSourceFileFingerprint: sourceFileFingerprint,
             savedWorldOpenSourceContentFingerprint: sourceContentFingerprint,
             savedWorldOpenComparisonGameTick: comparisonGameTick,
-            savedWorldOpenComparisonFileFingerprint: comparisonFileFingerprint);
+            savedWorldOpenComparisonFileFingerprint: comparisonFileFingerprint,
+            acceptedProgressLossProof: acceptedProgressLossProof);
+    }
+
+    internal AcceptedOpenedProgressLossProof? CreateAcceptedOpenedProgressLossProof(
+        OwnedWorldResumeTicket previousTicket, string previousProvenanceFingerprint,
+        string openActionId, string confirmationDigest, PrepareOwnedWorldResumeRequest request,
+        OwnedSaveRecoveryLease source, OwnedSaveRecoveryLease? lastExit, long effectiveProgressFloor)
+    {
+        if (previousTicket is null || request is null || source is null || lastExit is null
+            || request.RecoveryMode != OwnedWorldResumeModes.OpenSavedPrimary
+            || previousTicket.SavedWorldOpenOnly == true && previousTicket.SavedWorldOpenExactLastExit == true
+            || !request.AcceptUnstoredProgressLoss
+            || request.MinimumRecoveryGameTick != effectiveProgressFloor
+            || request.ExpectedRecoveryGameTick != source.Prefix.GameTick
+            || effectiveProgressFloor <= source.Prefix.GameTick
+            || !Guid.TryParse(openActionId, out _)
+            || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(previousProvenanceFingerprint)
+            || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(confirmationDigest)
+            || previousTicket.GameplayJournalCheckpoint is null
+            || previousTicket.OwnedSaveName.Length == 0
+            || previousTicket.GameVersion != source.Prefix.GameVersion || source.Prefix.GameVersion != _gameVersion
+            || !source.Prefix.MatchesExpectedIdentity || !lastExit.Prefix.MatchesExpectedIdentity
+            || !source.Prefix.Peaceful || !lastExit.Prefix.Peaceful
+            || !source.HasSameNativeWorldIdentity(lastExit))
+            return null;
+
+        return new AcceptedOpenedProgressLossProof
+        {
+            OpenActionId = openActionId,
+            PreviousResumeTokenHash = HashToken(previousTicket.ResumeToken),
+            PreviousTicketProvenanceFingerprint = previousProvenanceFingerprint,
+            ConfirmationDigest = confirmationDigest,
+            AcceptedUnstoredProgressLoss = request.AcceptUnstoredProgressLoss,
+            MinimumRecoveryGameTick = request.MinimumRecoveryGameTick!.Value,
+            ExpectedRecoveryGameTick = request.ExpectedRecoveryGameTick!.Value,
+            OpenedSourceGameTick = source.Prefix.GameTick,
+            AcceptedProgressFloorGameTick = effectiveProgressFloor,
+            DiscardedUnstoredProgressGameTicks = effectiveProgressFloor - source.Prefix.GameTick,
+            OpenedSourceFileFingerprint = source.Fingerprint,
+            OpenedSourceContentFingerprint = source.ContentFingerprint,
+            LastExitGameTick = lastExit.Prefix.GameTick,
+            LastExitFileFingerprint = lastExit.Fingerprint,
+            PreviousJournalCheckpointFingerprint = CanonicalStateHash.Combine("accepted-open-progress-loss-journal-v1",
+                PluginJson.Serialize(previousTicket.GameplayJournalCheckpoint)),
+        };
+    }
+
+    internal bool TryValidateAcceptedOpenedProgressLossProof(OwnedWorldResumeTicket ticket, out string rejection)
+    {
+        rejection = "accepted_opened_primary_progress_loss_proof_unavailable";
+        var proof = ticket?.AcceptedOpenedProgressLossProof;
+        if (ticket is null || proof is null || !proof.IsStructurallyValid)
+        { rejection = "accepted_opened_primary_progress_loss_proof_missing_or_invalid"; return false; }
+        if (ticket.SavedWorldOpenOnly != true || ticket.SavedWorldOpenExactLastExit == true
+            || ticket.SavedWorldOpenActionTerminalCompleted != true
+            || ticket.SavedWorldOpenActionTerminalGameTick != ticket.MinimumGameTick)
+        { rejection = "accepted_opened_primary_progress_loss_terminal_or_mode_binding_changed"; return false; }
+        if (proof.OpenActionId != ticket.QuarantineActionId || proof.OpenedSourceGameTick != ticket.MinimumGameTick
+            || proof.AcceptedProgressFloorGameTick != ticket.ObservedProgressGameTickFloor)
+        { rejection = "accepted_opened_primary_progress_loss_action_or_tick_binding_changed"; return false; }
+        if (proof.OpenedSourceFileFingerprint != ticket.SavedWorldOpenSourceFileFingerprint
+            || proof.OpenedSourceContentFingerprint != ticket.SavedWorldOpenSourceContentFingerprint)
+        { rejection = "accepted_opened_primary_progress_loss_source_binding_changed"; return false; }
+        if (proof.LastExitGameTick != ticket.SavedWorldOpenComparisonGameTick
+            || proof.LastExitFileFingerprint != ticket.SavedWorldOpenComparisonFileFingerprint
+            || ticket.GameplayJournalCheckpoint is null)
+        { rejection = "accepted_opened_primary_progress_loss_comparison_or_journal_binding_changed"; return false; }
+        try
+        {
+            var handoff = Path.GetDirectoryName(_handoffTicketPath)!;
+            var attempt = ReadExactFileAccessPair<OwnedWorldReauthorizationAttempt>(
+                GetReauthorizationAttemptPath(_runtimeDirectory, proof.PreviousResumeTokenHash),
+                GetReauthorizationAttemptPath(handoff, proof.PreviousResumeTokenHash));
+            var consumed = ReadExactFileAccessPair<OwnedWorldResumeConsumptionTombstone>(
+                GetTombstonePath(_runtimeDirectory, proof.PreviousResumeTokenHash),
+                GetTombstonePath(handoff, proof.PreviousResumeTokenHash));
+            var previousJournalHash = string.Empty;
+            if (attempt?.Ticket is { } previousTicket
+                && !TryValidateGameplayJournalContinuity(previousTicket, true, out previousJournalHash, out _))
+            { rejection = "accepted_opened_primary_progress_loss_previous_journal_changed"; return false; }
+            var recomputedPreviousProvenance = attempt?.Ticket is { } recordedPreviousTicket
+                ? CanonicalStateHash.Combine("saved-world-file-access-v1", PluginJson.Serialize(recordedPreviousTicket),
+                    previousJournalHash, _gameVersion)
+                : string.Empty;
+            if (attempt is null || attempt.Ticket is null || consumed is null || attempt.Version != 1 || consumed.Version != 1)
+            { rejection = "accepted_opened_primary_progress_loss_attempt_or_tombstone_missing"; return false; }
+            if (attempt.State != "load_may_have_started_reconciliation_required"
+                || attempt.ActionId != proof.OpenActionId || attempt.ConfirmationDigest != proof.ConfirmationDigest)
+            { rejection = "accepted_opened_primary_progress_loss_attempt_action_binding_changed"; return false; }
+            if (attempt.ProvenanceFingerprint != proof.PreviousTicketProvenanceFingerprint
+                || recomputedPreviousProvenance != proof.PreviousTicketProvenanceFingerprint)
+            { rejection = "accepted_opened_primary_progress_loss_previous_provenance_changed"; return false; }
+            if (HashToken(attempt.Ticket.ResumeToken) != proof.PreviousResumeTokenHash
+                || attempt.Ticket.OwnedSaveName != ticket.OwnedSaveName
+                || attempt.Ticket.ExpectedPlanetId != ticket.ExpectedPlanetId
+                || attempt.Ticket.GameVersion != ticket.GameVersion
+                || attempt.Ticket.GameplayJournalCheckpoint is null
+                || CanonicalStateHash.Combine("accepted-open-progress-loss-journal-v1",
+                    PluginJson.Serialize(attempt.Ticket.GameplayJournalCheckpoint)) != proof.PreviousJournalCheckpointFingerprint)
+            { rejection = "accepted_opened_primary_progress_loss_previous_ticket_binding_changed"; return false; }
+            if (consumed.ResumeTokenHash != proof.PreviousResumeTokenHash
+                || consumed.ConsumedAtUtc < attempt.RecordedAtUtc)
+            { rejection = "accepted_opened_primary_progress_loss_consumption_tombstone_changed"; return false; }
+            rejection = string.Empty;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+            || exception is ArgumentException || exception is System.Security.SecurityException
+            || exception is Newtonsoft.Json.JsonException)
+        {
+            rejection = "accepted_opened_primary_progress_loss_attempt_reconciliation_failed:" + exception.GetType().Name;
+            return false;
+        }
     }
 
     internal bool TryMarkSavedWorldOpenActionTerminalCompleted(string actionId, string sessionId,
         long terminalGameTick, out string rejection)
     {
         rejection = "saved_world_open_terminal_ticket_unavailable";
-        if (!Guid.TryParse(actionId, out _) || !Guid.TryParse(sessionId, out _) || terminalGameTick < 0
-            || CurrentResumeToken is not { } token
-            || !TryGetSavedWorldOpenProvenance(token, out var ticket, out _, out rejection) || ticket is null
-            || ticket.SavedWorldOpenOnly != true || ticket.QuarantineActionId != actionId
-            || ticket.SourceSessionId != sessionId || ticket.MinimumGameTick != terminalGameTick
-            || ticket.SavedWorldOpenActionTerminalCompleted == true)
-        {
-            if (string.IsNullOrEmpty(rejection)) rejection = "saved_world_open_terminal_ticket_binding_changed";
-            return false;
-        }
+        if (!Guid.TryParse(actionId, out _) || !Guid.TryParse(sessionId, out _) || terminalGameTick < 0)
+        { rejection = "saved_world_open_terminal_action_or_session_invalid"; return false; }
+        if (CurrentResumeToken is not { } token)
+        { rejection = "saved_world_open_terminal_current_ticket_missing"; return false; }
+        if (!TryGetSavedWorldOpenProvenance(token, out var ticket, out _, out rejection) || ticket is null) return false;
+        if (ticket.SavedWorldOpenOnly != true || ticket.QuarantineActionId != actionId)
+        { rejection = "saved_world_open_terminal_ticket_action_changed"; return false; }
+        if (ticket.SourceSessionId != sessionId)
+        { rejection = "saved_world_open_terminal_session_changed"; return false; }
+        if (ticket.MinimumGameTick != terminalGameTick)
+        { rejection = "saved_world_open_terminal_tick_changed"; return false; }
+        if (ticket.SavedWorldOpenActionTerminalCompleted == true)
+        { rejection = "saved_world_open_terminal_already_recorded"; return false; }
 
-        ticket.SavedWorldOpenActionTerminalCompleted = true;
-        ticket.SavedWorldOpenActionTerminalGameTick = terminalGameTick;
+        var completedTicket = PluginJson.Deserialize<OwnedWorldResumeTicket>(PluginJson.Serialize(ticket));
+        if (completedTicket is null) { rejection = "saved_world_open_terminal_ticket_copy_failed"; return false; }
+        completedTicket.SavedWorldOpenActionTerminalCompleted = true;
+        completedTicket.SavedWorldOpenActionTerminalGameTick = terminalGameTick;
+        if (completedTicket.AcceptedOpenedProgressLossProof is not null
+            && !TryValidateAcceptedOpenedProgressLossProof(completedTicket, out rejection)) return false;
         try
         {
-            Persist(ticket);
-            _currentTicket = ticket;
+            Persist(completedTicket);
+            _currentTicket = completedTicket;
             _currentTicketPath = null;
             rejection = string.Empty;
             return true;
@@ -756,6 +906,7 @@ internal sealed partial class OwnedWorldResumeTicketStore
                 || string.IsNullOrWhiteSpace(runtime.SourceSessionId)
                 || runtime.SourceProcessId <= 0 || string.IsNullOrWhiteSpace(runtime.SourceBridgeInstanceId)
                 || runtime.ExpectedPlanetId <= 0 || runtime.MinimumGameTick < 0
+                || runtime.AcceptedOpenedProgressLossProof is { } acceptedProof && !acceptedProof.IsStructurallyValid
                 || runtime.SavedWorldOpenComparisonGameTick.HasValue
                     != !string.IsNullOrEmpty(runtime.SavedWorldOpenComparisonFileFingerprint)
                 || runtime.SavedWorldOpenComparisonGameTick is < 0
@@ -1314,6 +1465,7 @@ internal sealed class OwnedWorldResumeTicket
     public string SavedWorldOpenSourceContentFingerprint { get; set; } = string.Empty;
     public long? SavedWorldOpenComparisonGameTick { get; set; }
     public string SavedWorldOpenComparisonFileFingerprint { get; set; } = string.Empty;
+    public AcceptedOpenedProgressLossProof? AcceptedOpenedProgressLossProof { get; set; }
     public bool? SavedWorldOpenActionTerminalCompleted { get; set; }
     public bool ShouldSerializeSavedWorldOpenActionTerminalCompleted() => SavedWorldOpenActionTerminalCompleted.HasValue;
     public long? SavedWorldOpenActionTerminalGameTick { get; set; }
@@ -1335,6 +1487,42 @@ internal sealed class OwnedWorldResumeTicket
     public DateTimeOffset IssuedAtUtc { get; set; }
 
     public DateTimeOffset ExpiresAtUtc { get; set; }
+}
+
+internal sealed class AcceptedOpenedProgressLossProof
+{
+    public int Version { get; set; } = 1;
+    public string OpenActionId { get; set; } = string.Empty;
+    public string PreviousResumeTokenHash { get; set; } = string.Empty;
+    public string PreviousTicketProvenanceFingerprint { get; set; } = string.Empty;
+    public string ConfirmationDigest { get; set; } = string.Empty;
+    public bool AcceptedUnstoredProgressLoss { get; set; }
+    public long MinimumRecoveryGameTick { get; set; }
+    public long ExpectedRecoveryGameTick { get; set; }
+    public long OpenedSourceGameTick { get; set; }
+    public long AcceptedProgressFloorGameTick { get; set; }
+    public long DiscardedUnstoredProgressGameTicks { get; set; }
+    public string OpenedSourceFileFingerprint { get; set; } = string.Empty;
+    public string OpenedSourceContentFingerprint { get; set; } = string.Empty;
+    public long LastExitGameTick { get; set; }
+    public string LastExitFileFingerprint { get; set; } = string.Empty;
+    public string PreviousJournalCheckpointFingerprint { get; set; } = string.Empty;
+
+    public bool IsStructurallyValid => Version == 1 && Guid.TryParse(OpenActionId, out _)
+        && PreviousResumeTokenHash.Length == 64 && PreviousResumeTokenHash.All(Uri.IsHexDigit)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(PreviousTicketProvenanceFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(ConfirmationDigest)
+        && AcceptedUnstoredProgressLoss && MinimumRecoveryGameTick == AcceptedProgressFloorGameTick
+        && ExpectedRecoveryGameTick == OpenedSourceGameTick
+        && OpenedSourceGameTick >= 0 && AcceptedProgressFloorGameTick > OpenedSourceGameTick
+        && DiscardedUnstoredProgressGameTicks == AcceptedProgressFloorGameTick - OpenedSourceGameTick
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(OpenedSourceFileFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(OpenedSourceContentFingerprint)
+        && LastExitGameTick >= 0 && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(LastExitFileFingerprint)
+        && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(PreviousJournalCheckpointFingerprint);
+
+    public AcceptedOpenedProgressLossProof Copy() => PluginJson.Deserialize<AcceptedOpenedProgressLossProof>(
+        PluginJson.Serialize(this))!;
 }
 
 internal sealed class CompletedHomeSaveContinuationProof

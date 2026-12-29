@@ -522,6 +522,12 @@ internal sealed partial class OwnedWorldResumeCoordinator
                     BridgeErrorCodes.StaleState,
                     "The exact provenance changed or durable consumption failed; no load was started.",
                     false, "Keep the current main menu and investigate; do not replay with another save."));
+            var acceptedOpenedProgressLossProof = payload.SavedWorldOpenOnly && !payload.ExactLastExitOpen
+                && payload.Request.AcceptUnstoredProgressLoss
+                ? _tickets.CreateAcceptedOpenedProgressLossProof(currentTicket, payload.Provenance,
+                    action.ActionId, payload.Fingerprint, payload.Request, sourceLease!, primaryLease,
+                    payload.SavedOpenKnownProgressTick)
+                : null;
             _sessions.ExpectNextSessionToBeResumed(currentTicket, sourceLease, payload.Reauthorizing, journalLease,
                 payload.FixedAutosaveRecovery, primaryLease, currentPayload!.RemoteEvidence,
                 payload.RemoteContinuation ? action.ActionId : null, payload.ResumeSource, recoveryAuthorization,
@@ -531,7 +537,8 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 trialRestart: _tickets.Admission.IsTrial && payload.Request.RecoveryMode == OwnedWorldResumeModes.Default
                     && !payload.RemoteContinuation,
                 completedHomeSaveContinuation: payload.CompletedHomeSaveContinuation?.WithOpenAction(action.ActionId),
-                closedHomeSaveContinuation: payload.ClosedHomeSaveContinuation?.WithOpenAction(action.ActionId));
+                closedHomeSaveContinuation: payload.ClosedHomeSaveContinuation?.WithOpenAction(action.ActionId),
+                acceptedOpenedProgressLossProof: acceptedOpenedProgressLossProof);
             sourceLease = null; // Tracker owns the lease through adoption/Journal confirmation.
             journalLease = null;
             primaryLease = null;
@@ -668,8 +675,9 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 result.Message = "The exact saved owned world opened paused. Previous automation remains stopped; no automatic Save or task continuation was performed.";
                 if (result.SessionId is { Length: > 0 } openedSessionId
                     && !_tickets.TryMarkSavedWorldOpenActionTerminalCompleted(action.ActionId, openedSessionId,
-                        session.GameTick ?? -1, out _))
-                    result.Message += " Persistent terminal provenance for a later Home Save continuation was not recorded; that continuation will remain unavailable.";
+                        session.GameTick ?? -1, out var terminalProvenanceRejection))
+                    result.Message += " Persistent terminal provenance for a later Home Save continuation was not recorded ("
+                        + terminalProvenanceRejection + "); that continuation will remain unavailable.";
             }
             else if (!string.IsNullOrEmpty(_sessions.ResumeAdoptionError))
             {
@@ -887,6 +895,21 @@ internal sealed partial class OwnedWorldResumeCoordinator
             try
             {
                 lease = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName), ticket.OwnedSaveName, _tickets.Admission);
+                if (!homeDiscard && request.AcceptUnstoredProgressLoss && ticket.SavedWorldOpenOnly == true
+                    && (ticket.SavedWorldOpenExactLastExit == true
+                        || ticket.SavedWorldOpenActionTerminalCompleted != true
+                        || ticket.SavedWorldOpenActionTerminalGameTick != ticket.MinimumGameTick
+                        || !Guid.TryParse(ticket.QuarantineActionId, out _)
+                        || ticket.MinimumGameTick < 0 || lease.Prefix.GameTick != ticket.MinimumGameTick
+                        || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(ticket.SavedWorldOpenSourceFileFingerprint)
+                        || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(ticket.SavedWorldOpenSourceContentFingerprint)
+                        || lease.Fingerprint != ticket.SavedWorldOpenSourceFileFingerprint
+                        || lease.ContentFingerprint != ticket.SavedWorldOpenSourceContentFingerprint))
+                {
+                    rejection = "accepted_primary_loss_reopen_requires_successful_unchanged_primary_open_provenance";
+                    lease.Dispose(); lease = null;
+                    return false;
+                }
                 var lastExitPath = GameSave.SavePath(GameSave.LastExit);
                 if (File.Exists(lastExitPath))
                 {

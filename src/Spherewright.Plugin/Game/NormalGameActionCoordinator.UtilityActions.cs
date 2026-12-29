@@ -342,7 +342,7 @@ internal sealed partial class NormalGameActionCoordinator
             var prepared = result.Value!;
             prepared.UserConfirmationRequired = true;
             prepared.ConfirmationDigest = confirmationDigest;
-            prepared.CompletionCondition = "One ordinary Native Save must read back the exact paused Home tick, owned identity, full LastExit world and current Journal. Only then is the saved-open quarantine closed and a fresh current-tick credential issued; prior action outcomes and Journey budget records are retained unchanged, with no ticks, charging or action replay.";
+            prepared.CompletionCondition = "One ordinary Native Save must read back the exact paused Home tick, owned identity, source-specific full-file evidence, unchanged LastExit when continuing an accepted-loss primary open, and current Journal. Only then is the saved-open quarantine closed and a fresh current-tick credential issued; prior action outcomes and Journey budget records are retained unchanged, with no ticks, charging or action replay.";
         }
         return result;
     }
@@ -395,9 +395,13 @@ internal sealed partial class NormalGameActionCoordinator
             throw new StartCheckException("opened_home_continuation_scope",
                 "The exact opened Home save conditions changed before the Native save (" + openedHomeRejection
                 + "); no save was started.");
-        if (!_sessions.TrySaveOwnedWorldNowOnMainThread(out var error, action.Plan.SavePreservation,
-            openedHomeSaveBinding?.ComparisonPrimaryGameTick,
-            openedHomeSaveBinding?.ComparisonPrimaryFileFingerprint ?? string.Empty))
+        string? error;
+        bool saveSucceeded;
+        if (openedHomeSaveBinding is { } openedBinding)
+            saveSucceeded = _sessions.TrySaveOpenedHomeContinuationNowOnMainThread(out error, openedBinding);
+        else
+            saveSucceeded = _sessions.TrySaveOwnedWorldNowOnMainThread(out error, action.Plan.SavePreservation);
+        if (!saveSucceeded)
         {
             throw new StartCheckException("save_confirmation", "DSP did not confirm a normal save. Inspect the original receipt and recovery state.");
         }

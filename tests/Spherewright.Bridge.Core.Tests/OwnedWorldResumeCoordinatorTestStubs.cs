@@ -91,6 +91,7 @@ internal sealed partial class GameSessionTracker : IDisposable
     internal bool SavedOpenObserverBound { get; private set; }
     internal OwnedWorldResumeTicket? SavedOpenPreviousTicket { get; private set; }
     internal long? SavedOpenPreparedKnownProgressGameTick { get; private set; }
+    internal AcceptedOpenedProgressLossProof? SavedOpenAcceptedProgressLossProof { get; private set; }
     internal bool SavedOpenAnyNativeLocation { get; private set; }
     internal ClosedHomeSaveContinuationProof? SavedOpenClosedHomeProof { get; private set; }
     internal bool TryCaptureCompletedHomeSaveContinuation(OwnedWorldResumeTicket resumeTicket,
@@ -158,7 +159,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
         bool homePrimaryDiscard = false, bool trialRestart = false,
         CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
-        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null)
+        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null,
+        AcceptedOpenedProgressLossProof? acceptedOpenedProgressLossProof = null)
     {
         if (FailBeforeRemoteLeaseHandoffForTest) throw new InvalidOperationException("synthetic_pre_dispatch_failure");
         if (homePrimaryDiscard && (!CanResumeHomePrimaryAfterDiscard(ticket) || sourceLease is null
@@ -185,6 +187,7 @@ internal sealed partial class GameSessionTracker : IDisposable
         SavedOpenGuard = savedWorldOpenOnly ? new SavedWorldOpenGuard(savedWorldOpenActionId!, sourceLease!.Prefix.GameTick) : null;
         SavedOpenPreviousTicket = savedWorldOpenOnly ? ticket : null;
         SavedOpenPreparedKnownProgressGameTick = savedWorldOpenKnownProgressGameTick;
+        SavedOpenAcceptedProgressLossProof = acceptedOpenedProgressLossProof?.Copy();
         SavedOpenClosedHomeProof = closedHomeSaveContinuation?.Copy();
     }
     internal void CancelExpectedResumedSession() => Dispose();

@@ -993,7 +993,8 @@ internal sealed partial class GameSessionTracker : IDisposable
         long? savedWorldOpenKnownProgressGameTick = null, bool exactLastExitOpen = false,
         bool homePrimaryDiscard = false, bool trialRestart = false,
         CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
-        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null)
+        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null,
+        AcceptedOpenedProgressLossProof? acceptedOpenedProgressLossProof = null)
     {
         if (ticket is null)
         {
@@ -1048,6 +1049,17 @@ internal sealed partial class GameSessionTracker : IDisposable
             resumeSource,reauthorizingExpiredPrimary,savedWorldOpenActionId,savedWorldOpenKnownProgressGameTick,
             _gameVersion,exactLastExitOpen) is {} openRejection)
             throw new InvalidOperationException(openRejection);
+        if (acceptedOpenedProgressLossProof is not null
+            && (!savedWorldOpenOnly || exactLastExitOpen || sourceLease is null || primaryLease is null
+                || !acceptedOpenedProgressLossProof.IsStructurallyValid
+                || acceptedOpenedProgressLossProof.OpenActionId != savedWorldOpenActionId
+                || acceptedOpenedProgressLossProof.OpenedSourceGameTick != sourceLease.Prefix.GameTick
+                || acceptedOpenedProgressLossProof.AcceptedProgressFloorGameTick != savedWorldOpenKnownProgressGameTick
+                || acceptedOpenedProgressLossProof.OpenedSourceFileFingerprint != sourceLease.Fingerprint
+                || acceptedOpenedProgressLossProof.OpenedSourceContentFingerprint != sourceLease.ContentFingerprint
+                || acceptedOpenedProgressLossProof.LastExitGameTick != primaryLease.Prefix.GameTick
+                || acceptedOpenedProgressLossProof.LastExitFileFingerprint != primaryLease.Fingerprint))
+            throw new InvalidOperationException("accepted_opened_primary_progress_loss_handoff_unproved");
         if (completedHomeSaveContinuation is not null
             && (!savedWorldOpenOnly || !exactLastExitOpen || sourceLease is null
                 || !completedHomeSaveContinuation.MatchesOpenedSource(savedWorldOpenActionId!,
@@ -1096,6 +1108,7 @@ internal sealed partial class GameSessionTracker : IDisposable
             _savedOpenObservedProgressFloor = OwnedWorldResumeTicketStore.RetainOpenedObservedProgressFloor(
                 ticket, sourceLease!.Prefix.GameTick, savedWorldOpenKnownProgressGameTick!.Value);
             _savedWorldOpen = new SavedWorldOpenGuard(savedWorldOpenActionId!, sourceLease.Prefix.GameTick);
+            _savedOpenAcceptedProgressLossProof = acceptedOpenedProgressLossProof?.Copy();
             _expectedCompletedHomeSaveContinuation = completedHomeSaveContinuation?.Copy();
             _expectedClosedHomeSaveContinuation = closedHomeSaveContinuation?.Copy();
         }

@@ -71,6 +71,7 @@
     <Compile Include="..\..\src\Spherewright.Plugin\Game\NormalGameActionCoordinator.SameSessionSurfacePreviewApi.cs" Link="PluginGame\NormalGameActionCoordinator.SameSessionSurfacePreviewApi.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\Game\GameSessionTracker.WriteBlockers.cs" Link="PluginGame\GameSessionTracker.WriteBlockers.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\Game\GameSessionTracker.OwnedSave.cs" Link="PluginGame\GameSessionTracker.OwnedSave.cs" />
+    <Compile Include="..\..\src\Spherewright.Plugin\Game\OpenedHomeSaveContinuationBinding.cs" Link="PluginGame\OpenedHomeSaveContinuationBinding.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\Game\GameSessionTracker.RemoteResumeSavePermission.cs" Link="PluginGame\GameSessionTracker.RemoteResumeSavePermission.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\Game\NormalGameActionCoordinator.CommitAccess.cs" Link="PluginGame\NormalGameActionCoordinator.CommitAccess.cs" />
     <Compile Include="..\..\src\Spherewright.Plugin\RuntimeDescriptor\OwnedWorldResumeTicketStore.cs" Link="PluginRuntimeDescriptor\OwnedWorldResumeTicketStore.cs" />

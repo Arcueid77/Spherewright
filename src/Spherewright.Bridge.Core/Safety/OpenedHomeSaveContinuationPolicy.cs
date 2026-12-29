@@ -16,11 +16,14 @@ public static class OpenedHomeSaveContinuationPolicy
         if (evidence.OpenActionId != evidence.QuarantineActionId
             || evidence.SessionId != evidence.TicketSessionId)
             return "opened_home_continuation_action_or_session_changed";
-        if (!evidence.ExactLastExit || !evidence.NativeOpenCompleted || !evidence.OriginalActionTerminalCompleted)
-            return "opened_home_continuation_requires_completed_exact_last_exit";
+        var acceptedPrimaryOpen = evidence.ExactSavedPrimary && evidence.AcceptedPrimaryLossProofValid
+            && evidence.LastExitComparisonUnchanged;
+        if ((!evidence.ExactLastExit && !acceptedPrimaryOpen)
+            || !evidence.NativeOpenCompleted || !evidence.OriginalActionTerminalCompleted)
+            return "opened_home_continuation_requires_completed_exact_last_exit_or_accepted_primary";
         if (!evidence.NativePaused || evidence.SourceGameTick < 0 || evidence.CurrentGameTick != evidence.SourceGameTick)
             return "opened_home_continuation_native_tick_or_pause_changed";
-        if (!evidence.ProgressFloorCovered)
+        if (!evidence.ProgressFloorCovered && !acceptedPrimaryOpen)
             return "opened_home_continuation_observed_progress_floor_unproved";
         if (evidence.HomePlanetId <= 0 || evidence.NativeHomePlanetId != evidence.HomePlanetId
             || evidence.RequestedPlanetId != evidence.HomePlanetId
@@ -31,10 +34,14 @@ public static class OpenedHomeSaveContinuationPolicy
         if (!OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(evidence.ExpectedSourceFileFingerprint)
             || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(evidence.CurrentSourceFileFingerprint)
             || evidence.ExpectedSourceFileFingerprint != evidence.CurrentSourceFileFingerprint
+                && !(acceptedPrimaryOpen && evidence.AllowSavedPrimaryAfterSave)
             || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(evidence.ExpectedSourceContentFingerprint)
             || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(evidence.CurrentSourceContentFingerprint)
-            || evidence.ExpectedSourceContentFingerprint != evidence.CurrentSourceContentFingerprint)
-            return "opened_home_continuation_last_exit_full_file_changed";
+            || evidence.ExpectedSourceContentFingerprint != evidence.CurrentSourceContentFingerprint
+                && !(acceptedPrimaryOpen && evidence.AllowSavedPrimaryAfterSave))
+            return evidence.ExactSavedPrimary
+                ? "opened_home_continuation_opened_primary_full_file_changed"
+                : "opened_home_continuation_last_exit_full_file_changed";
         if (!evidence.JournalMatches || !evidence.OnlySavedOpenQuarantine)
             return "opened_home_continuation_journal_or_quarantine_unproved";
         if (!evidence.NoPendingNativeWork)
@@ -52,6 +59,10 @@ public sealed class OpenedHomeSaveContinuationEvidence
     public string SessionId { get; set; } = string.Empty;
     public string TicketSessionId { get; set; } = string.Empty;
     public bool ExactLastExit { get; set; }
+    public bool ExactSavedPrimary { get; set; }
+    public bool AcceptedPrimaryLossProofValid { get; set; }
+    public bool LastExitComparisonUnchanged { get; set; }
+    public bool AllowSavedPrimaryAfterSave { get; set; }
     public bool NativeOpenCompleted { get; set; }
     public bool OriginalActionTerminalCompleted { get; set; }
     public bool NativePaused { get; set; }

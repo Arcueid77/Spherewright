@@ -59,6 +59,8 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         Assert.NotEqual(oldToken, newToken);
         Assert.True(f.Store.TryGetSavedWorldOpenProvenance(newToken, out var opened, out _, out _));
         Assert.True(opened!.SavedWorldOpenOnly);
+        Assert.Null(opened.AcceptedOpenedProgressLossProof);
+        Assert.False(f.Store.TryValidateAcceptedOpenedProgressLossProof(opened, out _));
         Assert.False(f.Store.TryGetActiveTicket(newToken, out _, out _));
         Assert.False(f.Store.TryGetFixedAutosaveProvenance(newToken, out _, out _, out _));
         Assert.False(f.Store.TryGetExpiredPrimaryProvenance(newToken, out _, out _, out _));
@@ -126,12 +128,18 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
         const long protectedFloor = SavedTick + 80;
         const long ownerObservedFloor = SavedTick + 125;
+        using var primarySource = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, f.Store.Admission);
         SetOpenTicket(f, t =>
         {
             t.SavedWorldOpenOnly = true;
             t.MinimumGameTick = SavedTick;
             t.ObservedProgressGameTickFloor = protectedFloor;
             t.QuarantineActionId = Guid.NewGuid().ToString();
+            t.SavedWorldOpenExactLastExit = false;
+            t.SavedWorldOpenSourceFileFingerprint = primarySource.Fingerprint;
+            t.SavedWorldOpenSourceContentFingerprint = primarySource.ContentFingerprint;
+            t.SavedWorldOpenActionTerminalCompleted = true;
+            t.SavedWorldOpenActionTerminalGameTick = SavedTick;
         });
 
         var coordinator = f.NewCoordinator();
@@ -194,13 +202,24 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
         const long protectedFloor = SavedTick + 80;
         const long ownerObservedFloor = SavedTick + 125;
+        WriteNativeIdentityAtTick(f.PrimaryPath, SavedTick);
+        WriteNativeIdentityAtTick(GameSave.SavePath(GameSave.LastExit), ownerObservedFloor);
+        using var openedPrimary = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, f.Store.Admission);
         SetOpenTicket(f, t =>
         {
             t.SavedWorldOpenOnly = true;
             t.MinimumGameTick = SavedTick;
             t.ObservedProgressGameTickFloor = protectedFloor;
             t.QuarantineActionId = Guid.NewGuid().ToString();
+            t.SavedWorldOpenExactLastExit = false;
+            t.SavedWorldOpenSourceFileFingerprint = openedPrimary.Fingerprint;
+            t.SavedWorldOpenSourceContentFingerprint = openedPrimary.ContentFingerprint;
+            t.SavedWorldOpenActionTerminalCompleted = true;
+            t.SavedWorldOpenActionTerminalGameTick = SavedTick;
         });
+        using (var primary = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, f.Store.Admission))
+        using (var lastExit = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), Identity, f.Store.Admission))
+            Assert.True(primary.HasSameNativeWorldIdentity(lastExit));
         var originalToken = f.Store.CurrentResumeToken!;
         Assert.True(f.Store.TryGetSavedWorldOpenProvenance(originalToken, out var original, out _, out _));
         var journal = File.ReadAllBytes(f.JournalPath);
@@ -236,8 +255,162 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         Assert.True(f.Store.TryGetSavedWorldOpenProvenance(openedToken, out var opened, out _, out _));
         Assert.Equal(SavedTick, opened!.MinimumGameTick);
         Assert.Equal(ownerObservedFloor, opened.ObservedProgressGameTickFloor);
+        Assert.NotNull(opened.AcceptedOpenedProgressLossProof);
+        Assert.Equal(false, opened.SavedWorldOpenExactLastExit);
+        Assert.Equal(ownerObservedFloor - SavedTick, opened.AcceptedOpenedProgressLossProof!.DiscardedUnstoredProgressGameTicks);
+        var proofCandidate = Spherewright.Plugin.Transport.PluginJson.Deserialize<OwnedWorldResumeTicket>(
+            Spherewright.Plugin.Transport.PluginJson.Serialize(opened))!;
+        proofCandidate.SavedWorldOpenActionTerminalCompleted = true;
+        proofCandidate.SavedWorldOpenActionTerminalGameTick = SavedTick;
+        Assert.True(f.Store.TryValidateAcceptedOpenedProgressLossProof(proofCandidate, out var candidateRejection), candidateRejection);
+        Assert.True(opened.SavedWorldOpenActionTerminalCompleted, result.Message);
+        Assert.Equal(accepted.Value.ActionId, opened.QuarantineActionId);
+        Assert.True(f.Store.TryValidateAcceptedOpenedProgressLossProof(opened, out var proofRejection), proofRejection);
+        var healthyCheckpoint = Spherewright.Plugin.Transport.PluginJson.Deserialize<OwnedWorldGameplayJournalCheckpoint>(
+            Spherewright.Plugin.Transport.PluginJson.Serialize(opened.GameplayJournalCheckpoint))!;
+        f.Store.ArmFromHealthySavedOwnedSession(Identity, Guid.NewGuid().ToString("D"), 104, SavedTick,
+            healthyCheckpoint);
+        Assert.True(f.Store.TryGetActiveTicket(f.Store.CurrentResumeToken!, out var healthy, out var healthyRejection), healthyRejection);
+        Assert.Equal(opened.AcceptedOpenedProgressLossProof.ConfirmationDigest,
+            healthy!.AcceptedOpenedProgressLossProof?.ConfirmationDigest);
+        Assert.Equal(opened.AcceptedOpenedProgressLossProof.AcceptedProgressFloorGameTick,
+            healthy.AcceptedOpenedProgressLossProof?.AcceptedProgressFloorGameTick);
+        Assert.Equal(opened.AcceptedOpenedProgressLossProof.DiscardedUnstoredProgressGameTicks,
+            healthy.AcceptedOpenedProgressLossProof?.DiscardedUnstoredProgressGameTicks);
         Assert.Equal(journal, File.ReadAllBytes(f.JournalPath));
         Assert.Equal(1, DSPGame.LoadCalls);
+    }
+
+    [Fact]
+    public void MarkerlessSuccessfulPrimaryOpenNeedsFreshExactLossReopenBeforeContinuationMarkerExists()
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
+        WriteNativeIdentityAtTick(f.PrimaryPath, SavedTick);
+        WriteNativeIdentityAtTick(GameSave.SavePath(GameSave.LastExit), SavedTick);
+        Assert.True(f.Store.TryGetSavedWorldOpenProvenance(f.Token, out var original, out _, out _));
+
+        var firstCoordinator = f.NewCoordinator();
+        var firstPlan = firstCoordinator.PrepareOnMainThread(OpenRequest(f));
+        Assert.True(firstPlan.Success, firstPlan.Error?.Message);
+        var firstOpen = firstCoordinator.CommitOnMainThread(f.Confirmed(firstPlan.Value!));
+        Assert.True(firstOpen.Success, firstOpen.Error?.Message);
+        CompleteOpenSubstitute(f, firstOpen.Value!.ActionId, original!.GameplayJournalCheckpoint!);
+        Assert.True(firstCoordinator.TryGetActionResultOnMainThread(firstOpen.Value.ActionId, out var firstTerminal));
+        Assert.True(firstTerminal!.Terminal && firstTerminal.Succeeded);
+        var markerlessToken = f.Store.CurrentResumeToken!;
+        Assert.True(f.Store.TryGetSavedWorldOpenProvenance(markerlessToken, out var markerless, out _, out _));
+        Assert.Null(markerless!.AcceptedOpenedProgressLossProof);
+        Assert.True(markerless.SavedWorldOpenActionTerminalCompleted);
+
+        var discloseLoss = OpenRequest(f);
+        discloseLoss.AcceptUnstoredProgressLoss = true;
+        discloseLoss.MinimumRecoveryGameTick = SavedTick + 40;
+        discloseLoss.ExpectedRecoveryGameTick = SavedTick;
+        var reopenCoordinator = f.NewCoordinator();
+        var reopenPlan = reopenCoordinator.PrepareOnMainThread(discloseLoss);
+        Assert.True(reopenPlan.Success, reopenPlan.Error?.Message);
+        Assert.Equal(40, reopenPlan.Value!.DiscardedUnstoredProgressGameTicks);
+        var secondOpen = reopenCoordinator.CommitOnMainThread(f.Confirmed(reopenPlan.Value));
+        Assert.True(secondOpen.Success, secondOpen.Error?.Message);
+        CompleteOpenSubstitute(f, secondOpen.Value!.ActionId, markerless.GameplayJournalCheckpoint!, markerless,
+            SavedTick + 40);
+        Assert.True(reopenCoordinator.TryGetActionResultOnMainThread(secondOpen.Value.ActionId, out var secondTerminal));
+        Assert.True(secondTerminal!.Terminal && secondTerminal.Succeeded);
+
+        var freshToken = f.Store.CurrentResumeToken!;
+        Assert.True(f.Store.TryGetSavedWorldOpenProvenance(freshToken, out var opened, out _, out _));
+        Assert.NotNull(opened!.AcceptedOpenedProgressLossProof);
+        Assert.True(opened.SavedWorldOpenActionTerminalCompleted, secondTerminal.Message);
+        Assert.True(f.Store.TryValidateAcceptedOpenedProgressLossProof(opened, out var proofRejection), proofRejection);
+        Assert.Equal(SavedTick + 40, opened.ObservedProgressGameTickFloor);
+        Assert.Equal(40, opened.AcceptedOpenedProgressLossProof!.DiscardedUnstoredProgressGameTicks);
+        Assert.Equal(2, DSPGame.LoadCalls);
+    }
+
+    [Theory]
+    [InlineData("missing_terminal")]
+    [InlineData("failed_terminal")]
+    [InlineData("wrong_terminal_tick")]
+    [InlineData("changed_source")]
+    public void ExplicitLossReopenOfSavedPrimaryRequiresItsPriorSuccessfulTerminalAndExactSource(string fault)
+    {
+        using var f = new Fixture(OwnedWorldResumeModes.OpenSavedPrimary);
+        using var primarySource = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, f.Store.Admission);
+        SetOpenTicket(f, t =>
+        {
+            t.SavedWorldOpenOnly = true;
+            t.SavedWorldOpenExactLastExit = false;
+            t.MinimumGameTick = SavedTick;
+            t.ObservedProgressGameTickFloor = SavedTick + 40;
+            t.QuarantineActionId = Guid.NewGuid().ToString();
+            t.SavedWorldOpenSourceFileFingerprint = fault == "changed_source"
+                ? "sha256:" + new string('b', 64) : primarySource.Fingerprint;
+            t.SavedWorldOpenSourceContentFingerprint = primarySource.ContentFingerprint;
+            t.SavedWorldOpenActionTerminalCompleted = fault is not ("missing_terminal" or "failed_terminal");
+            t.SavedWorldOpenActionTerminalGameTick = fault == "wrong_terminal_tick" ? SavedTick - 1 : SavedTick;
+        });
+        var request = OpenRequest(f);
+        request.AcceptUnstoredProgressLoss = true;
+        request.MinimumRecoveryGameTick = SavedTick + 40;
+        request.ExpectedRecoveryGameTick = SavedTick;
+
+        var prepared = f.NewCoordinator().PrepareOnMainThread(request);
+
+        Assert.False(prepared.Success);
+        Assert.Equal(0, DSPGame.LoadCalls);
+        Assert.True(f.HasTicketReplicas());
+    }
+
+    [Fact]
+    public void OpenedHomeSaveBindingSeparatesPrimaryWriteTargetFromLastExitComparison()
+    {
+        static string Hash(string value) => CanonicalStateHash.Combine("opened-home-binding-fixture-v1", value);
+        var actionId = Guid.NewGuid().ToString("D");
+        var sessionId = Guid.NewGuid().ToString("D");
+        var evidenceHash = Hash("evidence");
+        var exactPrimaryHash = Hash("exact-existing-primary");
+        var acceptedPrimaryHash = Hash("accepted-opened-primary");
+        var lastExitHash = Hash("unchanged-last-exit");
+        var acceptedProofHash = Hash("accepted-loss-proof");
+
+        // The LastExit-open route binds the old owned primary write target.
+        var exactLastExit = OpenedHomeSaveContinuationBinding.Create(
+            actionId, sessionId, 104, sourceGameTick: 156_200_000,
+            expectedExistingPrimaryGameTick: 156_160_775, expectedExistingPrimaryFileFingerprint: exactPrimaryHash,
+            unchangedLastExitGameTick: null, unchangedLastExitFileFingerprint: string.Empty,
+            acceptedPrimaryLossProofFingerprint: string.Empty, evidenceFingerprint: evidenceHash);
+        Assert.True(exactLastExit.IsStructurallyValid);
+        Assert.True(exactLastExit.MatchesExpectedExistingPrimary(156_160_775, exactPrimaryHash));
+        Assert.False(exactLastExit.MatchesExpectedExistingPrimary(156_160_776, exactPrimaryHash));
+        Assert.False(exactLastExit.MatchesExpectedExistingPrimary(156_160_775, Hash("changed-primary")));
+        Assert.False(exactLastExit.MatchesUnchangedLastExit(156_160_775, exactPrimaryHash));
+
+        // The accepted-primary route binds that primary for the write gate and
+        // separately binds the older LastExit for the post-Save unchanged check.
+        var acceptedPrimary = OpenedHomeSaveContinuationBinding.Create(
+            actionId, sessionId, 104, sourceGameTick: 156_160_775,
+            expectedExistingPrimaryGameTick: 156_160_775, expectedExistingPrimaryFileFingerprint: acceptedPrimaryHash,
+            unchangedLastExitGameTick: 154_699_034, unchangedLastExitFileFingerprint: lastExitHash,
+            acceptedPrimaryLossProofFingerprint: acceptedProofHash, evidenceFingerprint: evidenceHash);
+        Assert.True(acceptedPrimary.IsStructurallyValid);
+        Assert.True(acceptedPrimary.MatchesExpectedExistingPrimary(156_160_775, acceptedPrimaryHash));
+        Assert.True(acceptedPrimary.MatchesUnchangedLastExit(154_699_034, lastExitHash));
+        Assert.False(acceptedPrimary.MatchesExpectedExistingPrimary(154_699_034, lastExitHash));
+        Assert.False(acceptedPrimary.MatchesUnchangedLastExit(156_160_775, acceptedPrimaryHash));
+        Assert.False(acceptedPrimary.MatchesUnchangedLastExit(154_699_035, lastExitHash));
+        Assert.False(acceptedPrimary.MatchesUnchangedLastExit(154_699_034, Hash("changed-last-exit")));
+
+        var changedPrimaryBinding = OpenedHomeSaveContinuationBinding.Create(
+            actionId, sessionId, 104, 156_160_775, 156_160_775, Hash("changed-primary"),
+            154_699_034, lastExitHash, acceptedProofHash, evidenceHash);
+        var changedLastExitBinding = OpenedHomeSaveContinuationBinding.Create(
+            actionId, sessionId, 104, 156_160_775, 156_160_775, acceptedPrimaryHash,
+            154_699_034, Hash("changed-last-exit"), acceptedProofHash, evidenceHash);
+        Assert.NotEqual(acceptedPrimary.Fingerprint, changedPrimaryBinding.Fingerprint);
+        Assert.NotEqual(acceptedPrimary.Fingerprint, changedLastExitBinding.Fingerprint);
+        Assert.Throws<InvalidOperationException>(() => OpenedHomeSaveContinuationBinding.Create(
+            actionId, sessionId, 104, 156_160_775, 156_160_775, acceptedPrimaryHash,
+            null, string.Empty, acceptedProofHash, evidenceHash));
     }
 
     [Theory]
@@ -338,6 +511,26 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
     private static PrepareOwnedWorldResumeRequest OpenRequest(Fixture f) => new()
     { ResumeToken = f.Store.CurrentResumeToken ?? f.Token, RecoveryMode = OwnedWorldResumeModes.OpenSavedPrimary };
 
+    private static void WriteNativeIdentityAtTick(string path, long gameTick)
+    {
+        using var stream = OwnedSavePrefixReaderTests.Fixture(identity: Identity, versionPatch: 35,
+            versionBuild: 29088, patch: 23, gameDescVersion: 10);
+        var prefix = OwnedSavePrefixReader.Read(stream, Identity);
+        stream.SetLength(prefix.PrefixEnd);
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            stream.Position = prefix.PrefixEnd;
+            writer.Write(638000000000000000L);
+            writer.Write(0); writer.Write(10); writer.Write(35); writer.Write(29088);
+            writer.Write(20200403); writer.Write(73); writer.Write(64); writer.Write(0); writer.Write(1);
+            stream.Position = 36;
+            writer.Write(gameTick);
+            stream.Position = 6;
+            writer.Write(stream.Length);
+        }
+        File.WriteAllBytes(path, stream.ToArray());
+    }
+
     private static void SetOpenTicket(Fixture f, Action<OwnedWorldResumeTicket> change)
     {
         var ticket = Spherewright.Plugin.Transport.PluginJson.Deserialize<OwnedWorldResumeTicket>(File.ReadAllText(f.TicketReplicaPath(false)))!;
@@ -365,11 +558,28 @@ public sealed partial class OwnedWorldAutosaveCoordinatorIntegrationTests
         Assert.Equal(1, loader.PauseCalls);
         Assert.False(guard.Completed);
         f.Sessions.Dispose(); // Source/Journal leases released after continuity confirmation.
+        var acceptedLossProof = f.Sessions.SavedOpenAcceptedProgressLossProof;
+        var openedSessionId = Guid.NewGuid().ToString("D");
+        using var openedPrimary = OwnedSaveRecoveryLease.Open(f.PrimaryPath, Identity, f.Store.Admission);
+        using var lastExit = File.Exists(GameSave.SavePath(GameSave.LastExit))
+            ? OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), Identity, f.Store.Admission) : null;
+        var armFailure = string.Empty;
         Assert.True(guard.ConfirmJournal(world, SavedTick, true, () =>
-            f.Store.ArmFromOpenedSavedWorld(Identity, "synthetic-opened-session", 104, SavedTick, actionId, checkpoint,
-                previousTicket, preparedKnownProgressGameTick)));
+        {
+            try
+            {
+                f.Store.ArmFromOpenedSavedWorld(Identity, openedSessionId, 104, SavedTick, actionId, checkpoint,
+                    previousTicket, preparedKnownProgressGameTick,
+                    sourceFileFingerprint: acceptedLossProof?.OpenedSourceFileFingerprint ?? openedPrimary.Fingerprint,
+                    sourceContentFingerprint: acceptedLossProof?.OpenedSourceContentFingerprint ?? openedPrimary.ContentFingerprint,
+                    comparisonGameTick: acceptedLossProof?.LastExitGameTick ?? lastExit?.Prefix.GameTick,
+                    comparisonFileFingerprint: acceptedLossProof?.LastExitFileFingerprint ?? lastExit?.Fingerprint ?? string.Empty,
+                    acceptedProgressLossProof: acceptedLossProof);
+            }
+            catch (Exception exception) { armFailure = exception.Message; throw; }
+        }), armFailure + "; " + guard.FirstFailure?.Code);
         f.Sessions.Snapshot.OwnedBySpherewright = true;
-        f.Sessions.Snapshot.SessionId = "synthetic-opened-session";
+        f.Sessions.Snapshot.SessionId = openedSessionId;
         f.Sessions.Snapshot.LocalPlanetId = 104;
         f.Sessions.Snapshot.GameTick = SavedTick;
     }

@@ -17,6 +17,83 @@ public sealed class OpenedHomeSaveContinuationPolicyTests
         Assert.Null(OpenedHomeSaveContinuationPolicy.Validate(evidence));
     }
 
+    [Fact]
+    public void ExactCompletedPausedPrimaryWithDurableAcceptedLossAndUnchangedLastExitCanPrepareOneHomeSave()
+    {
+        var evidence = ValidEvidence();
+        evidence.ExactLastExit = false;
+        evidence.ExactSavedPrimary = true;
+        evidence.AcceptedPrimaryLossProofValid = true;
+        evidence.LastExitComparisonUnchanged = true;
+        evidence.ProgressFloorCovered = false;
+
+        Assert.Null(OpenedHomeSaveContinuationPolicy.Validate(evidence));
+    }
+
+    [Theory]
+    [InlineData("missing_accepted_loss_proof")]
+    [InlineData("changed_last_exit")]
+    [InlineData("not_primary")]
+    public void AcceptedPrimaryContinuationRequiresItsExactProofAndUnchangedLastExit(string fault)
+    {
+        var evidence = ValidEvidence();
+        evidence.ExactLastExit = false;
+        evidence.ExactSavedPrimary = true;
+        evidence.AcceptedPrimaryLossProofValid = true;
+        evidence.LastExitComparisonUnchanged = true;
+        evidence.ProgressFloorCovered = false;
+        switch (fault)
+        {
+            case "missing_accepted_loss_proof": evidence.AcceptedPrimaryLossProofValid = false; break;
+            case "changed_last_exit": evidence.LastExitComparisonUnchanged = false; break;
+            case "not_primary": evidence.ExactSavedPrimary = false; break;
+        }
+
+        Assert.Equal("opened_home_continuation_requires_completed_exact_last_exit_or_accepted_primary",
+            OpenedHomeSaveContinuationPolicy.Validate(evidence));
+    }
+
+    [Fact]
+    public void OnlyConfirmedPostSavePrimaryReadbackMayChangeOpenedPrimaryFileFingerprint()
+    {
+        var evidence = ValidEvidence();
+        evidence.ExactLastExit = false;
+        evidence.ExactSavedPrimary = true;
+        evidence.AcceptedPrimaryLossProofValid = true;
+        evidence.LastExitComparisonUnchanged = true;
+        evidence.ProgressFloorCovered = false;
+        evidence.CurrentSourceFileFingerprint = Fingerprint('b');
+        evidence.CurrentSourceContentFingerprint = Fingerprint('b');
+
+        Assert.Equal("opened_home_continuation_opened_primary_full_file_changed",
+            OpenedHomeSaveContinuationPolicy.Validate(evidence));
+        evidence.AllowSavedPrimaryAfterSave = true;
+        Assert.Null(OpenedHomeSaveContinuationPolicy.Validate(evidence));
+        evidence.LastExitComparisonUnchanged = false;
+        Assert.Equal("opened_home_continuation_requires_completed_exact_last_exit_or_accepted_primary",
+            OpenedHomeSaveContinuationPolicy.Validate(evidence));
+    }
+
+    [Theory]
+    [InlineData("active_or_unknown_voyage")]
+    [InlineData("checkpoint_or_native_work_unknown")]
+    public void AcceptedPrimaryStillRequiresNoVoyageBudgetOrPendingCheckpointWork(string fault)
+    {
+        var evidence = ValidEvidence();
+        evidence.ExactLastExit = false;
+        evidence.ExactSavedPrimary = true;
+        evidence.AcceptedPrimaryLossProofValid = true;
+        evidence.LastExitComparisonUnchanged = true;
+        evidence.ProgressFloorCovered = false;
+        if (fault == "active_or_unknown_voyage") evidence.NoActiveVoyagerBudget = false;
+        else evidence.NoPendingNativeWork = false;
+
+        var expected = fault == "active_or_unknown_voyage"
+            ? "opened_home_continuation_active_or_unknown_voyager_budget"
+            : "opened_home_continuation_native_work_pending";
+        Assert.Equal(expected, OpenedHomeSaveContinuationPolicy.Validate(evidence));
+    }
+
     [Theory]
     [InlineData("not_exact_last_exit")]
     [InlineData("native_open_incomplete")]
@@ -33,7 +110,7 @@ public sealed class OpenedHomeSaveContinuationPolicyTests
             case "unknown_original_action": evidence.OriginalActionTerminalCompleted = false; break;
         }
 
-        Assert.Equal("opened_home_continuation_requires_completed_exact_last_exit",
+        Assert.Equal("opened_home_continuation_requires_completed_exact_last_exit_or_accepted_primary",
             OpenedHomeSaveContinuationPolicy.Validate(evidence));
     }
 
