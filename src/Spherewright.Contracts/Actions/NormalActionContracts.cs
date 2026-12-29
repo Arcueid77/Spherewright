@@ -350,6 +350,10 @@ public sealed class PrepareSaveRequest
 
     public bool PreserveQuarantinedProgress { get; set; }
 
+    // One-shot, explicitly confirmed handoff from a completed exact open_saved_last_exit
+    // at its unchanged Home boundary. This never authorizes any other write.
+    public bool ContinueAfterOpenedHome { get; set; }
+
     public int StateHashVersion { get; set; } = 1;
 }
 
@@ -432,6 +436,10 @@ public sealed class CommitNormalActionRequest
     public string PlanToken { get; set; } = string.Empty;
 
     public string IdempotencyKey { get; set; } = string.Empty;
+
+    public bool UserConfirmedInConversation { get; set; }
+
+    public string ConfirmationDigest { get; set; } = string.Empty;
 }
 
 public sealed class PreparedNormalAction
@@ -499,6 +507,10 @@ public sealed class PreparedNormalAction
 
     public BlueprintBuildProgress? BlueprintBuild { get; set; }
     public bool Prepared { get; set; }
+
+    public bool UserConfirmationRequired { get; set; }
+
+    public string ConfirmationDigest { get; set; } = string.Empty;
 
     public string ActionKind { get; set; } = string.Empty;
 

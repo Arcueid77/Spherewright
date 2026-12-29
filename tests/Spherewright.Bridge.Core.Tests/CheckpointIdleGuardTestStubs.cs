@@ -175,6 +175,8 @@ internal sealed partial class NormalGameActionCoordinator
         internal NativeIdleTestBlueprint? BlueprintState = null;
         internal string CompletedHomeSaveOpenActionId { get; set; } = string.Empty;
         internal string CompletedHomeSaveProofFingerprint { get; set; } = string.Empty;
+        internal string OpenedHomeSaveOpenActionId { get; set; } = string.Empty;
+        internal string OpenedHomeSaveConfirmationDigest { get; set; } = string.Empty;
     }
     internal sealed class NativeIdleTestBlueprint { internal NativeIdleTestConstruction? StructuredConstruction = null; }
     internal sealed class NativeIdleTestConstruction { internal string? JourneyId = null; }

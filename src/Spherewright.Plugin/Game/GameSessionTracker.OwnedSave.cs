@@ -5,9 +5,23 @@ namespace Spherewright.Plugin.Game;
 
 internal sealed partial class GameSessionTracker
 {
-    public bool TrySaveOwnedWorldNowOnMainThread(out string? error, PausedOwnedSaveBinding? preservation = null)
+    public bool TrySaveOwnedWorldNowOnMainThread(out string? error, PausedOwnedSaveBinding? preservation = null,
+        long? openedHomeExpectedPrimaryGameTick = null, string openedHomeExpectedPrimaryFileFingerprint = "")
     {
         error = null;
+        if (openedHomeExpectedPrimaryGameTick.HasValue != !string.IsNullOrEmpty(openedHomeExpectedPrimaryFileFingerprint)
+            || openedHomeExpectedPrimaryGameTick is < 0
+            || !string.IsNullOrEmpty(openedHomeExpectedPrimaryFileFingerprint)
+                && !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(openedHomeExpectedPrimaryFileFingerprint))
+        {
+            error = "opened_home_existing_primary_binding_invalid";
+            return false;
+        }
+        if (preservation is not null && openedHomeExpectedPrimaryGameTick.HasValue)
+        {
+            error = "opened_home_continuation_and_quarantine_preservation_are_mutually_exclusive";
+            return false;
+        }
         if (!_writesConfigured && _flightCheckpoints.Admission.IsTrial)
         {
             error = "Trial approval does not enable Safety.AllowWrites.";
@@ -48,22 +62,30 @@ internal sealed partial class GameSessionTracker
         }
         try
         {
-            if (preservation is not null)
+            if (preservation is not null || openedHomeExpectedPrimaryGameTick.HasValue)
             {
-                // A missing in-memory watermark must not hide a newer primary.
-                // A new owned world may legitimately have no primary yet.
+                // Bind continuation to the exact primary observed alongside the
+                // loaded LastExit so an external or concurrent newer save cannot
+                // be silently overwritten in this Native write step.
                 failedPredicate = "existing_primary_not_newer";
                 var path = GameSave.SavePath(_ownedSaveName);
                 if (File.Exists(path))
                 {
                     using var existing = OwnedSaveRecoveryLease.Open(path, _ownedSaveName!, _flightCheckpoints.Admission,
                         allowTrialMigrationSource: migrationBinding is not null && !migrationBinding.PrimaryReplaced);
-                    if (existing.Prefix.GameTick > preservation.GameTick)
+                    if (preservation is not null && existing.Prefix.GameTick > preservation.GameTick)
                     {
                         saveEvidence?.Require(failedPredicate, false);
                         throw new InvalidDataException("The existing owned primary is newer than the paused world.");
                     }
+                    if (openedHomeExpectedPrimaryGameTick.HasValue
+                        && (!existing.Prefix.MatchesExpectedIdentity
+                            || existing.Prefix.GameTick != openedHomeExpectedPrimaryGameTick.Value
+                            || existing.Fingerprint != openedHomeExpectedPrimaryFileFingerprint))
+                        throw new InvalidDataException("The existing owned primary changed after opened-Home prepare.");
                 }
+                else if (openedHomeExpectedPrimaryGameTick.HasValue)
+                    throw new InvalidDataException("The exact primary paired with the opened LastExit disappeared before Save.");
                 saveEvidence?.Require(failedPredicate, true);
             }
             failedPredicate = "native_save_returned_true";

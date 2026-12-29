@@ -1064,6 +1064,45 @@ internal sealed partial class NormalGameActionCoordinator
 
     private void CloseVoyagerAfterNormalSave(ActionRecord action, SessionState session)
     {
+        if (action.Plan.OpenedHomeSaveContinuation is { } openedHomeContinuation)
+        {
+            try
+            {
+                if (!session.OwnedBySpherewright || session.SessionId != action.SessionId
+                    || session.SaveName != action.Plan.SaveOwnedName
+                    || session.LocalPlanetId != openedHomeContinuation.HomePlanetId
+                    || !session.LastOwnedSaveGameTick.HasValue)
+                {
+                    action.Plan.OpenedHomeSaveContinuationStatus = "native_save_succeeded_handoff_not_closed_owned_session_changed";
+                    return;
+                }
+                using var openedHomeSave = OwnedSaveRecoveryLease.Open(GameSave.SavePath(action.Plan.SaveOwnedName),
+                    action.Plan.SaveOwnedName, _flightCheckpoints.Admission);
+                if (!openedHomeSave.Prefix.MatchesExpectedIdentity || !openedHomeSave.Prefix.Peaceful
+                    || openedHomeSave.Prefix.GameVersion != session.GameVersion
+                    || openedHomeSave.Prefix.GameTick != session.LastOwnedSaveGameTick.Value)
+                {
+                    action.Plan.OpenedHomeSaveContinuationStatus = "native_save_succeeded_handoff_not_closed_full_file_readback_changed";
+                    return;
+                }
+                if (!_sessions.CompleteOpenedHomeSaveContinuationAfterSave(action.ActionId, action.SessionId,
+                    openedHomeContinuation.HomePlanetId, session.LastOwnedSaveGameTick.Value,
+                    openedHomeSave.Fingerprint, openedHomeContinuation,
+                    out var openedHomeRejection, out var nativeResumeStatus))
+                {
+                    action.Plan.OpenedHomeSaveContinuationStatus = "native_save_succeeded_handoff_not_closed_" + openedHomeRejection;
+                    return;
+                }
+                action.Plan.OpenedHomeSaveContinuationStatus = nativeResumeStatus;
+            }
+            catch (Exception exception)
+            {
+                action.Plan.OpenedHomeSaveContinuationStatus = "native_save_succeeded_handoff_not_closed_exception_"
+                    + exception.GetType().Name;
+            }
+            return;
+        }
+
         var journey = _flightCheckpoints.VoyagerJourney;
         if (journey?.Phase == "completed" && !string.IsNullOrWhiteSpace(action.Plan.CompletedHomeSaveProofFingerprint))
         {

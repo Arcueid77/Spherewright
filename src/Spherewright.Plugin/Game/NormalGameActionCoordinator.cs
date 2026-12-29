@@ -1815,6 +1815,8 @@ internal sealed partial class NormalGameActionCoordinator
             ExpectedStateHash = payload.ExpectedStateHash,
             StateHashVersion = StateHashVersion,
             CommitAllowedNow = actionBlockers.Count == 0,
+            UserConfirmationRequired = payload.OpenedHomeSaveContinuation is not null,
+            ConfirmationDigest = payload.OpenedHomeSaveConfirmationDigest,
             EstimatedDistance = payload.EstimatedDistance,
             EstimatedGameTicks = estimatedTicks,
             CommitBlockers = actionBlockers.Select(CloneBlocker).ToList(),

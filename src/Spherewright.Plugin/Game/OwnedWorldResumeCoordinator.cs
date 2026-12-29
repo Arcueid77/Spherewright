@@ -666,6 +666,10 @@ internal sealed partial class OwnedWorldResumeCoordinator
                 result.State = NormalActionStates.Completed; result.Terminal = true; result.Succeeded = true;
                 result.SessionId = _sessions.SavedWorldOpenSessionId; result.PlanetId = session.LocalPlanetId;
                 result.Message = "The exact saved owned world opened paused. Previous automation remains stopped; no automatic Save or task continuation was performed.";
+                if (result.SessionId is { Length: > 0 } openedSessionId
+                    && !_tickets.TryMarkSavedWorldOpenActionTerminalCompleted(action.ActionId, openedSessionId,
+                        session.GameTick ?? -1, out _))
+                    result.Message += " Persistent terminal provenance for a later Home Save continuation was not recorded; that continuation will remain unavailable.";
             }
             else if (!string.IsNullOrEmpty(_sessions.ResumeAdoptionError))
             {

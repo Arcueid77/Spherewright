@@ -146,6 +146,21 @@ public sealed class FlightCheckpointStoreIntegrationTests : IDisposable
         Assert.False(_store.TryValidateCheckpointFile(_ticket, out _));
     }
 
+    [Fact]
+    public void SuccessfulFlightRemainsUnresolvedUntilCoveringPrimarySaveRetiresCheckpoint()
+    {
+        Assert.True(_store.TryMarkFlightSucceeded(_ticket.CheckpointId, "original-flight", 125, out _));
+        Assert.True(_store.HasUnresolvedCheckpoint);
+
+        Assert.False(_store.TryRetireAfterPrimarySave(_ticket.OwnedSaveName, 124, out var retired, out _));
+        Assert.False(retired);
+        Assert.True(_store.HasUnresolvedCheckpoint);
+
+        Assert.True(_store.TryRetireAfterPrimarySave(_ticket.OwnedSaveName, 125, out retired, out _));
+        Assert.True(retired);
+        Assert.False(_store.HasUnresolvedCheckpoint);
+    }
+
     private static void WriteHeader(string name, long tick)
     {
         using var fixture = OwnedSavePrefixReaderTests.Fixture(identity: "synthetic-owned-primary", patch: 23,

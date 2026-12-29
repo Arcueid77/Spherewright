@@ -19,6 +19,7 @@ internal sealed partial class FlightCheckpointStore
     private readonly string _gameVersion;
     private readonly ManualLogSource _logger;
     private FlightCheckpointTicket? _currentTicket;
+    public string? CheckpointStoreLoadError { get; private set; }
 
     public FlightCheckpointStore(
         string bridgeInstanceId,
@@ -60,6 +61,14 @@ internal sealed partial class FlightCheckpointStore
         : null;
 
     public bool HasCurrentTicket => CurrentTicket is not null;
+
+    // Only a covering primary Save retires the checkpoint boundary. A successful
+    // flight has no reload authority, but remains unresolved until that Save is
+    // persisted; expiration does not clear either state.
+    public bool HasUnresolvedCheckpoint => IsStructurallyValid(_currentTicket)
+        && _currentTicket is not null
+        && !string.Equals(EffectiveLifecycle(_currentTicket), FlightCheckpointLifecycleStates.Retired,
+            StringComparison.Ordinal);
 
     public bool HasUnreconciledReload => _currentTicket?.ReloadPending == true;
 
@@ -483,6 +492,7 @@ internal sealed partial class FlightCheckpointStore
 
     private FlightCheckpointTicket? ReadFromDisk()
     {
+        CheckpointStoreLoadError = null;
         try
         {
             string json;
@@ -495,6 +505,7 @@ internal sealed partial class FlightCheckpointStore
             var ticket = PluginJson.Deserialize<FlightCheckpointTicket>(json);
             if (!IsStructurallyValid(ticket))
             {
+                CheckpointStoreLoadError = "invalid_flight_checkpoint_record";
                 _logger.LogWarning("Spherewright ignored an invalid reusable flight-checkpoint ticket");
                 return null;
             }
@@ -516,6 +527,7 @@ internal sealed partial class FlightCheckpointStore
             || exception is Newtonsoft.Json.JsonException
             || exception is ArgumentException)
         {
+            CheckpointStoreLoadError = "flight_checkpoint_read_failed:" + exception.GetType().Name;
             _logger.LogWarning($"Spherewright ignored an unreadable flight-checkpoint ticket ({exception.GetType().Name})");
             return null;
         }

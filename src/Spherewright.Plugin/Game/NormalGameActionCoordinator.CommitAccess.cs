@@ -23,6 +23,13 @@ internal sealed partial class NormalGameActionCoordinator
                 "Inspect the current session and prepare a fresh action.");
         }
 
+        if (!string.IsNullOrWhiteSpace(plan.OpenedHomeSaveOpenActionId)
+            && (!request.UserConfirmedInConversation
+                || !string.Equals(request.ConfirmationDigest, plan.OpenedHomeSaveConfirmationDigest, StringComparison.Ordinal)))
+            return BridgeError.Create(BridgeErrorCodes.InvalidRequest,
+                "The one-shot opened-Home Save requires explicit confirmation of this exact fresh digest.",
+                false, "Confirm the returned digest and reuse this plan only once.");
+
         var pausedSpaceInventory=plan.ActionKind==NormalActionKinds.SupplyMechaWarpers && plan.MechaWarperUiTopUp
             && plan.PlanetId==0 && plan.PausedSpaceInventoryPermit?.Matches(session)==true;
         var pausedSpaceReturn=plan.ActionKind==NormalActionKinds.InterplanetaryFlight
@@ -60,10 +67,11 @@ internal sealed partial class NormalGameActionCoordinator
     private static IReadOnlyList<WriteBlocker> CompletedHomeSaveCommitBlockers(SessionState session,
         NormalActionPlanPayload plan, IReadOnlyList<WriteBlocker> blockers)
     {
+        var openActionId = !string.IsNullOrWhiteSpace(plan.CompletedHomeSaveProofFingerprint)
+            ? plan.CompletedHomeSaveOpenActionId : plan.OpenedHomeSaveOpenActionId;
         if (!NormalActionKinds.IsSaveLifecycle(plan.ActionKind)
-            || string.IsNullOrWhiteSpace(plan.CompletedHomeSaveOpenActionId)
-            || string.IsNullOrWhiteSpace(plan.CompletedHomeSaveProofFingerprint)
-            || session.WriteQuarantineActionId != plan.CompletedHomeSaveOpenActionId)
+            || string.IsNullOrWhiteSpace(openActionId)
+            || session.WriteQuarantineActionId != openActionId)
             return blockers;
 
         var exactCode = BridgeErrorCodes.WriteSubsystemQuarantined;
@@ -81,4 +89,5 @@ internal sealed partial class NormalGameActionCoordinator
         }
         return filtered;
     }
+
 }

@@ -26,6 +26,26 @@ namespace Spherewright.Plugin.Game
             => ValidateCommitCommon(session, new NormalActionPlanPayload { ActionKind = NormalActionKinds.Save,
                 SessionId = session.SessionId!, PlanetId = session.LocalPlanetId!.Value, SavePreservation = binding },
                 new CommitNormalActionRequest { SessionId = session.SessionId!, PlanetId = session.LocalPlanetId!.Value });
+
+        internal static BridgeError? OpenedHomeSaveAccessForTest(SessionState session, string openActionId,
+            string expectedDigest, bool confirmed, string suppliedDigest)
+        {
+            var plan = new NormalActionPlanPayload
+            {
+                ActionKind = NormalActionKinds.Save,
+                SessionId = session.SessionId!,
+                PlanetId = session.LocalPlanetId!.Value,
+                OpenedHomeSaveOpenActionId = openActionId,
+                OpenedHomeSaveConfirmationDigest = expectedDigest,
+            };
+            return ValidateCommitCommon(session, plan, new CommitNormalActionRequest
+            {
+                SessionId = session.SessionId!,
+                PlanetId = session.LocalPlanetId!.Value,
+                UserConfirmedInConversation = confirmed,
+                ConfirmationDigest = suppliedDigest,
+            });
+        }
         internal sealed partial class NormalActionPlanPayload
         {
             internal string ActionKind = "";

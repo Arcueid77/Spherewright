@@ -116,6 +116,233 @@ internal sealed partial class GameSessionTracker
         return true;
     }
 
+    internal bool TryCaptureOpenedHomeSaveContinuationScope(string sessionId, int requestedPlanetId,
+        out OpenedHomeSaveContinuationBinding? binding, out string rejection,
+        bool allowSavedPrimaryAfterSave = false)
+    {
+        binding = null;
+        rejection = "opened_home_continuation_native_boundary_unproved";
+        var token = _resumeTickets.CurrentResumeToken;
+        if (token is null || !_resumeTickets.TryGetSavedWorldOpenProvenance(token, out var ticket, out _, out rejection)
+            || ticket is null)
+            return false;
+
+        try
+        {
+            var nativeHomePlanetId = GameMain.galaxy?.birthPlanetId ?? 0;
+            var journey = _flightCheckpoints.VoyagerJourney;
+            var completedJourneyWithoutBudget = journey is null
+                || journey.Phase == "completed" && journey.ReturnOnlyTask is null && !journey.ReturnOnlyScopeActive
+                    && journey.HomePlanetId == nativeHomePlanetId && journey.OwnedSaveName == ticket.OwnedSaveName
+                    && journey.CompletedSaveGameTick is { } completedSaveTick
+                    && completedSaveTick <= ticket.MinimumGameTick
+                    && Guid.TryParse(journey.CompletedSaveActionId, out _)
+                    && OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(journey.CompletedSaveFingerprint);
+            var sourceFileFingerprint = string.Empty;
+            var sourceContentFingerprint = string.Empty;
+            var sourceTick = ticket.MinimumGameTick;
+            var ownedSource = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit),
+                ticket.OwnedSaveName, _flightCheckpoints.Admission);
+            using (ownedSource)
+            {
+                using var comparisonPrimary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(ticket.OwnedSaveName),
+                    ticket.OwnedSaveName, _flightCheckpoints.Admission);
+                sourceFileFingerprint = ownedSource.Fingerprint;
+                sourceContentFingerprint = ownedSource.ContentFingerprint;
+                sourceTick = ownedSource.Prefix.GameTick;
+                var journal = CaptureGameplayJournalCheckpointOnMainThread();
+                var snapshot = CaptureOnMainThread();
+                var evidence = new OpenedHomeSaveContinuationEvidence
+                {
+                    OpenActionId = ticket.QuarantineActionId,
+                    QuarantineActionId = _writeQuarantineActionId ?? string.Empty,
+                    SessionId = sessionId,
+                    TicketSessionId = ticket.SourceSessionId,
+                    ExactLastExit = ticket.SavedWorldOpenExactLastExit == true,
+                    NativeOpenCompleted = _savedWorldOpen is { Completed: true } open
+                        && open.ActionId == ticket.QuarantineActionId && open.MatchesCompletedWorld(GameMain.data)
+                        && _savedOpenAnyNativeLocation,
+                    OriginalActionTerminalCompleted = ticket.SavedWorldOpenActionTerminalCompleted == true
+                        && ticket.SavedWorldOpenActionTerminalGameTick == ticket.MinimumGameTick,
+                    NativePaused = GameMain.isRunning && GameMain.isPaused,
+                    SourceGameTick = ticket.MinimumGameTick,
+                    CurrentGameTick = GameMain.gameTick,
+                    ProgressFloorCovered = ticket.ObservedProgressGameTickFloor.HasValue
+                        && ticket.ObservedProgressGameTickFloor.Value <= ticket.MinimumGameTick,
+                    HomePlanetId = nativeHomePlanetId,
+                    NativeHomePlanetId = nativeHomePlanetId,
+                    RequestedPlanetId = requestedPlanetId,
+                    LocalPlanetId = GameMain.localPlanet?.id ?? 0,
+                    PlayerPlanetId = GameMain.mainPlayer?.planetId ?? 0,
+                    OwnedIdentityMatches = IsCurrentSessionOwned && _sessionId == sessionId
+                        && snapshot.SessionId == sessionId && snapshot.SaveName == ticket.OwnedSaveName
+                        && _ownedSaveName == ticket.OwnedSaveName && GameMain.data?.gameName == ticket.OwnedSaveName
+                        && ticket.SourceProcessId == System.Diagnostics.Process.GetCurrentProcess().Id
+                        && ticket.ExpectedPlanetId == nativeHomePlanetId
+                        && ticket.GameVersion == _gameVersion && ownedSource.Prefix.MatchesExpectedIdentity
+                        && comparisonPrimary.Prefix.MatchesExpectedIdentity
+                        && ownedSource.HasSameNativeWorldIdentity(comparisonPrimary),
+                    Peaceful = ownedSource.Prefix.Peaceful && GameMain.data?.gameDesc?.isPeaceMode == true,
+                    CurrentVersionMatches = ownedSource.Prefix.GameVersion == _gameVersion && ticket.GameVersion == _gameVersion,
+                    ExpectedSourceFileFingerprint = ticket.SavedWorldOpenSourceFileFingerprint,
+                    CurrentSourceFileFingerprint = sourceFileFingerprint,
+                    ExpectedSourceContentFingerprint = ticket.SavedWorldOpenSourceContentFingerprint,
+                    CurrentSourceContentFingerprint = sourceContentFingerprint,
+                    JournalMatches = ticket.GameplayJournalCheckpoint is { } savedJournal
+                        && journal is not null && PluginJson.Serialize(savedJournal) == PluginJson.Serialize(journal),
+                    OnlySavedOpenQuarantine = snapshot.WriteHealth == WriteHealthStates.Quarantined
+                        && snapshot.WriteQuarantineActionId == ticket.QuarantineActionId
+                        && snapshot.WriteBlockers.Count == 1
+                        && snapshot.WriteBlockers[0].Code == Spherewright.Contracts.Errors.BridgeErrorCodes.WriteSubsystemQuarantined
+                        && snapshot.WriteBlockers[0].Message.StartsWith(OwnedSavedWorldOpenPolicy.AutomationStoppedCode + ":",
+                            StringComparison.Ordinal),
+                    NoPendingNativeWork = _savedOpenFailure is null && _resumeAdoptionError is null
+                        && !HasPendingRemoteResumeAdoption && _pendingJournalResumeTicket is null
+                        && _resumeSourceLease is null && _resumePrimaryLease is null
+                        && _reauthorizationJournalLease is null && _flightCheckpointSourceLease is null
+                        && !_flightCheckpoints.HasUnreconciledReload && _flightCheckpoints.CheckpointStoreLoadError is null
+                        && _ownedSaveState == OwnedSaveStates.Saved,
+                    NoActiveVoyagerBudget = _flightCheckpoints.VoyagerJourneyLoadError is null
+                        && _flightCheckpoints.CheckpointStoreLoadError is null
+                        && completedJourneyWithoutBudget && !_flightCheckpoints.HasUnresolvedCheckpoint,
+                };
+                var policyRejection = OpenedHomeSaveContinuationPolicy.Validate(evidence);
+                if (ticket.SavedWorldOpenOnly != true || ticket.IssuedAtUtc > DateTimeOffset.UtcNow
+                    || ticket.ExpiresAtUtc <= DateTimeOffset.UtcNow || ticket.ObservedProgressGameTickFloor is { } floor
+                        && floor > ticket.MinimumGameTick
+                    || ticket.CompletedHomeSaveContinuation is not null || ticket.ClosedHomeSaveContinuation is not null
+                    || ticket.SavedWorldOpenSourceFileFingerprint != sourceFileFingerprint
+                    || ticket.SavedWorldOpenSourceContentFingerprint != sourceContentFingerprint
+                    || ownedSource.Prefix.GameTick != ticket.MinimumGameTick
+                    || ticket.SavedWorldOpenComparisonGameTick is not long expectedPrimaryTick
+                    || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(ticket.SavedWorldOpenComparisonFileFingerprint)
+                    || !comparisonPrimary.Prefix.Peaceful
+                    || comparisonPrimary.Prefix.GameVersion != ticket.GameVersion
+                    || (!allowSavedPrimaryAfterSave
+                        && (comparisonPrimary.Prefix.GameTick != expectedPrimaryTick
+                            || comparisonPrimary.Fingerprint != ticket.SavedWorldOpenComparisonFileFingerprint))
+                    || (allowSavedPrimaryAfterSave && comparisonPrimary.Prefix.GameTick != GameMain.gameTick)
+                    || policyRejection is not null)
+                {
+                    rejection = policyRejection ?? "opened_home_continuation_durable_source_or_ticket_changed";
+                    return false;
+                }
+
+                var fingerprint = CanonicalStateHash.Combine("opened-home-save-continuation-v1",
+                    PluginJson.Serialize(evidence), PluginJson.Serialize(ticket.GameplayJournalCheckpoint),
+                    ticket.SavedWorldOpenSourceFileFingerprint, ticket.SavedWorldOpenSourceContentFingerprint,
+                    ticket.SavedWorldOpenComparisonGameTick, ticket.SavedWorldOpenComparisonFileFingerprint);
+                binding = new OpenedHomeSaveContinuationBinding
+                {
+                    OpenActionId = ticket.QuarantineActionId,
+                    SessionId = sessionId,
+                    HomePlanetId = nativeHomePlanetId,
+                    SourceGameTick = sourceTick,
+                    ComparisonPrimaryGameTick = ticket.SavedWorldOpenComparisonGameTick ?? -1,
+                    ComparisonPrimaryFileFingerprint = ticket.SavedWorldOpenComparisonFileFingerprint,
+                    Fingerprint = fingerprint,
+                };
+                rejection = string.Empty;
+                return true;
+            }
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+            || exception is ArgumentException || exception is InvalidDataException
+            || exception is System.Security.SecurityException || exception is InvalidOperationException)
+        {
+            rejection = "opened_home_continuation_evidence_capture_failed:" + exception.GetType().Name;
+            return false;
+        }
+    }
+
+    internal bool ValidateOpenedHomeSaveContinuationScope(string sessionId, int planetId,
+        OpenedHomeSaveContinuationBinding expected, out string rejection)
+    {
+        if (!TryCaptureOpenedHomeSaveContinuationScope(sessionId, planetId, out var current, out rejection)) return false;
+        if (current is null || current.OpenActionId != expected.OpenActionId || current.SessionId != expected.SessionId
+            || current.HomePlanetId != expected.HomePlanetId || current.SourceGameTick != expected.SourceGameTick
+            || current.Fingerprint != expected.Fingerprint)
+        {
+            rejection = "opened_home_continuation_scope_changed";
+            return false;
+        }
+        rejection = string.Empty;
+        return true;
+    }
+
+    internal bool CompleteOpenedHomeSaveContinuationAfterSave(string saveActionId, string sessionId,
+        int homePlanetId, long savedGameTick, string savedFileFingerprint,
+        OpenedHomeSaveContinuationBinding expected, out string rejection, out string nativeResumeStatus)
+    {
+        nativeResumeStatus = string.Empty;
+        rejection = "opened_home_continuation_save_readback_unproved";
+        if (!Guid.TryParse(saveActionId, out _) || !Guid.TryParse(sessionId, out _)
+            || !TryCaptureOpenedHomeSaveContinuationScope(sessionId, homePlanetId, out var currentBinding,
+                out rejection, allowSavedPrimaryAfterSave: true)
+            || currentBinding is null || currentBinding.Fingerprint != expected.Fingerprint
+            || expected.HomePlanetId != homePlanetId || expected.SourceGameTick != savedGameTick
+            || GameMain.gameTick != savedGameTick || _lastOwnedSaveGameTick != savedGameTick
+            || _writeHealth != WriteHealthStates.Quarantined
+            || _writeQuarantineActionId != expected.OpenActionId)
+            return false;
+
+        try
+        {
+            using var source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit),
+                _ownedSaveName!, _flightCheckpoints.Admission);
+            using var primary = OwnedSaveRecoveryLease.Open(GameSave.SavePath(_ownedSaveName!),
+                _ownedSaveName!, _flightCheckpoints.Admission);
+            if (!source.Prefix.MatchesExpectedIdentity || !source.Prefix.Peaceful
+                || source.Prefix.GameVersion != _gameVersion || source.Prefix.GameTick != savedGameTick
+                || primary.Prefix.GameTick != savedGameTick || primary.Prefix.GameVersion != _gameVersion
+                || !primary.Prefix.Peaceful || primary.Fingerprint != savedFileFingerprint
+                || !source.HasSameNativeWorldIdentity(primary))
+            {
+                rejection = "opened_home_continuation_normal_save_full_file_mismatch";
+                return false;
+            }
+
+            var checkpoint = CaptureGameplayJournalCheckpointOnMainThread();
+            if (checkpoint is null)
+            {
+                rejection = "opened_home_continuation_journal_checkpoint_missing";
+                return false;
+            }
+            _resumeTickets.ArmFromHealthySavedOwnedSession(_ownedSaveName!, sessionId, homePlanetId,
+                savedGameTick, checkpoint, expected.OpenActionId, saveActionId, savedFileFingerprint);
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+            || exception is ArgumentException || exception is InvalidDataException
+            || exception is System.Security.SecurityException || exception is InvalidOperationException)
+        {
+            rejection = "opened_home_continuation_healthy_ticket_arm_failed:" + exception.GetType().Name;
+            return false;
+        }
+
+        var releaseOwnedPause = _savedOpenPauseOwned;
+        ResetSavedWorldOpen(clearFailure: true);
+        _openedCompletedHomeSaveContinuation = null;
+        _openedClosedHomeSaveContinuation = null;
+        _writeHealth = WriteHealthStates.Healthy;
+        _writeQuarantineActionId = null;
+        _writeQuarantineReason = null;
+        _ownedSaveState = OwnedSaveStates.Saved;
+        if (releaseOwnedPause && GameMain.isPaused)
+        {
+            try { GameMain.Resume(); }
+            catch (Exception exception)
+            {
+                nativeResumeStatus = "resume_call_failed:" + exception.GetType().Name;
+            }
+        }
+        if (string.IsNullOrEmpty(nativeResumeStatus))
+            nativeResumeStatus = !GameMain.isPaused ? "running_observed"
+                : releaseOwnedPause ? "resume_returned_but_still_paused" : "pause_not_owned_by_plugin";
+        _revision++;
+        rejection = string.Empty;
+        return true;
+    }
+
     internal bool ValidateCompletedHomeSaveScope(string sessionId, int planetId, string expectedOpenActionId,
         string expectedProofFingerprint, out string rejection)
     {
@@ -472,9 +699,16 @@ internal sealed partial class GameSessionTracker
         }
         if (!guard.ConfirmJournal(GameMain.data, GameMain.gameTick, true, () =>
         {
+            if (_resumeSourceLease is not { } openedSourceLease
+                || openedSourceLease.Prefix.GameTick != guard.SavedTick
+                || !openedSourceLease.Prefix.MatchesExpectedIdentity
+                || !openedSourceLease.Prefix.Peaceful)
+                throw new InvalidOperationException("saved_world_open_source_file_witness_unavailable");
             _resumeTickets.ArmFromOpenedSavedWorld(ticket.OwnedSaveName, _sessionId!, openedPlanetId,
                 guard.SavedTick, guard.ActionId, checkpoint, ticket, _savedOpenPreparedKnownProgressGameTick,
-                completedHomeSave, closedHomeSave);
+                completedHomeSave, closedHomeSave, _savedOpenAnyNativeLocation,
+                openedSourceLease.Fingerprint, openedSourceLease.ContentFingerprint,
+                _resumePrimaryLease?.Prefix.GameTick, _resumePrimaryLease?.Fingerprint ?? string.Empty);
             if (!_resumeTickets.TryGetSavedWorldOpenProvenance(_resumeTickets.CurrentResumeToken!, out var opened, out _, out _)
                 || opened?.SavedWorldOpenOnly != true || opened.MinimumGameTick != guard.SavedTick
                 || opened.SourceSessionId != _sessionId
@@ -553,4 +787,15 @@ internal sealed partial class GameSessionTracker
             floor = Math.Max(floor ?? pending, pending);
         return floor > GameMain.gameTick ? floor : null;
     }
+}
+
+internal sealed class OpenedHomeSaveContinuationBinding
+{
+    public string OpenActionId { get; set; } = string.Empty;
+    public string SessionId { get; set; } = string.Empty;
+    public int HomePlanetId { get; set; }
+    public long SourceGameTick { get; set; }
+    public long ComparisonPrimaryGameTick { get; set; }
+    public string ComparisonPrimaryFileFingerprint { get; set; } = string.Empty;
+    public string Fingerprint { get; set; } = string.Empty;
 }

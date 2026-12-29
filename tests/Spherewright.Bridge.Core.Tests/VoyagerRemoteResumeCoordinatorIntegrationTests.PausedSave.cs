@@ -4,12 +4,101 @@ using Spherewright.Contracts.Errors;
 using Spherewright.Contracts.Sessions;
 using Spherewright.Plugin.Game;
 using Spherewright.Plugin.RuntimeDescriptor;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace Spherewright.Bridge.Core.Tests;
 
 public sealed partial class VoyagerRemoteResumeCoordinatorIntegrationTests
 {
+    [Fact]
+    public void ExactLastExitOpenTicketPersistsOnlyItsMatchingTerminalCompletedActionAndTick()
+    {
+        using var s = new Scenario();
+        var (openActionId, sessionId) = ArmExactHomeOpenedTicket(s);
+        Assert.True(s.Tickets.TryGetSavedWorldOpenProvenance(s.Tickets.CurrentResumeToken!, out var opened, out _, out var rejection), rejection);
+        Assert.True(opened!.SavedWorldOpenExactLastExit);
+        Assert.Equal(12510, opened.ObservedProgressGameTickFloor);
+        using (var source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), Scenario.Identity))
+        using (var comparison = OwnedSaveRecoveryLease.Open(GameSave.SavePath(Scenario.Identity), Scenario.Identity))
+        {
+            Assert.Equal(source.Fingerprint, opened.SavedWorldOpenSourceFileFingerprint);
+            Assert.Equal(source.ContentFingerprint, opened.SavedWorldOpenSourceContentFingerprint);
+            Assert.Equal(comparison.Prefix.GameTick, opened.SavedWorldOpenComparisonGameTick);
+            Assert.Equal(comparison.Fingerprint, opened.SavedWorldOpenComparisonFileFingerprint);
+            Assert.Null(opened.SavedWorldOpenActionTerminalCompleted);
+
+            Assert.False(s.Tickets.TryMarkSavedWorldOpenActionTerminalCompleted(Guid.NewGuid().ToString(), sessionId, 12510, out _));
+            Assert.False(s.Tickets.TryMarkSavedWorldOpenActionTerminalCompleted(openActionId, Guid.NewGuid().ToString(), 12510, out _));
+            Assert.False(s.Tickets.TryMarkSavedWorldOpenActionTerminalCompleted(openActionId, sessionId, 12511, out _));
+            Assert.True(s.Tickets.TryMarkSavedWorldOpenActionTerminalCompleted(openActionId, sessionId, 12510, out rejection), rejection);
+            Assert.False(s.Tickets.TryMarkSavedWorldOpenActionTerminalCompleted(openActionId, sessionId, 12510, out _));
+        }
+
+        s.ReopenPrimaryCredentials(); // Reopening the protected store verifies durable terminal proof.
+        Assert.True(s.Tickets.TryGetSavedWorldOpenProvenance(s.Tickets.CurrentResumeToken!, out var persisted, out _, out rejection), rejection);
+        Assert.True(persisted!.SavedWorldOpenExactLastExit);
+        Assert.True(persisted.SavedWorldOpenActionTerminalCompleted);
+        Assert.Equal(12510, persisted.SavedWorldOpenActionTerminalGameTick);
+        Assert.Equal(12510, persisted.ObservedProgressGameTickFloor);
+    }
+
+    [Fact]
+    public void LegacyOpenOnlyTicketWithoutNewFieldsRemainsReadableButNeverActive()
+    {
+        using var s = new Scenario();
+        var (openActionId, sessionId) = ArmExactHomeOpenedTicket(s);
+        Assert.True(s.Tickets.TryMarkSavedWorldOpenActionTerminalCompleted(openActionId, sessionId, 12510, out var rejection), rejection);
+        var openToken = s.Tickets.CurrentResumeToken!;
+        var legacy = JObject.Parse(File.ReadAllText(s.RuntimeTicket));
+        var newFields = new[]
+        {
+            "savedWorldOpenExactLastExit",
+            "savedWorldOpenSourceFileFingerprint",
+            "savedWorldOpenSourceContentFingerprint",
+            "savedWorldOpenComparisonGameTick",
+            "savedWorldOpenComparisonFileFingerprint",
+            "savedWorldOpenActionTerminalCompleted",
+            "savedWorldOpenActionTerminalGameTick",
+            "openedHomeContinuationOpenActionId",
+            "openedHomeContinuationSaveActionId",
+            "openedHomeContinuationSaveFingerprint",
+        };
+        foreach (var field in newFields) legacy.Remove(field);
+        var oldJson = legacy.ToString(Newtonsoft.Json.Formatting.None);
+        File.WriteAllText(s.RuntimeTicket, oldJson);
+        File.WriteAllText(s.HandoffTicket, oldJson);
+
+        s.ReopenPrimaryCredentials();
+        Assert.True(s.Tickets.TryGetSavedWorldOpenProvenance(openToken, out var opened, out _, out rejection), rejection);
+        Assert.True(opened!.SavedWorldOpenOnly);
+        Assert.Null(opened.SavedWorldOpenExactLastExit);
+        Assert.Equal(string.Empty, opened.SavedWorldOpenSourceFileFingerprint);
+        Assert.Equal(string.Empty, opened.SavedWorldOpenSourceContentFingerprint);
+        Assert.Null(opened.SavedWorldOpenComparisonGameTick);
+        Assert.Equal(string.Empty, opened.SavedWorldOpenComparisonFileFingerprint);
+        Assert.Null(opened.SavedWorldOpenActionTerminalCompleted);
+        Assert.Null(opened.SavedWorldOpenActionTerminalGameTick);
+        Assert.False(s.Tickets.TryGetActiveTicket(openToken, out _, out _));
+    }
+
+    private static (string OpenActionId, string SessionId) ArmExactHomeOpenedTicket(Scenario s)
+    {
+        s.ReplaceCurrentTicket(ticket => ticket.ExpectedPlanetId = 104);
+        s.ReopenPrimaryCredentials();
+        Assert.True(s.Tickets.TryGetActiveTicket(s.Token, out var prior, out var rejection), rejection);
+        var openActionId = Guid.NewGuid().ToString();
+        var sessionId = Guid.NewGuid().ToString();
+        using var source = OwnedSaveRecoveryLease.Open(GameSave.SavePath(GameSave.LastExit), Scenario.Identity);
+        using var comparison = OwnedSaveRecoveryLease.Open(GameSave.SavePath(Scenario.Identity), Scenario.Identity);
+        s.Tickets.ArmFromOpenedSavedWorld(Scenario.Identity, sessionId, 104, 12510, openActionId,
+            prior!.GameplayJournalCheckpoint!, previousTicket: prior, preparedKnownProgressGameTick: 12510,
+            exactLastExitOpen: true, sourceFileFingerprint: source.Fingerprint,
+            sourceContentFingerprint: source.ContentFingerprint, comparisonGameTick: comparison.Prefix.GameTick,
+            comparisonFileFingerprint: comparison.Fingerprint);
+        return (openActionId, sessionId);
+    }
+
     // The blocked quarantine/ordinary-save combination comes from the local
     // sanitized observation. Tail/render sequences below are contract-based
     // counterfactuals, not claimed historic Unity samples or Data.Export.

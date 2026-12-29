@@ -63,7 +63,12 @@ internal sealed partial class OwnedWorldResumeTicketStore
         string sessionId,
         int planetId,
         long minimumGameTick,
-        OwnedWorldGameplayJournalCheckpoint gameplayJournalCheckpoint)
+        OwnedWorldGameplayJournalCheckpoint gameplayJournalCheckpoint,
+        string openedHomeContinuationOpenActionId = "",
+        string openedHomeContinuationSaveActionId = "",
+        string openedHomeContinuationSaveFingerprint = "",
+        long? savedWorldOpenComparisonGameTick = null,
+        string savedWorldOpenComparisonFileFingerprint = "")
     {
         Arm(
             ownedSaveName,
@@ -71,7 +76,12 @@ internal sealed partial class OwnedWorldResumeTicketStore
             planetId,
             minimumGameTick,
             gameplayJournalCheckpoint,
-            quarantineActionId: string.Empty);
+            quarantineActionId: string.Empty,
+            openedHomeContinuationOpenActionId: openedHomeContinuationOpenActionId,
+            openedHomeContinuationSaveActionId: openedHomeContinuationSaveActionId,
+            openedHomeContinuationSaveFingerprint: openedHomeContinuationSaveFingerprint,
+            savedWorldOpenComparisonGameTick: savedWorldOpenComparisonGameTick,
+            savedWorldOpenComparisonFileFingerprint: savedWorldOpenComparisonFileFingerprint);
         _logger.LogInfo("Spherewright armed a one-time exact planned-restart ticket from a healthy owned save");
     }
 
@@ -104,7 +114,15 @@ internal sealed partial class OwnedWorldResumeTicketStore
         string quarantineActionId, bool savedWorldOpenOnly = false,
         long? observedProgressGameTickFloor = null,
         CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
-        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null)
+        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null,
+        bool? savedWorldOpenExactLastExit = null,
+        string savedWorldOpenSourceFileFingerprint = "",
+        string savedWorldOpenSourceContentFingerprint = "",
+        string openedHomeContinuationOpenActionId = "",
+        string openedHomeContinuationSaveActionId = "",
+        string openedHomeContinuationSaveFingerprint = "",
+        long? savedWorldOpenComparisonGameTick = null,
+        string savedWorldOpenComparisonFileFingerprint = "")
     {
         if (string.IsNullOrWhiteSpace(ownedSaveName)
             || string.IsNullOrWhiteSpace(sessionId)
@@ -119,7 +137,18 @@ internal sealed partial class OwnedWorldResumeTicketStore
                 StringComparison.Ordinal)
             || string.IsNullOrWhiteSpace(gameplayJournalCheckpoint.TrackingMode)
             || gameplayJournalCheckpoint.TrackingStartedAtGameTick < 0
-            || gameplayJournalCheckpoint.MinimumDurableThroughSequence < 0)
+            || gameplayJournalCheckpoint.MinimumDurableThroughSequence < 0
+            || (!string.IsNullOrEmpty(openedHomeContinuationOpenActionId)
+                || !string.IsNullOrEmpty(openedHomeContinuationSaveActionId)
+                || !string.IsNullOrEmpty(openedHomeContinuationSaveFingerprint))
+                && (!Guid.TryParse(openedHomeContinuationOpenActionId, out _)
+                    || !Guid.TryParse(openedHomeContinuationSaveActionId, out _)
+                    || openedHomeContinuationOpenActionId == openedHomeContinuationSaveActionId
+                    || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(openedHomeContinuationSaveFingerprint))
+            || savedWorldOpenComparisonGameTick.HasValue != !string.IsNullOrEmpty(savedWorldOpenComparisonFileFingerprint)
+            || savedWorldOpenComparisonGameTick is < 0
+            || !string.IsNullOrEmpty(savedWorldOpenComparisonFileFingerprint)
+                && !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(savedWorldOpenComparisonFileFingerprint))
         {
             throw new InvalidOperationException("A complete owned-session identity is required to arm restart-resume.");
         }
@@ -140,6 +169,14 @@ internal sealed partial class OwnedWorldResumeTicketStore
             GameplayJournalCheckpoint = gameplayJournalCheckpoint,
             QuarantineActionId = quarantineActionId,
             SavedWorldOpenOnly = savedWorldOpenOnly ? true : (bool?)null,
+            SavedWorldOpenExactLastExit = savedWorldOpenExactLastExit,
+            SavedWorldOpenSourceFileFingerprint = savedWorldOpenSourceFileFingerprint,
+            SavedWorldOpenSourceContentFingerprint = savedWorldOpenSourceContentFingerprint,
+            OpenedHomeContinuationOpenActionId = openedHomeContinuationOpenActionId,
+            OpenedHomeContinuationSaveActionId = openedHomeContinuationSaveActionId,
+            OpenedHomeContinuationSaveFingerprint = openedHomeContinuationSaveFingerprint,
+            SavedWorldOpenComparisonGameTick = savedWorldOpenComparisonGameTick,
+            SavedWorldOpenComparisonFileFingerprint = savedWorldOpenComparisonFileFingerprint,
             ObservedProgressGameTickFloor = observedProgressGameTickFloor,
             CompletedHomeSaveContinuation = completedHomeSaveContinuation?.Copy(),
             ClosedHomeSaveContinuation = closedHomeSaveContinuation?.Copy(),
@@ -577,7 +614,9 @@ internal sealed partial class OwnedWorldResumeTicketStore
         long savedGameTick, string openActionId, OwnedWorldGameplayJournalCheckpoint checkpoint,
         OwnedWorldResumeTicket? previousTicket = null, long? preparedKnownProgressGameTick = null,
         CompletedHomeSaveContinuationProof? completedHomeSaveContinuation = null,
-        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null)
+        ClosedHomeSaveContinuationProof? closedHomeSaveContinuation = null,
+        bool exactLastExitOpen = false, string sourceFileFingerprint = "", string sourceContentFingerprint = "",
+        long? comparisonGameTick = null, string comparisonFileFingerprint = "")
     {
         if (!Guid.TryParse(openActionId, out _)) throw new InvalidOperationException("Exact saved-world opening action required.");
         var openedHomeSaveProof = completedHomeSaveContinuation?.WithOpenedAction(openActionId, sessionId);
@@ -608,7 +647,45 @@ internal sealed partial class OwnedWorldResumeTicketStore
         Arm(ownedSaveName, sessionId, planetId, savedGameTick, checkpoint, openActionId,
             savedWorldOpenOnly: true, observedProgressGameTickFloor: observedFloor,
             completedHomeSaveContinuation: openedHomeSaveProof,
-            closedHomeSaveContinuation: openedClosedHomeSaveProof);
+            closedHomeSaveContinuation: openedClosedHomeSaveProof,
+            savedWorldOpenExactLastExit: exactLastExitOpen,
+            savedWorldOpenSourceFileFingerprint: sourceFileFingerprint,
+            savedWorldOpenSourceContentFingerprint: sourceContentFingerprint,
+            savedWorldOpenComparisonGameTick: comparisonGameTick,
+            savedWorldOpenComparisonFileFingerprint: comparisonFileFingerprint);
+    }
+
+    internal bool TryMarkSavedWorldOpenActionTerminalCompleted(string actionId, string sessionId,
+        long terminalGameTick, out string rejection)
+    {
+        rejection = "saved_world_open_terminal_ticket_unavailable";
+        if (!Guid.TryParse(actionId, out _) || !Guid.TryParse(sessionId, out _) || terminalGameTick < 0
+            || CurrentResumeToken is not { } token
+            || !TryGetSavedWorldOpenProvenance(token, out var ticket, out _, out rejection) || ticket is null
+            || ticket.SavedWorldOpenOnly != true || ticket.QuarantineActionId != actionId
+            || ticket.SourceSessionId != sessionId || ticket.MinimumGameTick != terminalGameTick
+            || ticket.SavedWorldOpenActionTerminalCompleted == true)
+        {
+            if (string.IsNullOrEmpty(rejection)) rejection = "saved_world_open_terminal_ticket_binding_changed";
+            return false;
+        }
+
+        ticket.SavedWorldOpenActionTerminalCompleted = true;
+        ticket.SavedWorldOpenActionTerminalGameTick = terminalGameTick;
+        try
+        {
+            Persist(ticket);
+            _currentTicket = ticket;
+            _currentTicketPath = null;
+            rejection = string.Empty;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+            || exception is InvalidOperationException || exception is System.Security.SecurityException)
+        {
+            rejection = "saved_world_open_terminal_provenance_persist_failed:" + exception.GetType().Name;
+            return false;
+        }
     }
 
     internal static long? RetainOpenedObservedProgressFloor(OwnedWorldResumeTicket previousTicket,
@@ -679,6 +756,18 @@ internal sealed partial class OwnedWorldResumeTicketStore
                 || string.IsNullOrWhiteSpace(runtime.SourceSessionId)
                 || runtime.SourceProcessId <= 0 || string.IsNullOrWhiteSpace(runtime.SourceBridgeInstanceId)
                 || runtime.ExpectedPlanetId <= 0 || runtime.MinimumGameTick < 0
+                || runtime.SavedWorldOpenComparisonGameTick.HasValue
+                    != !string.IsNullOrEmpty(runtime.SavedWorldOpenComparisonFileFingerprint)
+                || runtime.SavedWorldOpenComparisonGameTick is < 0
+                || !string.IsNullOrEmpty(runtime.SavedWorldOpenComparisonFileFingerprint)
+                    && !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(runtime.SavedWorldOpenComparisonFileFingerprint)
+                || (!string.IsNullOrEmpty(runtime.OpenedHomeContinuationOpenActionId)
+                    || !string.IsNullOrEmpty(runtime.OpenedHomeContinuationSaveActionId)
+                    || !string.IsNullOrEmpty(runtime.OpenedHomeContinuationSaveFingerprint))
+                    && (!Guid.TryParse(runtime.OpenedHomeContinuationOpenActionId, out _)
+                        || !Guid.TryParse(runtime.OpenedHomeContinuationSaveActionId, out _)
+                        || runtime.OpenedHomeContinuationOpenActionId == runtime.OpenedHomeContinuationSaveActionId
+                        || !OwnedWorldRecoveryPolicy.IsCanonicalFingerprint(runtime.OpenedHomeContinuationSaveFingerprint))
                 || runtime.CompletedHomeSaveContinuation is { } homeSaveProof
                     && (!savedWorldOpenOnly || runtime.SavedWorldOpenOnly != true || !homeSaveProof.IsValid
                         || homeSaveProof.OpenActionId != runtime.QuarantineActionId
@@ -1217,6 +1306,22 @@ internal sealed class OwnedWorldResumeTicket
 
     public bool? SavedWorldOpenOnly { get; set; }
     public bool ShouldSerializeSavedWorldOpenOnly() => SavedWorldOpenOnly.HasValue;
+
+    public bool? SavedWorldOpenExactLastExit { get; set; }
+    public bool ShouldSerializeSavedWorldOpenExactLastExit() => SavedWorldOpenExactLastExit.HasValue;
+
+    public string SavedWorldOpenSourceFileFingerprint { get; set; } = string.Empty;
+    public string SavedWorldOpenSourceContentFingerprint { get; set; } = string.Empty;
+    public long? SavedWorldOpenComparisonGameTick { get; set; }
+    public string SavedWorldOpenComparisonFileFingerprint { get; set; } = string.Empty;
+    public bool? SavedWorldOpenActionTerminalCompleted { get; set; }
+    public bool ShouldSerializeSavedWorldOpenActionTerminalCompleted() => SavedWorldOpenActionTerminalCompleted.HasValue;
+    public long? SavedWorldOpenActionTerminalGameTick { get; set; }
+    public bool ShouldSerializeSavedWorldOpenActionTerminalGameTick() => SavedWorldOpenActionTerminalGameTick.HasValue;
+
+    public string OpenedHomeContinuationOpenActionId { get; set; } = string.Empty;
+    public string OpenedHomeContinuationSaveActionId { get; set; } = string.Empty;
+    public string OpenedHomeContinuationSaveFingerprint { get; set; } = string.Empty;
 
     // A time-accounting observation, never a Load or automation permission.
     // MinimumGameTick still describes the current physical save timeline.

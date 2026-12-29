@@ -268,10 +268,22 @@ internal sealed partial class NormalGameActionCoordinator
         }
 
         PausedOwnedSaveBinding? preservation = null;
+        OpenedHomeSaveContinuationBinding? openedHomeContinuation = null;
         var completedHomeSaveOpenActionId = string.Empty;
         var completedHomeSaveProofFingerprint = string.Empty;
         var journey = _flightCheckpoints.VoyagerJourney;
-        if ((journey?.Phase == "home_awaiting_save" && journey.OriginalReturnContinuation is not null
+        if (request.ContinueAfterOpenedHome)
+        {
+            if (actionKind != NormalActionKinds.Save || request.PreserveQuarantinedProgress)
+                return StalePlan("opened_home_continuation_requires_one_ordinary_save");
+            if (_actions.ActiveValues.Any(a => !a.Terminal))
+                return StalePlan("opened_home_continuation_other_action_active");
+            if (!_sessions.TryCaptureOpenedHomeSaveContinuationScope(common.Session.SessionId!, request.PlanetId,
+                out openedHomeContinuation, out var openedHomeRejection))
+                return StalePlan(openedHomeRejection);
+        }
+        if (!request.ContinueAfterOpenedHome
+            && (journey?.Phase == "home_awaiting_save" && journey.OriginalReturnContinuation is not null
                 || journey?.Phase == "completed" && _sessions.HasOpenedClosedHomeSaveContinuation)
             && !_sessions.TryCaptureCompletedHomeSaveScope(common.Session.SessionId!, request.PlanetId,
                 out completedHomeSaveOpenActionId, out completedHomeSaveProofFingerprint, out var homeSaveRejection))
@@ -296,15 +308,20 @@ internal sealed partial class NormalGameActionCoordinator
             request.ExpectedRevision,
             common.Session.SaveName,
             completedHomeSaveOpenActionId,
-            completedHomeSaveProofFingerprint);
+            completedHomeSaveProofFingerprint,
+            openedHomeContinuation?.Fingerprint);
         if (preservation is not null) expectedHash = CanonicalStateHash.Combine(expectedHash, preservation.Fingerprint);
+        var confirmationDigest = openedHomeContinuation is null ? string.Empty
+            : CanonicalStateHash.Combine("opened-home-save-confirmation-v1", expectedHash,
+                openedHomeContinuation.Fingerprint);
         var payload = NormalActionPlanPayload.Save(
             _sessions.SessionId!,
             request.PlanetId,
             expectedHash,
             common.Session.SaveName!,
             request.ExpectedRevision, preservation, actionKind,
-            completedHomeSaveOpenActionId, completedHomeSaveProofFingerprint);
+            completedHomeSaveOpenActionId, completedHomeSaveProofFingerprint,
+            openedHomeContinuation, confirmationDigest);
         var result = AddPreparedPlan(
             payload,
             common.Session,
@@ -319,6 +336,13 @@ internal sealed partial class NormalGameActionCoordinator
             prepared.PreservesQuarantine = true;
             prepared.PreservationGameTick = preservation.GameTick;
             prepared.CompletionCondition = "The same paused owned world is normally saved at the bound stable tick; quarantine, original action outcomes, tickets and Journey budgets remain unchanged. This grants no Resume or recovery authority.";
+        }
+        if (result.Success && openedHomeContinuation is not null)
+        {
+            var prepared = result.Value!;
+            prepared.UserConfirmationRequired = true;
+            prepared.ConfirmationDigest = confirmationDigest;
+            prepared.CompletionCondition = "One ordinary Native Save must read back the exact paused Home tick, owned identity, full LastExit world and current Journal. Only then is the saved-open quarantine closed and a fresh current-tick credential issued; prior action outcomes and Journey budget records are retained unchanged, with no ticks, charging or action replay.";
         }
         return result;
     }
@@ -340,6 +364,11 @@ internal sealed partial class NormalGameActionCoordinator
                 plan.CompletedHomeSaveOpenActionId, plan.CompletedHomeSaveProofFingerprint, out var homeSaveRejection))
             return Stale(homeSaveRejection);
 
+        if (plan.OpenedHomeSaveContinuation is { } openedHomeContinuation
+            && !_sessions.ValidateOpenedHomeSaveContinuationScope(plan.SessionId, plan.PlanetId,
+                openedHomeContinuation, out var openedHomeRejection))
+            return Stale(openedHomeRejection);
+
         return SavePreservationBlocker(plan);
     }
 
@@ -359,7 +388,16 @@ internal sealed partial class NormalGameActionCoordinator
     {
         var preservationBlocker = SavePreservationBlocker(action.Plan, action);
         if (preservationBlocker is not null) throw new StartCheckException("save_preservation", "The original pause or preservation conditions changed before saving.");
-        if (!_sessions.TrySaveOwnedWorldNowOnMainThread(out var error, action.Plan.SavePreservation))
+        var openedHomeSaveBinding = action.Plan.OpenedHomeSaveContinuation;
+        if (openedHomeSaveBinding is not null
+            && !_sessions.ValidateOpenedHomeSaveContinuationScope(action.SessionId, action.PlanetId,
+                openedHomeSaveBinding, out var openedHomeRejection))
+            throw new StartCheckException("opened_home_continuation_scope",
+                "The exact opened Home save conditions changed before the Native save (" + openedHomeRejection
+                + "); no save was started.");
+        if (!_sessions.TrySaveOwnedWorldNowOnMainThread(out var error, action.Plan.SavePreservation,
+            openedHomeSaveBinding?.ComparisonPrimaryGameTick,
+            openedHomeSaveBinding?.ComparisonPrimaryFileFingerprint ?? string.Empty))
         {
             throw new StartCheckException("save_confirmation", "DSP did not confirm a normal save. Inspect the original receipt and recovery state.");
         }
@@ -370,7 +408,15 @@ internal sealed partial class NormalGameActionCoordinator
             throw NativeCheck("The owned save completed without a recorded game tick.");
         }
 
-        if (action.Plan.SavePreservation is null) CloseVoyagerAfterNormalSave(action, session);
+        var openedHomeContinuation = action.Plan.OpenedHomeSaveContinuation is not null;
+        var afterInventory = CaptureInventory(GameMain.mainPlayer);
+        var afterStateHash = CanonicalStateHash.Combine(
+            NormalActionKinds.Save,
+            action.SessionId,
+            action.PlanetId,
+            session.LastOwnedSaveGameTick.Value,
+            session.Revision);
+        if (action.Plan.SavePreservation is null && !openedHomeContinuation) CloseVoyagerAfterNormalSave(action, session);
 
         action.State = NormalActionStates.Completed;
         action.Terminal = true;
@@ -378,13 +424,17 @@ internal sealed partial class NormalGameActionCoordinator
         action.CompletedAtGameTick = GameMain.gameTick;
         action.Message = $"DSP's normal save API confirmed the exact owned save at game tick {session.LastOwnedSaveGameTick.Value}."
             + (action.Plan.SavePreservation is null ? "" : " Paused progress is preserved; quarantine and original action results remain unchanged. This grants no Resume or recovery authority.");
-        action.AfterInventory = CaptureInventory(GameMain.mainPlayer);
-        action.AfterStateHash = CanonicalStateHash.Combine(
-            NormalActionKinds.Save,
-            action.SessionId,
-            action.PlanetId,
-            session.LastOwnedSaveGameTick.Value,
-            session.Revision);
+        action.AfterInventory = afterInventory;
+        action.AfterStateHash = afterStateHash;
+        if (openedHomeContinuation)
+        {
+            // Preserve a truthful terminal Save result before attempting the
+            // separate authority handoff. Any closure failure leaves quarantine
+            // intact and cannot turn the already observed native Save into an
+            // unresolved action or justify replaying it.
+            CloseVoyagerAfterNormalSave(action, session);
+            action.Message += " One-shot continuation status: " + action.Plan.OpenedHomeSaveContinuationStatus + ".";
+        }
     }
 
     private sealed partial class NormalActionPlanPayload
@@ -402,6 +452,14 @@ internal sealed partial class NormalGameActionCoordinator
         public string CompletedHomeSaveOpenActionId { get; private set; } = string.Empty;
 
         public string CompletedHomeSaveProofFingerprint { get; private set; } = string.Empty;
+
+        public OpenedHomeSaveContinuationBinding? OpenedHomeSaveContinuation { get; private set; }
+
+        public string OpenedHomeSaveOpenActionId { get; private set; } = string.Empty;
+
+        public string OpenedHomeSaveConfirmationDigest { get; private set; } = string.Empty;
+
+        public string OpenedHomeSaveContinuationStatus { get; set; } = string.Empty;
 
         public static NormalActionPlanPayload Refuel(
             string sessionId,
@@ -430,7 +488,9 @@ internal sealed partial class NormalGameActionCoordinator
             string saveOwnedName,
             long expectedRevision, PausedOwnedSaveBinding? preservation = null,
             string actionKind = NormalActionKinds.Save, string completedHomeSaveOpenActionId = "",
-            string completedHomeSaveProofFingerprint = "") => new NormalActionPlanPayload
+            string completedHomeSaveProofFingerprint = "",
+            OpenedHomeSaveContinuationBinding? openedHomeSaveContinuation = null,
+            string openedHomeSaveConfirmationDigest = "") => new NormalActionPlanPayload
             {
                 ActionKind = actionKind,
                 SessionId = sessionId,
@@ -441,6 +501,9 @@ internal sealed partial class NormalGameActionCoordinator
                 SavePreservation = preservation,
                 CompletedHomeSaveOpenActionId = completedHomeSaveOpenActionId,
                 CompletedHomeSaveProofFingerprint = completedHomeSaveProofFingerprint,
+                OpenedHomeSaveContinuation = openedHomeSaveContinuation,
+                OpenedHomeSaveOpenActionId = openedHomeSaveContinuation?.OpenActionId ?? string.Empty,
+                OpenedHomeSaveConfirmationDigest = openedHomeSaveConfirmationDigest,
                 EstimatedTicks = 1,
             };
     }

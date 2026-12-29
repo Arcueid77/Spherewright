@@ -1324,7 +1324,7 @@ public static partial class SpherewrightTools
         Destructive = false,
         Idempotent = false,
         OpenWorld = false)]
-    [Description("Binds the current revision and exact owned save identity without writing a save. preserveQuarantinedProgress is an explicit serialization-only opt-in for a previously admitted remote world paused by its retained idle guard: requires stable post-tail Native Pause and no pending action/load/Journal. It preserves quarantine, original outcomes, tickets and budgets; it does not grant Resume or recovery authority.")]
+    [Description("Binds the current revision and exact owned save identity without writing a save. preserveQuarantinedProgress is an explicit serialization-only opt-in for a previously admitted remote world paused by its retained idle guard: requires stable post-tail Native Pause and no pending action/load/Journal. It preserves quarantine, original outcomes, tickets and budgets; it does not grant Resume or recovery authority. continueAfterOpenedHome is a separate one-shot, exact LastExit Home handoff: it requires durable completed-open provenance, Native home/tick/identity/Journal and unchanged full-file fingerprints, no pending work or active Voyage budget, and returns a digest that must be confirmed at commit. One ordinary Save plus complete readback closes only that saved-open quarantine and issues a fresh current-tick credential; it adds no ticks or charge and does not rewrite or replay prior actions.")]
     public static async Task<CallToolResult> PrepareSaveAsync(
         IBridgeClient bridgeClient,
         string sessionId,
@@ -1332,6 +1332,7 @@ public static partial class SpherewrightTools
         long expectedRevision,
         int stateHashVersion = 1,
         bool preserveQuarantinedProgress = false,
+        bool continueAfterOpenedHome = false,
         CancellationToken cancellationToken = default)
     {
         var result = await bridgeClient.PrepareSaveAsync(
@@ -1342,6 +1343,7 @@ public static partial class SpherewrightTools
                 ExpectedRevision = expectedRevision,
                 StateHashVersion = stateHashVersion,
                 PreserveQuarantinedProgress = preserveQuarantinedProgress,
+                ContinueAfterOpenedHome = continueAfterOpenedHome,
             },
             cancellationToken).ConfigureAwait(false);
         if (preserveQuarantinedProgress && result.Success && (result.Value?.PreservesQuarantine != true
@@ -1349,6 +1351,12 @@ public static partial class SpherewrightTools
             return ToToolResult(BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
                 BridgeErrorCodes.StaleState, "The Plugin did not disclose the requested paused quarantine-preserving save.",
                 false, "Keep the world paused and use a matching verified Plugin/MCP cohort.")), "Save preservation is unproved.");
+        if (continueAfterOpenedHome && result.Success
+            && (result.Value?.UserConfirmationRequired != true
+                || string.IsNullOrWhiteSpace(result.Value.ConfirmationDigest)))
+            return ToToolResult(BridgeCallResult<PreparedNormalAction>.Failed(BridgeError.Create(
+                BridgeErrorCodes.StaleState, "The Plugin did not disclose the requested one-shot opened-Home confirmation digest.",
+                false, "Keep the exact source paused and use a matching verified Plugin/MCP cohort.")), "Opened-Home continuation is unproved.");
         return ToToolResult(result, "Owned-world save plan prepared; no save file was written.");
     }
 
@@ -1359,16 +1367,20 @@ public static partial class SpherewrightTools
         Destructive = true,
         Idempotent = true,
         OpenWorld = false)]
-    [Description("Calls DSP's normal save API only for the exact current Spherewright-owned save name and records the confirmed game tick; it never enumerates or opens another save.")]
+    [Description("Calls DSP's normal save API only for the exact current Spherewright-owned save name and records the confirmed game tick; it never enumerates or opens another save. A one-shot opened-Home plan additionally requires userConfirmedInConversation=true and the exact confirmationDigest returned by its prepare; successful full-file readback is required before the saved-open quarantine can close.")]
     public static async Task<CallToolResult> CommitSaveAsync(
         IBridgeClient bridgeClient,
         string sessionId,
         int planetId,
         string planToken,
         string idempotencyKey,
+        bool userConfirmedInConversation = false,
+        string? confirmationDigest = null,
         CancellationToken cancellationToken = default)
     {
         var request = CreateCommitRequest(sessionId, planetId, planToken, idempotencyKey);
+        request.UserConfirmedInConversation = userConfirmedInConversation;
+        request.ConfirmationDigest = confirmationDigest ?? string.Empty;
         var result = await bridgeClient.CommitSaveAsync(sessionId, request, cancellationToken).ConfigureAwait(false);
         return ToToolResult(result, "DSP confirmed a normal save of the exact active Spherewright-owned world.");
     }
